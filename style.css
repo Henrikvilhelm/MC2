@@ -28,6 +28,12 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #000; font-f
   font: 13px monospace; white-space: nowrap; text-shadow: 1px 1px 0 #000;
 }
 
+#lookdot {
+  position: absolute; width: 10px; height: 10px; border-radius: 50%;
+  background: rgba(255,255,255,.95); border: 1px solid rgba(0,0,0,.65);
+  transform: translate(-50%,-50%); pointer-events: none;
+}
+
 #debug {
   position: absolute; top: 8px; left: 8px; color: #fff; font: 12px/1.5 monospace;
   background: rgba(0,0,0,.45); padding: 8px 10px; border-radius: 6px; white-space: pre;

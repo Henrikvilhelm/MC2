@@ -31,6 +31,7 @@ export class UI {
       breakbarFill: document.getElementById('breakbar-fill'),
       selname: document.getElementById('selname'),
       lockhint: document.getElementById('lockhint'),
+      lookdot: document.getElementById('lookdot'),
       loading: document.getElementById('loading'),
       loadpct: document.getElementById('loadpct'),
       btnPlay: document.getElementById('btn-play'),
@@ -221,6 +222,14 @@ export class UI {
 
   showLockHint(show) {
     if (this.el.lockhint) this.el.lockhint.classList.toggle('hidden', !show);
+  }
+
+  // Lille prik der følger musen ved free look uden pointer lock
+  moveLookDot(x, y, show) {
+    const d = this.el.lookdot;
+    if (!d) return;
+    d.classList.toggle('hidden', !show);
+    if (show) { d.style.left = x + 'px'; d.style.top = y + 'px'; }
   }
 
   setLoading(show, pct) {

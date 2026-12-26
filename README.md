@@ -23,8 +23,8 @@ Det kan også hosts gratis på GitHub Pages, Netlify, Cloudflare Pages osv. — 
 | Tast | Handling |
 |------|----------|
 | W A S D | Gå |
-| Mus | Se rundt (klik på skærmen for at fange musen) |
-| Piletaster / træk med musen | Se rundt — fallback hvis browseren blokerer pointer lock |
+| Mus | Se rundt — **free look**: flyt musen frit, kameraet følger med (skub mod skærmkanten for at dreje videre; klik for pointer lock) |
+| Piletaster | Se rundt (alternativ) |
 | Space | Hop / svæv op (når man flyver) |
 | Shift | Snig / svæv ned |
 | Ctrl | Løb |

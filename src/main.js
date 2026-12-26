@@ -51,10 +51,10 @@ class Game {
     this.breakTargetKey = null;
     this.mouseLeft = false;
     this.mouseRight = false;
-    this.pendingClick = null;   // fallback uden pointer lock: mus knap holdt nede
-    this.dragDist = 0;          // hvor langt musen er trukket siden tryk
+    this.cursor = { x: window.innerWidth / 2, y: window.innerHeight / 2 }; // musens position (free look)
     this._hintShown = false;
     this._lockErrToasted = false;
+    this._lastLockAttempt = 0;
     this.lastBreakTime = 0;
     this.lastPlaceTime = 0;
     this.sprinting = false;
@@ -294,12 +294,15 @@ class Game {
   // ---- Input ----
   requestLock() {
     if (this.params.has('play') || this.params.has('test')) return;
+    const now = performance.now();
+    if (now - this._lastLockAttempt < 2000) return; // undgå spam hvis lock er blokeret
+    this._lastLockAttempt = now;
     try {
       const p = this.canvas.requestPointerLock();
       // Fejl håndteres via 'pointerlockerror' + den vedvarende #lockhint —
-      // fallback (træk med musen / piletaster) virker uden lock.
+      // free look (mus + kant-styring) virker uden lock.
       if (p && p.catch) p.catch(() => {});
-    } catch (e) { /* fallback-styring overtager */ }
+    } catch (e) { /* free look overtager */ }
   }
 
   bindInput() {
@@ -320,6 +323,7 @@ class Game {
       }
       else if (e.code === 'KeyV') { if (this.renderer) this.renderer.thirdPerson = !this.renderer.thirdPerson; }
       else if (e.code === 'Escape' && this.state === 'inventory') { this.toggleInventory(); }
+      else if (e.code === 'Escape' && this.state === 'playing' && !this.locked) { this.pause(); }
       else if (/^Digit[1-9]$/.test(e.code) && this.inventory) {
         this.inventory.selected = parseInt(e.code.slice(5), 10) - 1;
         this.ui.refreshHotbar();
@@ -332,13 +336,7 @@ class Game {
 
     this.canvas.addEventListener('mousedown', (e) => {
       if (this.state !== 'playing') return;
-      if (!this.locked) {
-        // Uden pointer lock: hold knappen og træk for at se rundt;
-        // et klik uden træk udfører handlingen som normalt.
-        this.pendingClick = { button: e.button };
-        this.dragDist = 0;
-        this.requestLock();
-      }
+      if (!this.locked) this.requestLock();
       if (e.button === 0) {
         this.mouseLeft = true;
         if (this.targetMob && this.elapsed - this.lastMobAttack > 0.35) {
@@ -364,22 +362,21 @@ class Game {
     window.addEventListener('mouseup', (e) => {
       if (e.button === 0) this.mouseLeft = false;
       if (e.button === 2) this.mouseRight = false;
-      this.pendingClick = null;
     });
     this.canvas.addEventListener('contextmenu', (e) => e.preventDefault());
 
     document.addEventListener('mousemove', (e) => {
-      if (this.state !== 'playing' || !this.player) return;
-      if (!this.locked && !this.pendingClick) return;
-      const sens = 0.0022;
-      this.player.yaw += e.movementX * sens;
-      this.player.pitch = clamp(this.player.pitch - e.movementY * sens, -Math.PI / 2 + 0.01, Math.PI / 2 - 0.01);
-      if (!this.locked && this.pendingClick) {
-        // Fallback: træk med knappen nede = se rundt.
-        // Stop grave/placér, så man ikke ødelægger blokke mens man kigger.
-        this.dragDist += Math.abs(e.movementX) + Math.abs(e.movementY);
-        if (this.dragDist > 6) { this.mouseLeft = false; this.mouseRight = false; }
+      this.cursor.x = e.clientX;
+      this.cursor.y = e.clientY;
+      // FREE LOOK: kameraet følger musens bevægelse direkte — ingen knap krævet,
+      // med eller uden pointer lock. (Uden lock overtager kant-styring i update(),
+      // når cursoren rammer skærmkanten.)
+      if (this.state === 'playing' && this.player) {
+        const sens = 0.0022;
+        this.player.yaw += e.movementX * sens;
+        this.player.pitch = clamp(this.player.pitch - e.movementY * sens, -Math.PI / 2 + 0.01, Math.PI / 2 - 0.01);
       }
+      this.ui.moveLookDot(e.clientX, e.clientY, this.state === 'playing' && !this.locked);
     });
 
     this.canvas.addEventListener('wheel', (e) => {
@@ -394,7 +391,6 @@ class Game {
 
     document.addEventListener('pointerlockchange', () => {
       this.locked = document.pointerLockElement === this.canvas;
-      if (this.locked) this.pendingClick = null;
       if (!this.locked && this.state === 'playing' && !this.params.has('play')) this.pause();
     });
     document.addEventListener('pointerlockerror', () => {
@@ -905,6 +901,22 @@ class Game {
       if (this.keys['ArrowRight']) this.player.yaw += lookSpeed;
       if (this.keys['ArrowUp']) this.player.pitch = clamp(this.player.pitch + 1.6 * dt, -Math.PI / 2 + 0.01, Math.PI / 2 - 0.01);
       if (this.keys['ArrowDown']) this.player.pitch = clamp(this.player.pitch - 1.6 * dt, -Math.PI / 2 + 0.01, Math.PI / 2 - 0.01);
+      // Free look uden pointer lock: når cursoren skubbes mod skærmkanten,
+      // drejer kameraet videre i den retning (ellers ville man stoppe ved kanten).
+      if (!this.locked) {
+        const m = 70, w = window.innerWidth, h = window.innerHeight;
+        const cx = this.cursor.x, cy = this.cursor.y;
+        let ex = 0, ey = 0;
+        if (cx < m) ex = -(m - cx) / m;
+        else if (cx > w - m) ex = (cx - (w - m)) / m;
+        if (cy < m) ey = -(m - cy) / m;
+        else if (cy > h - m) ey = (cy - (h - m)) / m;
+        if (ex !== 0 || ey !== 0) {
+          const sp = 2.6 * dt;
+          this.player.yaw += ex * sp;
+          this.player.pitch = clamp(this.player.pitch - ey * sp, -Math.PI / 2 + 0.01, Math.PI / 2 - 0.01);
+        }
+      }
       this.sprinting = input.sprint && (input.forward || input.back || input.left || input.right);
       this.world.update(this.player.pos[0], this.player.pos[2], this.renderDist, 10, dt);
       this.player.update(dt, input);
@@ -944,6 +956,7 @@ class Game {
     if (showHint !== this._hintShown) {
       this._hintShown = showHint;
       this.ui.showLockHint(showHint);
+      this.canvas.style.cursor = showHint ? 'none' : '';
     }
 
     this.debugTimer += dt;
