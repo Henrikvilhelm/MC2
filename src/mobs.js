@@ -341,6 +341,18 @@ export class Mob {
   }
 }
 
+// ---- Serialisering (gem/load af mobs) ----
+export function serializeMob(m) {
+  return { type: m.type, pos: [m.pos[0], m.pos[1], m.pos[2]], health: m.health };
+}
+
+export function deserializeMob(o) {
+  if (!o || !MOB_TYPES[o.type]) return null;
+  const m = new Mob(o.type, o.pos[0], o.pos[1], o.pos[2]);
+  m.health = o.health ?? m.def.health;
+  return m;
+}
+
 export class MobManager {
   constructor(world) {
     this.world = world;

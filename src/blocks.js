@@ -10,7 +10,7 @@ export const B = {
   BUTTON: 31, BUTTON_PRESSED: 32, REDSTONE_LAMP: 33, REDSTONE_LAMP_LIT: 34,
   REDSTONE_BLOCK: 35, OBSIDIAN: 36, PORTAL: 37, END_PORTAL: 38,
   NETHERRACK: 39, SOUL_SAND: 40, LAVA: 41, END_STONE: 42, DRAGON_EGG: 43,
-  FURNACE: 44, FURNACE_LIT: 45,
+  FURNACE: 44, FURNACE_LIT: 45, DOOR_CLOSED: 46, DOOR_OPEN: 47,
 };
 
 // solid: kollision · opaque: culler nabo-flader & blokerer lys · liquid: væske-pass
@@ -148,6 +148,17 @@ def(B.FURNACE_LIT, 'Ovn (tændt)', {
   emissive: true, lightEmit: 13, placeable: false,
 });
 
+// ---- Dør ----
+def(B.DOOR_CLOSED, 'Dør', {
+  tiles: { top: 'door_closed' }, hardness: 2, toolKind: 'axe',
+  drop: B.DOOR_CLOSED, interactive: 'door',
+});
+def(B.DOOR_OPEN, 'Dør (åben)', {
+  tiles: { top: 'door_open' }, hardness: 2, toolKind: 'axe',
+  drop: B.DOOR_CLOSED, interactive: 'door',
+  solid: false, opaque: false, aoSolid: false, placeable: false,
+});
+
 export const MAX_BLOCK_ID = BLOCKS.length - 1;
 
 // Alle blokke der kan ligge i kreativ-inventory
@@ -157,7 +168,7 @@ export const CREATIVE_BLOCKS = [
   B.COAL_ORE, B.IRON_ORE, B.GOLD_ORE, B.DIAMOND_ORE, B.REDSTONE_ORE, B.BEDROCK,
   B.CRAFTING_TABLE, B.TORCH, B.REDSTONE_TORCH_ON, B.LEVER_OFF, B.BUTTON,
   B.REDSTONE_LAMP, B.REDSTONE_BLOCK, B.OBSIDIAN, B.NETHERRACK, B.SOUL_SAND,
-  B.LAVA, B.WATER, B.END_STONE, B.DRAGON_EGG, B.FURNACE,
+  B.LAVA, B.WATER, B.END_STONE, B.DRAGON_EGG, B.FURNACE, B.DOOR_CLOSED,
 ];
 
 // Redstone-komponenter (registreres i world.redstoneComponents)

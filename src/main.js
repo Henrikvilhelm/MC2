@@ -13,7 +13,7 @@ import { Sfx, materialOf } from './audio.js';
 import { saveGame, loadGame, clearSave } from './save.js';
 import { generateMeshData, CHUNK, WORLD_H } from './chunk.js';
 import { runTests } from './tests.js';
-import { MobManager, Mob, MOB_TYPES } from './mobs.js';
+import { MobManager, Mob, MOB_TYPES, deserializeMob } from './mobs.js';
 import { getItemDef, isPlaceableBlock, I, TIER_ORDER, CREATIVE_ITEMS, toolMaxDur } from './items.js';
 import { matchRecipe, consumeGrid, SMELTING, FUELS } from './recipes.js';
 import { tickFurnace, createFurnaceState, isSmeltable, isFuel } from './furnace.js';
@@ -77,6 +77,9 @@ class Game {
     this.furnaceOpen = null;      // posKey på åben ovn (state 'furnace')
     this.eatCooldown = 0;
     this.furnaceUiTimer = 0;
+    this.weather = { mode: 'clear', timer: 90 + Math.random() * 120, intensity: 0, thunderTimer: 15 + Math.random() * 20 };
+    this.weatherDrops = null;
+    this._weatherDrawn = false;
     this.pendingTasks = [];
     this.portalTimer = 0;
     this.travelCooldown = 0;
@@ -166,6 +169,8 @@ class Game {
     this.invCraft = { grid: new Array(4).fill(null), result: null };
     this.furnaceOpen = null;
     this.eatCooldown = 0;
+    this.weather = { mode: 'clear', timer: 90 + Math.random() * 120, intensity: 0, thunderTimer: 15 + Math.random() * 20 };
+    this.weatherDrops = null;
     this.pendingTasks = [];
     this.portalTimer = 0;
     this.travelCooldown = 0;
@@ -210,6 +215,18 @@ class Game {
     this.player.mode = this.inventory.mode;
     this.renderDist = save.renderDist || 8;
     this.timeOfDay = save.timeOfDay ?? 0.3;
+    // Gendan mobs pr. dimension
+    if (save.mobs) {
+      for (const [dim, list] of Object.entries(save.mobs)) {
+        this.getOrCreateWorld(dim);
+        const mm = this.getMobs(dim);
+        mm.mobs = [];
+        for (const o of list) {
+          const m = deserializeMob(o);
+          if (m) mm.mobs.push(m);
+        }
+      }
+    }
     this.pregenerate();
     this.enterPlaying();
     this.ui.toastMsg('Verden indlæst ✔');
@@ -563,6 +580,12 @@ class Game {
       case 'furnace':
         this.openFurnace(hit);
         return true;
+      case 'door': {
+        const newId = hit.id === B.DOOR_CLOSED ? B.DOOR_OPEN : B.DOOR_CLOSED;
+        this.world.setBlock(hit.x, hit.y, hit.z, newId);
+        this.sfx.door(newId === B.DOOR_OPEN);
+        return true;
+      }
       case 'lever': {
         const newId = hit.id === B.LEVER_ON ? B.LEVER_OFF : B.LEVER_ON;
         this.world.setBlock(hit.x, hit.y, hit.z, newId);
@@ -743,6 +766,97 @@ class Game {
       if (rest > 0) this.ui.toastMsg('Inventory fuld — items tabt');
       grid[i] = null;
     }
+  }
+
+  // ---- Vejr (regn/sne) ----
+  tickWeather(dt) {
+    const w = this.weather;
+    // Ingen vejr i Nether/End
+    const canWeather = this.world && this.dim === 'overworld';
+    if (canWeather) {
+      w.timer -= dt;
+      if (w.timer <= 0) {
+        if (w.mode === 'clear') {
+          const biome = this.world.gen.biomeAt(Math.floor(this.player.pos[0]), Math.floor(this.player.pos[2]));
+          w.mode = biome === 'snow' ? 'snow' : 'rain';
+          w.timer = 45 + Math.random() * 75;
+          this.ui.toastMsg(w.mode === 'snow' ? 'Det sneer...' : 'Det regner...');
+        } else {
+          w.mode = 'clear';
+          w.timer = 120 + Math.random() * 180;
+          this.ui.toastMsg('Vejret klarer op');
+        }
+      }
+      // Torden under regn
+      if (w.mode === 'rain' && w.intensity > 0.6) {
+        w.thunderTimer -= dt;
+        if (w.thunderTimer <= 0) {
+          w.thunderTimer = 15 + Math.random() * 25;
+          if (Math.random() < 0.5) this.sfx.thunder();
+        }
+      }
+    }
+    const target = (canWeather && w.mode !== 'clear') ? 1 : 0;
+    w.intensity += (target - w.intensity) * Math.min(1, dt * 0.6);
+    this.drawWeather(dt);
+  }
+
+  drawWeather(dt) {
+    const cv = document.getElementById('weather');
+    if (!cv) return;
+    const intensity = this.weather.intensity;
+    if (intensity < 0.02) {
+      if (this._weatherDrawn) {
+        cv.getContext('2d').clearRect(0, 0, cv.width, cv.height);
+        this._weatherDrawn = false;
+        this.canvas.style.filter = '';
+      }
+      cv.style.display = 'none';
+      return;
+    }
+    cv.style.display = 'block';
+    const W = window.innerWidth, H = window.innerHeight;
+    if (cv.width !== W || cv.height !== H) {
+      cv.width = W; cv.height = H;
+      this.weatherDrops = null;
+    }
+    if (!this.weatherDrops) {
+      this.weatherDrops = [];
+      for (let i = 0; i < 260; i++) {
+        this.weatherDrops.push({ x: Math.random(), y: Math.random(), s: 0.5 + Math.random() });
+      }
+    }
+    const ctx = cv.getContext('2d');
+    ctx.clearRect(0, 0, W, H);
+    const snow = this.weather.mode === 'snow';
+    if (snow) {
+      ctx.fillStyle = 'rgba(255,255,255,' + (0.85 * intensity) + ')';
+      for (const d of this.weatherDrops) {
+        d.y += dt * 0.06 * d.s;
+        d.x += Math.sin((d.y * 30) + d.s * 10) * dt * 0.03;
+        if (d.y > 1) { d.y = 0; d.x = Math.random(); }
+        if (d.x > 1) d.x -= 1; else if (d.x < 0) d.x += 1;
+        ctx.beginPath();
+        ctx.arc(d.x * W, d.y * H, 1.6 * d.s, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    } else {
+      ctx.strokeStyle = 'rgba(174,194,214,' + (0.45 * intensity) + ')';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      for (const d of this.weatherDrops) {
+        d.y += dt * 1.7 * d.s;
+        d.x += dt * 0.16 * d.s;
+        if (d.y > 1) { d.y = 0; d.x = Math.random(); }
+        if (d.x > 1) d.x -= 1;
+        ctx.moveTo(d.x * W, d.y * H);
+        ctx.lineTo((d.x - 0.005) * W, (d.y - 0.04 * d.s) * H);
+      }
+      ctx.stroke();
+    }
+    this._weatherDrawn = true;
+    // Dæmp lyset under regn/sne
+    this.canvas.style.filter = 'brightness(' + (1 - 0.28 * intensity).toFixed(3) + ')';
   }
 
   // ---- Ovn ----
@@ -1123,6 +1237,7 @@ class Game {
 
     // Ovne tikker i alle tilstande (også mens ovn-UI er åben)
     if (this.world && this.player) this.tickFurnaces(dt);
+    if (this.player) this.tickWeather(dt);
 
     if (this.renderer) this.renderer.updateParticles(dt, this.world);
     if (this.player) this.ui.setHandSwing(this.player.swing);

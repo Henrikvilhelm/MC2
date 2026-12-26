@@ -8,7 +8,7 @@ import { generateMeshData, CHUNK, WORLD_H, Chunk } from './chunk.js';
 import { buildAtlas } from './textures.js';
 import { BLOCKS, B } from './blocks.js';
 import { vec3 } from './math.js';
-import { MobManager, Mob, rayAABB, MOB_TYPES } from './mobs.js';
+import { MobManager, Mob, rayAABB, MOB_TYPES, serializeMob, deserializeMob } from './mobs.js';
 import { matchRecipe, consumeGrid, SMELTING, FUELS } from './recipes.js';
 import { I, getItemDef, TIER_ORDER, toolMaxDur } from './items.js';
 import { detectPortalFrame } from './portal.js';
@@ -545,6 +545,30 @@ export function runTests(game) {
     assert(SMELTING[B.IRON_ORE].result === I.IRON_INGOT, 'jernmalm smeltes til barre');
     assert(FUELS[I.COAL] > FUELS[I.STICK], 'kul brænder længere end pinde');
     assert(BLOCKS[B.FURNACE].interactive === 'furnace', 'ovn er interaktiv');
+  });
+
+  test('Dør: åbn/luk og opskrift', () => {
+    assert(BLOCKS[B.DOOR_CLOSED].interactive === 'door', 'dør er interaktiv');
+    assert(BLOCKS[B.DOOR_CLOSED].solid === true, 'lukket dør er solid');
+    assert(BLOCKS[B.DOOR_OPEN].solid === false, 'åben dør er ikke solid');
+    assert(BLOCKS[B.DOOR_OPEN].drop === B.DOOR_CLOSED, 'åben dør dropper dør-item');
+    // Opskrift: 6 planker -> 3 døre
+    const grid = new Array(9).fill(null);
+    for (const i of [0, 1, 3, 4, 6, 7]) grid[i] = { id: B.PLANKS, count: 1 };
+    const r = matchRecipe(grid, 3);
+    assert(r && r.result === B.DOOR_CLOSED && r.count === 3, 'dør-opskrift: ' + JSON.stringify(r));
+  });
+
+  test('Mobs: serialisering roundtrip', () => {
+    const m = new Mob('pig', 1.5, 40, 2.5);
+    m.health = 7;
+    const o = serializeMob(m);
+    const m2 = deserializeMob(o);
+    assert(m2 && m2.type === 'pig', 'type bevares');
+    approx(m2.pos[0], 1.5, 1e-9, 'pos x');
+    approx(m2.pos[2], 2.5, 1e-9, 'pos z');
+    assert(m2.health === 7, 'health bevares');
+    assert(deserializeMob({ type: 'findesikke', pos: [0, 0, 0] }) === null, 'ukendt type -> null');
   });
 
   return results;

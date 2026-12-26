@@ -11,6 +11,7 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #000; font-f
 }
 
 /* ---------- HUD ---------- */
+#weather { position: fixed; inset: 0; pointer-events: none; z-index: 5; display: none; }
 #hud { position: fixed; inset: 0; pointer-events: none; z-index: 10; }
 #crosshair {
   position: absolute; left: 50%; top: 50%; width: 22px; height: 22px;

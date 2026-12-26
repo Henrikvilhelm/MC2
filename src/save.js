@@ -1,4 +1,4 @@
-// save.js — gem/load af verden(er) + spiller i localStorage (format v3: dimensioner + ovne)
+// save.js — gem/load af verden(er) + spiller i localStorage (format v3: dimensioner + ovne + mobs)
 
 const KEY = 'mc2-save-v2';
 
@@ -9,6 +9,16 @@ export function saveGame(game) {
     for (const [dim, w] of Object.entries(game.worlds)) {
       edits[dim] = w.serializeEdits();
       furnaces[dim] = w.serializeFurnaces();
+    }
+    const mobs = {};
+    if (game.mobsByDim) {
+      for (const [dim, mm] of Object.entries(game.mobsByDim)) {
+        mobs[dim] = mm.mobs.filter(m => !m.dead).map(m => ({
+          type: m.type,
+          pos: [m.pos[0], m.pos[1], m.pos[2]],
+          health: m.health,
+        }));
+      }
     }
     const data = {
       version: 3,
@@ -21,6 +31,7 @@ export function saveGame(game) {
       inventory: game.inventory.serialize(),
       edits,
       furnaces,
+      mobs,
       savedAt: Date.now(),
     };
     localStorage.setItem(KEY, JSON.stringify(data));

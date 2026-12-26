@@ -248,6 +248,21 @@ const PAINTERS = {
     p.rect(4, 4, 11, 6, C(120, 120, 120));
     p.set(5, 9, C(255, 160, 40)); p.set(10, 9, C(255, 160, 40));
   },
+  door_closed: (p) => {
+    p.fill(C(150, 112, 70)); p.vary(0.06);      // dørplade (fuldt dækkende)
+    p.rect(0, 0, 15, 0, C(90, 66, 40)); p.rect(0, 15, 15, 15, C(90, 66, 40));
+    p.rect(0, 0, 0, 15, C(90, 66, 40)); p.rect(15, 0, 15, 15, C(90, 66, 40));
+    p.rect(3, 2, 12, 6, C(120, 88, 54));       // øverste panel
+    p.rect(3, 8, 12, 13, C(120, 88, 54));      // nederste panel
+    p.rect(11, 7, 12, 8, C(60, 60, 60));       // håndtag
+  },
+  door_open: (p) => {
+    p.fill(C(0, 0, 0, 0));                     // gennemsigtig åbning
+    p.rect(0, 0, 2, 15, C(150, 112, 70));      // dørplade slået til siden
+    p.rect(0, 0, 2, 0, C(90, 66, 40));
+    p.rect(13, 0, 15, 15, C(110, 82, 50));     // karm
+    p.rect(0, 0, 15, 0, C(110, 82, 50));
+  },
   torch: (p) => {
     p.fill(C(0, 0, 0, 0));
     p.rect(7, 6, 8, 15, C(120, 88, 52)); p.rect(7, 6, 7, 15, C(100, 72, 42));

@@ -21,6 +21,7 @@ shaped(['C', 'S'], { C: I.COAL, S: I.STICK }, B.TORCH, 4);
 shapeless([I.IRON_INGOT, I.FLINT], I.FLINT_STEEL);
 shapeless([B.GRAVEL], I.FLINT); // nødopskrift hvis man ikke har fundet flint
 shaped(['XXX', 'X.X', 'XXX'], { X: B.COBBLE }, B.FURNACE);
+shaped(['XX', 'XX', 'XX'], { X: B.PLANKS }, B.DOOR_CLOSED, 3);
 
 // ---- Værktøj (4 materialer x 4 typer) ----
 const MATERIALS = [

@@ -122,6 +122,17 @@ export class Sfx {
   furnace() {
     this.noise({ dur: 0.4, freq: 300, q: 0.5, gain: 0.12, type: 'lowpass' });
   }
+
+  door(open) {
+    // Knirkende hængsel: tone der glider op (åbn) eller ned (luk)
+    this.tone({ freq: open ? 180 : 320, dur: 0.3, gain: 0.08, type: 'sawtooth', slideTo: open ? 320 : 160 });
+    this.noise({ dur: 0.08, freq: 400, q: 1, gain: 0.1, when: 0.28 });
+  }
+
+  thunder() {
+    this.noise({ dur: 1.4, freq: 70, q: 0.4, gain: 0.35, type: 'lowpass' });
+    this.noise({ dur: 0.5, freq: 200, q: 0.5, gain: 0.15, type: 'lowpass', when: 0.15 });
+  }
 }
 
 // Map blok-id til lyd-materiale
