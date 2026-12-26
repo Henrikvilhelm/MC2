@@ -51,6 +51,10 @@ class Game {
     this.breakTargetKey = null;
     this.mouseLeft = false;
     this.mouseRight = false;
+    this.pendingClick = null;   // fallback uden pointer lock: mus knap holdt nede
+    this.dragDist = 0;          // hvor langt musen er trukket siden tryk
+    this._hintShown = false;
+    this._lockErrToasted = false;
     this.lastBreakTime = 0;
     this.lastPlaceTime = 0;
     this.sprinting = false;
@@ -292,16 +296,17 @@ class Game {
     if (this.params.has('play') || this.params.has('test')) return;
     try {
       const p = this.canvas.requestPointerLock();
-      if (p && p.catch) p.catch(() => this.ui.toastMsg('Klik på skærmen for at styre kameraet'));
-    } catch (e) {
-      this.ui.toastMsg('Klik på skærmen for at styre kameraet');
-    }
+      // Fejl håndteres via 'pointerlockerror' + den vedvarende #lockhint —
+      // fallback (træk med musen / piletaster) virker uden lock.
+      if (p && p.catch) p.catch(() => {});
+    } catch (e) { /* fallback-styring overtager */ }
   }
 
   bindInput() {
     window.addEventListener('keydown', (e) => {
       if (e.repeat) { this.keys[e.code] = true; return; }
       this.keys[e.code] = true;
+      if (e.code.startsWith('Arrow') && this.state === 'playing') e.preventDefault();
       if (e.code === 'F3') { e.preventDefault(); this.ui.toggleDebug(); }
       else if (e.code === 'KeyE') {
         if (this.state === 'crafting') this.closeCrafting();
@@ -327,7 +332,13 @@ class Game {
 
     this.canvas.addEventListener('mousedown', (e) => {
       if (this.state !== 'playing') return;
-      if (!this.locked && !this.params.has('play')) { this.requestLock(); return; }
+      if (!this.locked) {
+        // Uden pointer lock: hold knappen og træk for at se rundt;
+        // et klik uden træk udfører handlingen som normalt.
+        this.pendingClick = { button: e.button };
+        this.dragDist = 0;
+        this.requestLock();
+      }
       if (e.button === 0) {
         this.mouseLeft = true;
         if (this.targetMob && this.elapsed - this.lastMobAttack > 0.35) {
@@ -353,14 +364,21 @@ class Game {
     window.addEventListener('mouseup', (e) => {
       if (e.button === 0) this.mouseLeft = false;
       if (e.button === 2) this.mouseRight = false;
+      this.pendingClick = null;
     });
     this.canvas.addEventListener('contextmenu', (e) => e.preventDefault());
 
     document.addEventListener('mousemove', (e) => {
-      if (this.locked && this.state === 'playing' && this.player) {
-        const sens = 0.0022;
-        this.player.yaw += e.movementX * sens;
-        this.player.pitch = clamp(this.player.pitch - e.movementY * sens, -Math.PI / 2 + 0.01, Math.PI / 2 - 0.01);
+      if (this.state !== 'playing' || !this.player) return;
+      if (!this.locked && !this.pendingClick) return;
+      const sens = 0.0022;
+      this.player.yaw += e.movementX * sens;
+      this.player.pitch = clamp(this.player.pitch - e.movementY * sens, -Math.PI / 2 + 0.01, Math.PI / 2 - 0.01);
+      if (!this.locked && this.pendingClick) {
+        // Fallback: træk med knappen nede = se rundt.
+        // Stop grave/placér, så man ikke ødelægger blokke mens man kigger.
+        this.dragDist += Math.abs(e.movementX) + Math.abs(e.movementY);
+        if (this.dragDist > 6) { this.mouseLeft = false; this.mouseRight = false; }
       }
     });
 
@@ -376,7 +394,14 @@ class Game {
 
     document.addEventListener('pointerlockchange', () => {
       this.locked = document.pointerLockElement === this.canvas;
+      if (this.locked) this.pendingClick = null;
       if (!this.locked && this.state === 'playing' && !this.params.has('play')) this.pause();
+    });
+    document.addEventListener('pointerlockerror', () => {
+      if (!this._lockErrToasted) {
+        this._lockErrToasted = true;
+        this.ui.toastMsg('Musen kan ikke fanges her — træk med musen eller brug piletasterne for at se rundt');
+      }
     });
   }
 
@@ -874,6 +899,12 @@ class Game {
 
     if (this.state === 'playing' && this.player) {
       const input = this.readInput();
+      // Piletaster: se rundt (virker altid, også uden pointer lock)
+      const lookSpeed = 2.2 * dt;
+      if (this.keys['ArrowLeft']) this.player.yaw -= lookSpeed;
+      if (this.keys['ArrowRight']) this.player.yaw += lookSpeed;
+      if (this.keys['ArrowUp']) this.player.pitch = clamp(this.player.pitch + 1.6 * dt, -Math.PI / 2 + 0.01, Math.PI / 2 - 0.01);
+      if (this.keys['ArrowDown']) this.player.pitch = clamp(this.player.pitch - 1.6 * dt, -Math.PI / 2 + 0.01, Math.PI / 2 - 0.01);
       this.sprinting = input.sprint && (input.forward || input.back || input.left || input.right);
       this.world.update(this.player.pos[0], this.player.pos[2], this.renderDist, 10, dt);
       this.player.update(dt, input);
@@ -907,6 +938,13 @@ class Game {
 
     if (this.renderer) this.renderer.updateParticles(dt, this.world);
     if (this.player) this.ui.setHandSwing(this.player.swing);
+
+    // Vis/skjul hint om musestyring når pointer lock ikke er aktiv
+    const showHint = this.state === 'playing' && !this.locked && !!this.player;
+    if (showHint !== this._hintShown) {
+      this._hintShown = showHint;
+      this.ui.showLockHint(showHint);
+    }
 
     this.debugTimer += dt;
     if (this.debugTimer > 0.25) {

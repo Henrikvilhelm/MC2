@@ -22,6 +22,12 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #000; font-f
 #crosshair::before { left: 50%; top: 0; width: 2px; height: 100%; transform: translateX(-50%); }
 #crosshair::after { top: 50%; left: 0; height: 2px; width: 100%; transform: translateY(-50%); }
 
+#lockhint {
+  position: absolute; left: 50%; top: 64px; transform: translateX(-50%);
+  background: rgba(0,0,0,.55); color: #ffe9a8; padding: 6px 14px; border-radius: 6px;
+  font: 13px monospace; white-space: nowrap; text-shadow: 1px 1px 0 #000;
+}
+
 #debug {
   position: absolute; top: 8px; left: 8px; color: #fff; font: 12px/1.5 monospace;
   background: rgba(0,0,0,.45); padding: 8px 10px; border-radius: 6px; white-space: pre;

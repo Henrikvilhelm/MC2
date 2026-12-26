@@ -30,6 +30,7 @@ export class UI {
       breakbar: document.getElementById('breakbar'),
       breakbarFill: document.getElementById('breakbar-fill'),
       selname: document.getElementById('selname'),
+      lockhint: document.getElementById('lockhint'),
       loading: document.getElementById('loading'),
       loadpct: document.getElementById('loadpct'),
       btnPlay: document.getElementById('btn-play'),
@@ -216,6 +217,10 @@ export class UI {
 
   showHud(show) {
     this.el.hud.classList.toggle('hidden', !show);
+  }
+
+  showLockHint(show) {
+    if (this.el.lockhint) this.el.lockhint.classList.toggle('hidden', !show);
   }
 
   setLoading(show, pct) {

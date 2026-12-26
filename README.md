@@ -24,6 +24,7 @@ Det kan også hosts gratis på GitHub Pages, Netlify, Cloudflare Pages osv. — 
 |------|----------|
 | W A S D | Gå |
 | Mus | Se rundt (klik på skærmen for at fange musen) |
+| Piletaster / træk med musen | Se rundt — fallback hvis browseren blokerer pointer lock |
 | Space | Hop / svæv op (når man flyver) |
 | Shift | Snig / svæv ned |
 | Ctrl | Løb |

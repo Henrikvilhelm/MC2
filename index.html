@@ -15,6 +15,7 @@
 <!-- HUD -->
 <div id="hud" class="hidden">
   <div id="crosshair"></div>
+  <div id="lockhint" class="hidden">Mus er ikke fanget: <b>klik</b> for at fange den — ellers <b>træk med musen</b> eller brug <b>piletasterne</b> for at se rundt</div>
   <div id="debug" class="hidden"></div>
   <div id="breakbar" class="hidden"><div id="breakbar-fill"></div></div>
   <div id="bottom">
@@ -58,7 +59,8 @@
       <summary>Kontroller</summary>
       <table>
         <tr><td>W A S D</td><td>Gå</td></tr>
-        <tr><td>Mus</td><td>Se rundt</td></tr>
+        <tr><td>Mus</td><td>Se rundt (klik på skærmen for at fange musen)</td></tr>
+        <tr><td>Piletaster / træk med musen</td><td>Se rundt (hvis musen ikke kan fanges)</td></tr>
         <tr><td>Space</td><td>Hop / op (flyv)</td></tr>
         <tr><td>Shift</td><td>Snig / ned (flyv)</td></tr>
         <tr><td>Ctrl</td><td>Løb</td></tr>
@@ -72,7 +74,7 @@
         <tr><td>Esc</td><td>Menu</td></tr>
       </table>
     </details>
-    <p class="fine">Gemmes automatisk i browseren (localStorage). Højreklik virker kun med pointer lock.</p>
+    <p class="fine">Gemmes automatisk i browseren (localStorage). Hvis browseren blokerer pointer lock, kan du se rundt med piletasterne eller ved at trække med musen.</p>
   </div>
 </div>
 
