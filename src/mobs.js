@@ -63,6 +63,18 @@ export const MOB_TYPES = {
       { off: [0.13, 0.375, 0], size: [0.22, 0.75, 0.22], tile: 'zombie_pants', leg: 1 },
     ],
   },
+  enderman: {
+    name: 'Enderman', width: 0.6, height: 2.8, health: 40, speed: 2.4, passive: false, neutral: true,
+    drop: { id: 106, count: 1 }, // ender-perle
+    parts: [
+      { off: [0, 1.7, 0], size: [0.4, 0.9, 0.3], tile: 'enderman_body' },
+      { off: [0, 2.5, 0], size: [0.4, 0.4, 0.4], tile: 'enderman_body', faceTile: 'enderman_eyes' },
+      { off: [-0.3, 1.75, 0], size: [0.15, 1.1, 0.15], tile: 'enderman_body', arm: true, armAngle: 0.08 },
+      { off: [0.3, 1.75, 0], size: [0.15, 1.1, 0.15], tile: 'enderman_body', arm: true, armAngle: 0.08 },
+      { off: [-0.12, 0.6, 0], size: [0.2, 1.2, 0.2], tile: 'enderman_body', leg: 0 },
+      { off: [0.12, 0.6, 0], size: [0.2, 1.2, 0.2], tile: 'enderman_body', leg: 1 },
+    ],
+  },
 };
 
 // Ray mod AABB (slab-metoden). Returnerer t (afstand) eller null.
@@ -103,6 +115,8 @@ export class Mob {
     this.attackCd = 0;
     this.hurtTime = 0;
     this.dead = false;
+    this.teleportTimer = 4 + Math.random() * 6;
+    this.hostileTimer = 0;
   }
 
   aabb() {
@@ -171,6 +185,36 @@ export class Mob {
       const speed = this.idle ? 0 : this.def.speed;
       this.vel[0] = Math.sin(this.yaw) * speed;
       this.vel[2] = -Math.cos(this.yaw) * speed;
+    } else if (this.type === 'enderman') {
+      // Enderman: neutral, teleporterer rundt; bliver fjendtlig når den rammes
+      if (this.hostileTimer > 0) this.hostileTimer -= dt;
+      this.teleportTimer -= dt;
+      if (day > 0.5 && game.dim === 'overworld') this.teleportTimer = Math.min(this.teleportTimer, 1.5);
+      if (this.teleportTimer <= 0) {
+        this.teleportTimer = 6 + Math.random() * 8;
+        this.tryTeleport(game);
+      }
+      const dx = player.pos[0] - this.pos[0], dz = player.pos[2] - this.pos[2];
+      const dist = Math.hypot(dx, dz);
+      if (this.hostileTimer > 0 && dist < 24 && dist > 0.01) {
+        this.yaw = Math.atan2(dx, -dz);
+        this.vel[0] = Math.sin(this.yaw) * this.def.speed;
+        this.vel[2] = -Math.cos(this.yaw) * this.def.speed;
+        if (dist < 1.8 && this.attackCd <= 0 && Math.abs(player.pos[1] - this.pos[1]) < 3) {
+          this.attackCd = 1.5;
+          player.damage(4, 'enderman');
+        }
+      } else {
+        this.wanderTimer -= dt;
+        if (this.wanderTimer <= 0) {
+          this.wanderTimer = 3 + Math.random() * 3;
+          this.yaw = Math.random() * Math.PI * 2;
+          this.idle = Math.random() < 0.4;
+        }
+        const speed = this.idle ? 0 : this.def.speed * 0.4;
+        this.vel[0] = Math.sin(this.yaw) * speed;
+        this.vel[2] = -Math.cos(this.yaw) * speed;
+      }
     } else {
       // Zombie: brænder i dagslys
       if (day > 0.55) {
@@ -244,11 +288,43 @@ export class Mob {
     if (this.pos[1] < -10) this.dead = true;
   }
 
+  tryTeleport(game) {
+    const world = game.world;
+    for (let attempt = 0; attempt < 8; attempt++) {
+      const tx = Math.floor(this.pos[0] + (Math.random() - 0.5) * 20);
+      const tz = Math.floor(this.pos[2] + (Math.random() - 0.5) * 20);
+      const chunk = world.getChunk(Math.floor(tx / CHUNK), Math.floor(tz / CHUNK));
+      if (!chunk || !chunk.generated) continue;
+      // Find sikkert sted: fast blok med 3 luft over
+      for (let y = Math.min(WORLD_H - 4, Math.floor(this.pos[1]) + 6); y > 1; y--) {
+        const id = world.getBlock(tx, y, tz);
+        if (id && BLOCKS[id].solid && id !== B.LAVA && id !== B.CACTUS) {
+          if (world.getBlock(tx, y + 1, tz) === 0 && world.getBlock(tx, y + 2, tz) === 0 && world.getBlock(tx, y + 3, tz) === 0) {
+            if (game.renderer) {
+              const tileIdx = game.atlas ? (game.atlas.tileIndex['enderman_body'] ?? 0) : 0;
+              game.renderer.spawnTileParticles(this.pos[0], this.pos[1] + 1.4, this.pos[2], tileIdx, 10, 0.4);
+              game.renderer.spawnTileParticles(tx + 0.5, y + 2.4, tz + 0.5, tileIdx, 10, 0.4);
+            }
+            this.pos[0] = tx + 0.5; this.pos[1] = y + 1.02; this.pos[2] = tz + 0.5;
+            this.vel[0] = 0; this.vel[1] = 0; this.vel[2] = 0;
+            return true;
+          }
+          break;
+        }
+      }
+    }
+    return false;
+  }
+
   damage(amount, game, knockDir) {
     if (this.dead) return;
     this.health -= amount;
     this.hurtTime = 0.35;
-    if (knockDir) {
+    if (this.type === 'enderman') {
+      this.hostileTimer = 12;
+      if (Math.random() < 0.6) this.tryTeleport(game); // undviger som i Minecraft
+    }
+    if (knockDir && this.type !== 'enderman') {
       this.vel[0] += knockDir[0] * 4;
       this.vel[2] += knockDir[2] * 4;
       this.vel[1] = Math.max(this.vel[1], 4.5);
@@ -294,10 +370,23 @@ export class MobManager {
   trySpawn(game) {
     const player = game.player, world = this.world;
     const day = game.sky ? game.sky.day : 1;
-    const wantPassive = day > 0.35 && this.countNear(player, true, 48) < 10;
-    const wantZombie = day < 0.3 && this.countNear(player, false, 40) < 5;
-    if (!wantPassive && !wantZombie) return;
-    const zombie = wantZombie && (!wantPassive || Math.random() < 0.45);
+    const dim = game.dim || 'overworld';
+    if (dim === 'nether') return; // ingen mobs i nether (endnu)
+    const near = (m, r) => Math.hypot(m.pos[0] - player.pos[0], m.pos[2] - player.pos[2]) < r;
+    const passiveCount = this.mobs.filter(m => m.def.passive && near(m, 48)).length;
+    const zombieCount = this.mobs.filter(m => m.type === 'zombie' && near(m, 40)).length;
+    const enderCount = this.mobs.filter(m => m.type === 'enderman' && near(m, 48)).length;
+    const wantPassive = dim === 'overworld' && day > 0.35 && passiveCount < 10;
+    const wantZombie = dim === 'overworld' && day < 0.3 && zombieCount < 5;
+    const wantEnder = dim === 'end' ? enderCount < 6 : (dim === 'overworld' && day < 0.25 && enderCount < 1);
+    if (!wantPassive && !wantZombie && !wantEnder) return;
+
+    // Vælg type
+    let type = null;
+    const roll = Math.random();
+    if (wantEnder && ((!wantPassive && !wantZombie) || roll < 0.3)) type = 'enderman';
+    else if (wantZombie && (!wantPassive || roll < 0.45)) type = 'zombie';
+    else if (!wantPassive) return;
 
     for (let attempt = 0; attempt < 10; attempt++) {
       const ang = Math.random() * Math.PI * 2;
@@ -315,12 +404,20 @@ export class MobManager {
       if (sy < 0) continue;
       if (world.getBlock(wx, sy + 1, wz) !== 0 || world.getBlock(wx, sy + 2, wz) !== 0) continue;
       const groundId = world.getBlock(wx, sy, wz);
-      if (zombie) {
-        if (groundId === B.LEAVES || groundId === B.WATER) continue;
+
+      if (type === 'enderman') {
+        if (groundId === B.LEAVES || groundId === B.WATER || groundId === B.LAVA) continue;
+        if (world.getBlock(wx, sy + 3, wz) !== 0) continue; // skal have 3 luft over
+        this.mobs.push(new Mob('enderman', wx + 0.5, sy + 1.02, wz + 0.5));
+        return;
+      }
+      if (type === 'zombie') {
+        if (groundId === B.LEAVES || groundId === B.WATER || groundId === B.LAVA) continue;
         if (world.getLight(wx, sy + 1, wz) > 7) continue; // kun i mørke
         this.mobs.push(new Mob('zombie', wx + 0.5, sy + 1.02, wz + 0.5));
         return;
       }
+      // Passive dyr
       if (groundId !== B.GRASS && groundId !== B.SAND && groundId !== B.SNOW_GRASS) continue;
       if (world.getLight(wx, sy + 1, wz) < 9) continue; // dyr kun i dagslys
       const types = groundId === B.SAND ? ['chicken', 'pig'] : ['pig', 'sheep', 'cow', 'chicken'];

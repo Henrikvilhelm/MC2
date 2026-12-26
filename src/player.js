@@ -30,6 +30,7 @@ export class Player {
     this.hurtCooldown = 0;
     this.inWater = false;
     this.headInWater = false;
+    this.inLava = false;
   }
 
   // Teleport med nulstilling af fald-sporing (undgår falsk faldskade)
@@ -125,7 +126,7 @@ export class Player {
     else if (input.sneak) speed = 1.6;
     else if (sprint) speed = 7.0;
     else speed = 4.6;
-    if (this.inWater && !this.flying) speed *= 0.6;
+    if ((this.inWater || this.inLava) && !this.flying) speed *= 0.6;
 
     if (this.flying) {
       this.vel[0] = wx * speed;
@@ -138,7 +139,7 @@ export class Player {
       this.vel[2] += (wz * speed - this.vel[2]) * Math.min(1, accel * dt);
       this.vel[1] -= GRAVITY * dt;
       if (this.vel[1] < -MAX_FALL) this.vel[1] = -MAX_FALL;
-      if (this.inWater) {
+      if (this.inWater || this.inLava) {
         this.vel[1] = Math.max(this.vel[1], -4);
         if (input.jump) this.vel[1] = 4.2;
       } else if (input.jump && wasGround) {
@@ -151,11 +152,12 @@ export class Player {
     this.moveAxis(dt, 1);
     this.moveAxis(dt, 2);
 
-    // Vand-tjek
+    // Vand/lava-tjek
     const feetBlock = this.world.getBlock(Math.floor(this.pos[0]), Math.floor(this.pos[1] + 0.4), Math.floor(this.pos[2]));
     const headBlock = this.world.getBlock(Math.floor(this.pos[0]), Math.floor(this.pos[1] + this.eyeHeight), Math.floor(this.pos[2]));
     this.inWater = feetBlock === 8;
     this.headInWater = headBlock === 8;
+    this.inLava = feetBlock === 41 || headBlock === 41;
 
     // Faldskade
     if (this.flying) {

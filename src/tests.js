@@ -9,6 +9,9 @@ import { buildAtlas } from './textures.js';
 import { BLOCKS, B } from './blocks.js';
 import { vec3 } from './math.js';
 import { MobManager, Mob, rayAABB } from './mobs.js';
+import { matchRecipe, consumeGrid } from './recipes.js';
+import { I, getItemDef, TIER_ORDER } from './items.js';
+import { detectPortalFrame } from './portal.js';
 
 export function runTests(game) {
   const results = [];
@@ -82,13 +85,13 @@ export function runTests(game) {
     const mesh = generateMeshData(world, c, tileIndex);
     assert(mesh && mesh.opaque, 'ingen opaque mesh');
     assert(mesh.opaque.idx.length % 6 === 0, 'index-antal skal være multipla af 6');
-    assert(mesh.opaque.verts.length % 8 === 0, 'vertex-stride skal være 8 floats');
-    assert(mesh.opaque.idx.length / 6 === mesh.opaque.verts.length / 8 / 4, 'hver quad: 4 verts + 6 indices');
+    assert(mesh.opaque.verts.length % 9 === 0, 'vertex-stride skal være 9 floats');
+    assert(mesh.opaque.idx.length / 6 === mesh.opaque.verts.length / 9 / 4, 'hver quad: 4 verts + 6 indices');
     for (let i = 0; i < mesh.opaque.verts.length; i++) {
       assert(isFinite(mesh.opaque.verts[i]), 'non-finite vertex ved ' + i);
     }
     // Alle indices inden for vertex-antal
-    const vcount = mesh.opaque.verts.length / 8;
+    const vcount = mesh.opaque.verts.length / 9;
     for (let i = 0; i < mesh.opaque.idx.length; i++)
       assert(mesh.opaque.idx[i] < vcount, 'index ude af interval');
   });
@@ -287,6 +290,189 @@ export function runTests(game) {
     const zh0 = z.health;
     for (let i = 0; i < 120; i++) mm.update(1 / 60, fakeGame);
     assert(z.health < zh0 || z.dead, 'zombie skal tage skade i dagslys');
+  });
+
+  test('Items: registry og værktøjs-tiers', () => {
+    const stick = getItemDef(I.STICK);
+    assert(!stick.isBlock && stick.name === 'Pind', 'stick def fejlede');
+    const grass = getItemDef(B.GRASS);
+    assert(grass.isBlock && grass.blockId === B.GRASS, 'blok-def fejlede');
+    const pick = getItemDef(I.DIAMOND_PICKAXE);
+    assert(pick.tool && pick.tool.kind === 'pickaxe' && pick.tool.tier === 'diamond', 'diamant-hakke def fejlede');
+    assert(TIER_ORDER.diamond > TIER_ORDER.iron && TIER_ORDER.iron > TIER_ORDER.stone && TIER_ORDER.stone > TIER_ORDER.wood, 'tier-rækkefølge fejlede');
+    assert(pick.tool.speed > getItemDef(I.WOOD_PICKAXE).tool.speed, 'diamant skal være hurtigere end træ');
+  });
+
+  test('Crafting: opskrifter matcher korrekt', () => {
+    // planks: 1 log (shapeless) → 4 planks
+    let r = matchRecipe([{ id: B.LOG, count: 1 }, null, null, null], 2);
+    assert(r && r.result === B.PLANKS && r.count === 4, 'log → planks fejlede');
+    // sticks: 2 planks vertikalt
+    r = matchRecipe([{ id: B.PLANKS, count: 1 }, null, { id: B.PLANKS, count: 1 }, null], 2);
+    assert(r && r.result === I.STICK && r.count === 4, 'planks → sticks fejlede');
+    // vandret placering skal IKKE matche stick-mønsteret
+    r = matchRecipe([{ id: B.PLANKS, count: 1 }, { id: B.PLANKS, count: 1 }, null, null], 2);
+    assert(!r || r.result !== I.STICK, 'vandret stick skal ikke matche');
+    // crafting table: 4 planks i 2x2
+    r = matchRecipe([{ id: B.PLANKS, count: 1 }, { id: B.PLANKS, count: 1 }, { id: B.PLANKS, count: 1 }, { id: B.PLANKS, count: 1 }], 2);
+    assert(r && r.result === B.CRAFTING_TABLE, 'crafting table fejlede');
+    // træ-hakke i 3x3: MMM/.S./.S.
+    const grid9 = new Array(9).fill(null);
+    grid9[0] = { id: B.PLANKS, count: 1 }; grid9[1] = { id: B.PLANKS, count: 1 }; grid9[2] = { id: B.PLANKS, count: 1 };
+    grid9[4] = { id: I.STICK, count: 1 }; grid9[7] = { id: I.STICK, count: 1 };
+    r = matchRecipe(grid9, 3);
+    assert(r && r.result === I.WOOD_PICKAXE, 'wood pickaxe fejlede: ' + (r && r.result));
+    // hakke i 2x2 skal ikke matche (for bredt)
+    r = matchRecipe(grid9.slice(0, 4), 2);
+    assert(!r || r.result !== I.WOOD_PICKAXE, 'pickaxe skal ikke kunne laves i 2x2');
+    // flint & stål (shapeless)
+    r = matchRecipe([{ id: I.IRON_INGOT, count: 1 }, { id: I.FLINT, count: 1 }, null, null], 2);
+    assert(r && r.result === I.FLINT_STEEL, 'flint&steel fejlede');
+    // tom grid → null
+    assert(matchRecipe(new Array(9).fill(null), 3) === null, 'tom grid skal give null');
+    // consumeGrid
+    const g = [{ id: B.LOG, count: 2 }, null];
+    consumeGrid(g);
+    assert(g[0].count === 1, 'consumeGrid skal decremente');
+    consumeGrid(g);
+    assert(g[0] === null, 'consumeGrid skal fjerne tomme stakke');
+  });
+
+  test('Lys-motor: fakkel oplyser og lys forsvinder', () => {
+    const w = new World(4242, 'overworld');
+    w.tileIndex = tileIndex;
+    w.ensureChunk(0, 0);
+    const y = 50;
+    // Ryd et stort område først (så terræn ikke forstyrrer)
+    for (let x = 1; x <= 11; x++)
+      for (let z = 3; z <= 7; z++)
+        for (let yy = y - 2; yy <= y + 5; yy++) w.setBlock(x, yy, z, 0, false);
+    // Byg en helt lukket korridor: x=3..9, z=5, med vægge/gulv/loft/ender
+    for (let x = 2; x <= 10; x++) {
+      for (let z = 4; z <= 6; z++) {
+        w.setBlock(x, y - 1, z, B.STONE, false);  // gulv
+        w.setBlock(x, y + 3, z, B.STONE, false);  // loft
+      }
+      for (let yy = y; yy <= y + 2; yy++) {
+        w.setBlock(x, yy, 4, B.STONE, false);     // væg
+        w.setBlock(x, yy, 6, B.STONE, false);     // væg
+        if (x >= 3 && x <= 9) w.setBlock(x, yy, 5, 0, false); // indre luft
+      }
+    }
+    for (let z = 4; z <= 6; z++)
+      for (let yy = y - 1; yy <= y + 3; yy++) {
+        w.setBlock(2, yy, z, B.STONE, false);     // ende
+        w.setBlock(10, yy, z, B.STONE, false);    // ende
+      }
+    w.setBlock(4, y, 5, B.TORCH, false);
+    assert(w.getBlockLight(5, y, 5) > 0, 'fakkel skal oplyse naboblok');
+    assert(w.getBlockLight(8, y, 5) > 0, 'lys skal nå ned gennem korridoren');
+    // Fjern faklen → lyset forsvinder
+    w.setBlock(4, y, 5, 0, false);
+    assert(w.getBlockLight(5, y, 5) === 0, 'lys skal forsvinde når faklen fjernes, fik ' + w.getBlockLight(5, y, 5));
+    // Opaque blok blokerer lyset i korridoren
+    w.setBlock(4, y, 5, B.TORCH, false);
+    assert(w.getBlockLight(8, y, 5) > 0, 'lys skal nå frem før blokering');
+    for (let yy = y; yy <= y + 2; yy++) w.setBlock(6, yy, 5, B.STONE, false);
+    assert(w.getBlockLight(8, y, 5) === 0, 'sten skal blokere lys, fik ' + w.getBlockLight(8, y, 5));
+  });
+
+  test('Redstone: håndtag → wire → lampe', () => {
+    const w = new World(777, 'overworld');
+    w.tileIndex = tileIndex;
+    w.ensureChunk(0, 0);
+    const y = 50;
+    for (let x = 2; x <= 12; x++)
+      for (let z = 2; z <= 6; z++) {
+        for (let yy = y; yy <= y + 3; yy++) w.setBlock(x, yy, z, 0, false);
+        w.setBlock(x, y - 1, z, B.STONE, false);
+      }
+    w.setBlock(3, y, 4, B.LEVER_OFF, false);
+    for (let x = 4; x <= 8; x++) w.setBlock(x, y, 4, B.REDSTONE_WIRE, false);
+    w.setBlock(9, y, 4, B.REDSTONE_LAMP, false);
+    // Tænd håndtaget
+    w.setBlock(3, y, 4, B.LEVER_ON, false);
+    assert(w.getBlock(9, y, 4) === B.REDSTONE_LAMP_LIT, 'lampe skal tænde, fik ' + w.getBlock(9, y, 4));
+    const s1 = w.redstoneSignals.get('4,50,4');
+    const s8 = w.redstoneSignals.get('8,50,4');
+    assert(s1 === 15 && s8 < s1, `signal skal aftage med afstand: ${s1} vs ${s8}`);
+    // Sluk håndtaget → lampe slukker
+    w.setBlock(3, y, 4, B.LEVER_OFF, false);
+    assert(w.getBlock(9, y, 4) === B.REDSTONE_LAMP, 'lampe skal slukke');
+  });
+
+  test('Redstone: fakkel er en inverter', () => {
+    const w = new World(778, 'overworld');
+    w.tileIndex = tileIndex;
+    w.ensureChunk(0, 0);
+    const y = 50;
+    for (let x = 2; x <= 8; x++)
+      for (let z = 2; z <= 6; z++) {
+        for (let yy = y; yy <= y + 4; yy++) w.setBlock(x, yy, z, 0, false);
+        w.setBlock(x, y - 1, z, B.STONE, false);
+      }
+    w.setBlock(4, y, 4, B.STONE, false);
+    w.setBlock(4, y + 1, 4, B.REDSTONE_TORCH_ON, false);
+    w.setBlock(3, y, 4, B.LEVER_OFF, false);
+    assert(w.getBlock(4, y + 1, 4) === B.REDSTONE_TORCH_ON, 'fakkel skal starte tændt');
+    w.setBlock(3, y, 4, B.LEVER_ON, false);
+    assert(w.getBlock(4, y + 1, 4) === B.REDSTONE_TORCH_OFF, 'fakkel skal slukke når blokken under poweres, fik ' + w.getBlock(4, y + 1, 4));
+    w.setBlock(3, y, 4, B.LEVER_OFF, false);
+    assert(w.getBlock(4, y + 1, 4) === B.REDSTONE_TORCH_ON, 'fakkel skal tænde igen');
+  });
+
+  test('Portal: ramme-detektion', () => {
+    const w = new World(999, 'overworld');
+    w.tileIndex = tileIndex;
+    w.ensureChunk(0, 0);
+    const y = 50;
+    for (let x = 2; x <= 10; x++)
+      for (let z = 2; z <= 8; z++)
+        for (let yy = y - 1; yy <= y + 6; yy++) w.setBlock(x, yy, z, 0, false);
+    // Ramme: indre 2x3 ved x=5..6, y=50..52, z=5
+    for (let x = 4; x <= 7; x++) { w.setBlock(x, y - 1, 5, B.OBSIDIAN, false); w.setBlock(x, y + 3, 5, B.OBSIDIAN, false); }
+    for (let yy = y - 1; yy <= y + 3; yy++) { w.setBlock(4, yy, 5, B.OBSIDIAN, false); w.setBlock(7, yy, 5, B.OBSIDIAN, false); }
+    const frame = detectPortalFrame(w, 4, y, 5);
+    assert(frame && frame.interior.length === 6, 'ramme skal detekteres med 6 indre celler, fik ' + (frame && frame.interior.length));
+    // Ufuldstændig ramme → null
+    const w2 = new World(998, 'overworld');
+    w2.tileIndex = tileIndex;
+    w2.ensureChunk(0, 0);
+    for (let x = 2; x <= 10; x++)
+      for (let z = 2; z <= 8; z++)
+        for (let yy = y - 1; yy <= y + 6; yy++) w2.setBlock(x, yy, z, 0, false);
+    w2.setBlock(4, y - 1, 5, B.OBSIDIAN, false);
+    assert(detectPortalFrame(w2, 4, y - 1, 5) === null, 'ufuldstændig ramme skal give null');
+  });
+
+  test('Nether: generering har netherrack, lava og bedrock', () => {
+    const w = new World(321, 'nether');
+    w.tileIndex = tileIndex;
+    let netherrack = 0, lava = 0;
+    for (const [cx, cz] of [[0, 0], [1, 0], [0, 1], [1, 1]]) {
+      w.ensureChunk(cx, cz);
+      const c = w.getChunk(cx, cz);
+      assert(c.get(5, 0, 5) === B.BEDROCK, 'nether-bund skal være bedrock');
+      assert(c.get(5, WORLD_H - 1, 5) === B.BEDROCK, 'nether-loft skal være bedrock');
+      for (let i = 0; i < c.blocks.length; i++) {
+        if (c.blocks[i] === B.NETHERRACK) netherrack++;
+        if (c.blocks[i] === B.LAVA) lava++;
+      }
+    }
+    assert(netherrack > 4000, 'skal have meget netherrack, fik ' + netherrack);
+    assert(lava > 100, 'skal have lava, fik ' + lava);
+  });
+
+  test('End: ø af end-sten med drage-æg', () => {
+    const w = new World(654, 'end');
+    w.tileIndex = tileIndex;
+    w.ensureChunk(0, 0);
+    const c = w.getChunk(0, 0);
+    const h = w.gen.endIslandHeight(0, 0);
+    assert(c.get(0, h, 0) === B.END_STONE, 'der skal være end-sten på øen');
+    assert(c.get(0, h - 5, 0) === 0, 'under øen skal være tomrum');
+    const h6 = w.gen.endIslandHeight(6, 6);
+    assert(c.get(6, h6 + 3, 6) === B.DRAGON_EGG, 'drage-æg skal findes på piedestal');
   });
 
   return results;

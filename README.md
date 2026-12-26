@@ -28,32 +28,60 @@ Det kan også hosts gratis på GitHub Pages, Netlify, Cloudflare Pages osv. — 
 | Shift | Snig / svæv ned |
 | Ctrl | Løb |
 | F | Slå flyvning til/fra (kreativ) |
-| Venstre klik | Ødelæg blok (hold for at grave i survival) |
-| Højre klik | Placér blok (hold for at placere flere) |
+| Venstre klik | Ødelæg blok / angrib mob (hold for at grave i survival) |
+| Højre klik | Placér blok / brug genstand (håndtag, knap, crafting-bord, portal) |
 | Middle klik | Pick block (kreativ) |
 | 1–9 / musehjul | Vælg hotbar-slot |
-| E | Inventory |
+| E | Inventory (med 2×2-crafting) |
+| Højre klik på crafting-bord | Åbn 3×3-crafting |
 | F3 | Debug-info (FPS, koordinater, biome m.m.) |
 | V | 1./3. persons-perspektiv |
 | Esc | Menu (gemmer automatisk) |
 
 ## Funktioner
 
+### Verden og grafik
 - **Uendelig procedurel verden** i chunks (16×16×64) med streaming omkring spilleren
 - **Biomer**: sletter, skove, sne, bjerge (ridged noise), strande og oceaner
-- **Huler** (tunnel- og "ost"-huler), **malmårer** (kul, jern, guld, diamant, grus)
+- **Huler** (tunnel- og "ost"-huler), **malmårer** (kul, jern, guld, diamant, redstone, grus)
 - **Træer og kaktus**, vand med bølge-animation og gennemsigtighed
 - **Dag/nat-cyklus** (10 min pr. døgn) med sol, måne, stjerner, solopgang/-nedgang og tåge
 - **Skyer**, der driver langsomt
-- **Ambient occlusion** og face-shading bagt ind i chunk-meshes + skylight pr. kolonne
+- **Ambient occlusion** og face-shading bagt ind i chunk-meshes
+- **Lys-motor**: skylight pr. kolonne + blok-lys der spreder sig med flood-fill (fakler oplyser rum, lys forsvinder når kilden fjernes)
+- **Frustum culling**, transparente render-passes til vand/glas/lava/portaler, alpha-testede blade
+
+### Spiller og overlevelse
 - **Kreativ og survival**: flyvning, ødelæggelsestid pr. blok, drops, faldskade, hjerter
 - **Inventory**: hotbar (9), lager (27), stakke op til 64, kreativ-palette
 - **Partikler** når blokke ødelægges, crack-overlay mens man graver, blok-highlight
-- **Mobs**: grise, får, køer og kyllinger vandrer rundt i dagslys; **zombier** spawner i mørke,
-  jagter spilleren om natten, angriber og brænder op i dagslys. Mobs kan angribes (rød flash + knockback)
-- **Procedurel lyd**: grave-, placer-, skridt-, splash- og skadeslyde
-- **Gem/load** til localStorage (seed, spiller, inventory, alle blok-ændringer) + autosave
-- **Frustum culling**, transparent render-pass til vand/glas, alpha-testede blade
+- **Procedurel lyd**: grave-, placer-, skridt-, splash-, skades- og redstone-kliklyde
+- **Gem/load** til localStorage (seed, spiller, inventory, dimension, alle blok-ændringer pr. dimension) + autosave
+
+### Crafting og items
+- **Crafting**: 2×2-gitters i inventory, 3×3 ved crafting-bord (højre klik). Både shaped (mønstre) og shapeless opskrifter
+- **Items**: pinde, kul, jern/guld-barrer, diamanter, flint, flint-og-stål, redstone-støv, ender-perler, eye of ender
+- **Værktøj i 4 tiers** (træ, sten, jern, diamant) × 4 typer (hakke, økse, skovl, sværd) — 16 værktøjer med forskellige hastigheder og skade
+- **Værktøjskrav**: sten malm kræver hakke for at droppe; højere tier = hurtigere (diamant er 8× hurtigere end hånd)
+- **Våben** gør mere skade på mobs afhængigt af materiale
+
+### Redstone
+- **Redstone-wire** der forbinder til naboer og transporterer signal op til 15 blokke
+- **Redstone-fakkel** (inverter), **håndtag** (lever), **knap** (button), **redstone-lampe** (tænder/slukker), **redstone-blok** (konstant signal)
+- **Redstone-malm** der dropper 4× redstone-støv (kræver jern-hakke)
+- Signaler propagere gennem wire, blokke og komponenter med korrekt inverter-logik
+
+### Dimensioner
+- **Nether**: byg en obsidian-ramme og aktivér med flint-og-stål. Rød himmel, netherrack, soul sand, lavahav, glowstone og redstone-malm. Portaler bygges automatisk ved ankomst
+- **End**: aktivér en obsidian-ramme med eye of ender. Sort stjernehimmel, ø af end-sten, drage-æg og **endermen** (neutrale, teleporterende mobs der dropper ender-perler og angriber når de rammes)
+- **Portaler**: stå i portalen i 2,5 sekunder for at rejse; retur-portal bygges automatisk i den nye dimension
+- Hver dimension har sin egen seed, terræn-generator, mobs og gemte blok-ændringer
+
+### Mobs
+- **Dyr**: grise, får, køer og kyllinger vandrer rundt i dagslys
+- **Zombier**: spawner i mørke, jagter spilleren om natten, angriber og brænder op i dagslys
+- **Endermen**: findes i End (og sjældent i Overworld om natten); teleporterer og bliver fjendtlige når de rammes
+- Mobs kan angribes med våben (rød flash + knockback) og dropper items
 
 ## Projektstruktur
 
@@ -61,42 +89,53 @@ Det kan også hosts gratis på GitHub Pages, Netlify, Cloudflare Pages osv. — 
 index.html          — DOM-skelet, HUD, menuer
 style.css           — al UI-styling
 src/
-  main.js           — game loop, input, interaktion, dag/nat, save-wiring
+  main.js           — game loop, input, interaktion, crafting-UI, dimensioner, dag/nat
   math.js           — vec3/mat4
   noise.js          — seedet RNG + Perlin-støj (2D/3D, fbm, ridged)
-  blocks.js         — blok-registry (22 blokke)
+  blocks.js         — blok-registry (44 blokke inkl. redstone og dimensions-blokke)
+  items.js          — item-registry (items 100+, værktøjer med tiers)
+  recipes.js        — crafting-opskrifter (shaped/shapeless) + matching
+  redstone.js       — redstone-signalpropagation og komponent-logik
+  portal.js         — portal-ramme-detektion
   textures.js       — procedurel tekstur-atlas + isometriske ikoner
   glutil.js         — WebGL-hjælpere
   chunk.js          — chunk-data + mesh-generering (AO, culling, lys)
-  generator.js      — terræn, biomer, huler, malm, træer, lys
-  world.js          — chunk-streaming, raycast (DDA), blok-ændringer
+  generator.js      — terræn, biomer, huler, malm, træer + nether/end-generatorer
+  world.js          — chunk-streaming, raycast (DDA), blok-ændringer, lys-kø
   player.js         — AABB-fysik, kollision, flyvning, faldskade
-  mobs.js           — dyr og zombier: AI, fysik, spawning, kamp
+  mobs.js           — dyr, zombier og endermen: AI, fysik, spawning, kamp
   inventory.js      — hotbar/lager/stakke
   renderer.js       — alle shadere og render-passes
   audio.js          — WebAudio-syntese
-  ui.js             — hotbar, hjerter, inventory, menuer, debug
-  save.js           — localStorage gem/load
+  ui.js             — hotbar, hjerter, inventory, crafting, menuer, debug
+  save.js           — localStorage gem/load (format v2, pr. dimension)
   tests.js          — selv-tests (?test=1)
 ```
 
 ## Tests
 
-Åbn `index.html?test=1` — en selv-test-suite kører og viser PASS/FAIL direkte på siden
-(tester støj-determinisme, terrængenerering, mesh-integritet, raycast, kollision,
-inventory-stakke, save/load-roundtrip m.m.).
+Åbn `index.html?test=1` — en selv-test-suite med **25 tests** kører og viser PASS/FAIL direkte på siden
+(tester støj-determinisme, terrængenerering, mesh-integritet, raycast, kollision, inventory-stakke,
+save/load-roundtrip, item-registry, crafting-matching, lys-motor, redstone-logik, portal-detektion
+samt nether/end-generering).
 
 Andre nyttige URL-parametre:
 - `?play=1&seed=123&mode=survival&render=8` — start direkte uden menu
+- `?play=1&dim=nether` — start direkte i Nether (også `end`)
 - `?play=1&cam=x,y,z,yaw,pitch` — fast kamera (til screenshots)
 - `?frames=N` — stop render-loopen efter N frames
 
 ## Ikke implementeret (endnu)
 
 Dette er en selvstændig klon, ikke en komplet Minecraft-genimplementering. Mangler bl.a.:
-crafting, redstone, Nether/End, multiplayer, avl/tæmning af dyr, og de fleste avancerede
-lys-mekanikker (lys spreder sig kun lodret pr. kolonne). Mobs gemmes ikke i save-filen
-(de spawner forfra ved load).
+- **Redstone**: repeaters, comparators, pistons og døre
+- **Furnace/smelting**: jern- og guld-malm dropper barre direkte
+- **Værktøjs-holdbarhed** (værktøj slides ikke op)
+- **Mad/sult** og helbred-regenerering
+- **Nether-mobs** (ghasts, piglins m.m.) og **End-dragen**
+- **Strongholds** med rigtige end-portal-rammer (End portalen aktiveres på en obsidian-ramme med eye of ender — en forenkling)
+- Multiplayer, avl/tæmning af dyr, enchanting og brewing
+- Mobs gemmes ikke i save-filen (de spawner forfra ved load)
 
 ## Licens
 

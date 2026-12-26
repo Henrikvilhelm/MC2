@@ -105,3 +105,18 @@ input[type=text] { width: 130px; }
   position: absolute; right: 3px; bottom: 1px; color: #fff; font: bold 13px monospace;
   text-shadow: 1px 1px 0 #000;
 }
+
+/* ---------- Crafting ---------- */
+.craft-row { display: flex; align-items: center; gap: 18px; justify-content: center; }
+#craft-grid { grid-template-columns: repeat(3, 52px); }
+.craft-arrow { font-size: 30px; color: #8fd0ff; }
+#craft-result .slot { border-color: #7ddf64; background: rgba(125,223,100,.12); }
+#craft-inv { display: flex; flex-direction: column; gap: 6px; align-items: center; }
+#craft-inv .inv-grid { grid-template-columns: repeat(9, 52px); }
+
+/* ---------- Hånd-item (2D-ikon for items der ikke er blokke) ---------- */
+#handitem {
+  position: absolute; right: 4%; bottom: 108px; width: 96px; height: 96px;
+  image-rendering: pixelated; pointer-events: none;
+  transform-origin: 80% 90%; filter: drop-shadow(2px 4px 3px rgba(0,0,0,.5));
+}

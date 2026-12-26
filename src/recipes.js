@@ -1,0 +1,135 @@
+// recipes.js — crafting-opskrifter (shaped mønstre + shapeless) og matching
+
+import { B } from './blocks.js';
+import { I } from './items.js';
+
+// Shaped: pattern = rækker af strenge; key mapper tegn -> item-id. '.' / ' ' = tom.
+// Shapeless: ingredients = liste af item-ids (duplikater = flere af samme).
+export const RECIPES = [];
+function shaped(pattern, key, result, count = 1) {
+  RECIPES.push({ type: 'shaped', pattern, key, result, count });
+}
+function shapeless(ingredients, result, count = 1) {
+  RECIPES.push({ type: 'shapeless', ingredients, result, count });
+}
+
+// ---- Basis ----
+shapeless([B.LOG], B.PLANKS, 4);
+shaped(['X', 'X'], { X: B.PLANKS }, I.STICK, 4);
+shaped(['XX', 'XX'], { X: B.PLANKS }, B.CRAFTING_TABLE);
+shaped(['C', 'S'], { C: I.COAL, S: I.STICK }, B.TORCH, 4);
+shapeless([I.IRON_INGOT, I.FLINT], I.FLINT_STEEL);
+shapeless([B.GRAVEL], I.FLINT); // nødopskrift hvis man ikke har fundet flint
+
+// ---- Værktøj (4 materialer x 4 typer) ----
+const MATERIALS = [
+  ['wood', B.PLANKS],
+  ['stone', B.COBBLE],
+  ['iron', I.IRON_INGOT],
+  ['diamond', I.DIAMOND],
+];
+const TOOL_IDS = {
+  wood: { pickaxe: I.WOOD_PICKAXE, axe: I.WOOD_AXE, shovel: I.WOOD_SHOVEL, sword: I.WOOD_SWORD },
+  stone: { pickaxe: I.STONE_PICKAXE, axe: I.STONE_AXE, shovel: I.STONE_SHOVEL, sword: I.STONE_SWORD },
+  iron: { pickaxe: I.IRON_PICKAXE, axe: I.IRON_AXE, shovel: I.IRON_SHOVEL, sword: I.IRON_SWORD },
+  diamond: { pickaxe: I.DIAMOND_PICKAXE, axe: I.DIAMOND_AXE, shovel: I.DIAMOND_SHOVEL, sword: I.DIAMOND_SWORD },
+};
+for (const [tier, mat] of MATERIALS) {
+  const M = 'M', S = 'S';
+  shaped(['MMM', '.S.', '.S.'], { M: mat, S: I.STICK }, TOOL_IDS[tier].pickaxe);
+  shaped(['MM', 'MS', '.S'], { M: mat, S: I.STICK }, TOOL_IDS[tier].axe);
+  shaped(['M', 'S', 'S'], { M: mat, S: I.STICK }, TOOL_IDS[tier].shovel);
+  shaped(['M', 'M', 'S'], { M: mat, S: I.STICK }, TOOL_IDS[tier].sword);
+}
+
+// ---- Redstone ----
+shaped(['D', 'S'], { D: I.REDSTONE_DUST, S: I.STICK }, B.REDSTONE_TORCH_ON);
+shaped(['S', 'C'], { S: I.STICK, C: B.COBBLE }, B.LEVER_OFF);
+shapeless([B.STONE], B.BUTTON);
+shapeless([B.GLOWSTONE, I.REDSTONE_DUST, I.REDSTONE_DUST, I.REDSTONE_DUST, I.REDSTONE_DUST], B.REDSTONE_LAMP);
+shaped(['DDD', 'DDD', 'DDD'], { D: I.REDSTONE_DUST }, B.REDSTONE_BLOCK);
+shapeless([B.REDSTONE_BLOCK], I.REDSTONE_DUST, 9);
+
+// ---- End ----
+shapeless([I.ENDER_PEARL, I.REDSTONE_DUST], I.EYE_OF_ENDER);
+
+// ---- Matching ----
+// grid: array af stacks (null | {id, count}), width: 2 eller 3
+function gridCells(grid, width) {
+  const height = Math.ceil(grid.length / width);
+  const cells = [];
+  for (let y = 0; y < height; y++) {
+    const row = [];
+    for (let x = 0; x < width; x++) {
+      const s = grid[y * width + x];
+      row.push(s ? s.id : 0);
+    }
+    cells.push(row);
+  }
+  return cells;
+}
+
+function trimCells(cells) {
+  let minY = cells.length, maxY = -1, minX = cells[0].length, maxX = -1;
+  for (let y = 0; y < cells.length; y++)
+    for (let x = 0; x < cells[y].length; x++)
+      if (cells[y][x]) {
+        if (y < minY) minY = y; if (y > maxY) maxY = y;
+        if (x < minX) minX = x; if (x > maxX) maxX = x;
+      }
+  if (maxY < 0) return null;
+  const out = [];
+  for (let y = minY; y <= maxY; y++) out.push(cells[y].slice(minX, maxX + 1));
+  return out;
+}
+
+function patternCells(recipe) {
+  const rows = recipe.pattern;
+  const w = Math.max(...rows.map(r => r.length));
+  const cells = rows.map(r => {
+    const row = [];
+    for (let x = 0; x < w; x++) {
+      const ch = r[x] || '.';
+      row.push(ch === '.' || ch === ' ' ? 0 : recipe.key[ch]);
+    }
+    return row;
+  });
+  return trimCells(cells);
+}
+
+// Returnerer recipe eller null
+export function matchRecipe(grid, width) {
+  const cells = trimCells(gridCells(grid, width));
+  if (!cells) return null;
+  const h = cells.length, w = cells[0].length;
+  for (const r of RECIPES) {
+    if (r.type === 'shaped') {
+      const pc = patternCells(r);
+      if (!pc || pc.length !== h || pc[0].length !== w) continue;
+      let ok = true;
+      for (let y = 0; y < h && ok; y++)
+        for (let x = 0; x < w && ok; x++)
+          if (cells[y][x] !== pc[y][x]) ok = false;
+      if (ok) return r;
+    } else {
+      // shapeless: multiset-sammenligning
+      const have = [];
+      for (const row of cells) for (const id of row) if (id) have.push(id);
+      if (have.length !== r.ingredients.length) continue;
+      const a = [...have].sort((x, y) => x - y);
+      const b = [...r.ingredients].sort((x, y) => x - y);
+      if (a.every((v, i) => v === b[i])) return r;
+    }
+  }
+  return null;
+}
+
+// Forbrug ét item pr. brugt slot (efter succesfuldt craft)
+export function consumeGrid(grid) {
+  for (let i = 0; i < grid.length; i++) {
+    const s = grid[i];
+    if (!s) continue;
+    s.count--;
+    if (s.count <= 0) grid[i] = null;
+  }
+}

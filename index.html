@@ -22,6 +22,7 @@
     <div id="hotbar"></div>
     <div id="selname"></div>
   </div>
+  <canvas id="handitem" width="96" height="96" class="hidden"></canvas>
 </div>
 
 <!-- Start / pause-menu -->
@@ -81,6 +82,23 @@
     <h2 id="inv-title">Inventory</h2>
     <div id="inv-body"></div>
     <p class="fine">Klik for at samle en stak op, klik igen for at lægge den. Esc/E lukker.</p>
+  </div>
+</div>
+
+<!-- Crafting-bord -->
+<div id="crafting" class="overlay hidden">
+  <div class="panel">
+    <h2>Crafting-bord</h2>
+    <div id="craft-body">
+      <div class="craft-row">
+        <div id="craft-grid" class="inv-grid"></div>
+        <div class="craft-arrow">→</div>
+        <div id="craft-result"></div>
+      </div>
+      <div class="inv-label" style="margin-top:14px">Inventory</div>
+      <div id="craft-inv"></div>
+    </div>
+    <p class="fine">Læg items i gitteret — resultatet vises til højre. Klik på resultatet for at crafte. Esc/E lukker.</p>
   </div>
 </div>
 

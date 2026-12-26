@@ -11,11 +11,12 @@ export class Chunk {
   constructor(cx, cz) {
     this.cx = cx; this.cz = cz;
     this.blocks = new Uint8Array(CHUNK * CHUNK * WORLD_H);
-    this.light = new Uint8Array(CHUNK * CHUNK * WORLD_H);
+    this.light = new Uint8Array(CHUNK * CHUNK * WORLD_H);      // skylight (kolonne)
+    this.blockLight = new Uint8Array(CHUNK * CHUNK * WORLD_H); // blok-lys (BFS fra lyskilder)
     this.generated = false;
-    this.dirty = true;       // skal meshes igen
-    this.meshData = null;    // {opaque:{verts,idx}, water:{verts,idx}}
-    this.glMesh = null;      // {opaque:{vao,count}, water:{vao,count}} (sættes af renderer)
+    this.dirty = true;
+    this.meshData = null;
+    this.glMesh = null;
   }
   static idx(x, y, z) { return x + CHUNK * z + CHUNK * CHUNK * y; }
   get(x, y, z) {
@@ -35,10 +36,17 @@ export class Chunk {
     if (y < 0 || y >= WORLD_H) return;
     this.light[Chunk.idx(x, y, z)] = v;
   }
+  getBlockLight(x, y, z) {
+    if (y < 0 || y >= WORLD_H) return 0;
+    return this.blockLight[Chunk.idx(x, y, z)];
+  }
+  setBlockLight(x, y, z, v) {
+    if (y < 0 || y >= WORLD_H) return;
+    this.blockLight[Chunk.idx(x, y, z)] = v;
+  }
 }
 
-// ---- Face-tabel: 4 hjørner i CCW-rækkefølge set udefra, med UV og tangent-akser til AO ----
-// hjørne-koordinater er 0/1 relativt til blokkens min-hjørne
+// ---- Face-tabel: 4 hjørner i CCW-rækkefølge set udefra ----
 export const FACES = [
   { n: [1, 0, 0], shade: 0.72, tile: 'side', corners: [[1, 0, 0], [1, 1, 0], [1, 1, 1], [1, 0, 1]], uvs: [[0, 1], [0, 0], [1, 0], [1, 1]] },
   { n: [-1, 0, 0], shade: 0.72, tile: 'side', corners: [[0, 0, 1], [0, 1, 1], [0, 1, 0], [0, 0, 0]], uvs: [[0, 1], [0, 0], [1, 0], [1, 1]] },
@@ -49,7 +57,9 @@ export const FACES = [
 ];
 const AO_FACTOR = [0.55, 0.72, 0.86, 1.0];
 
-// Opløste tile-indeks pr. blok (lazy cache)
+// Vertex-format: pos(3), uv(2), light, sky, block, em = 9 floats
+export const VERTEX_FLOATS = 9;
+
 let _tileCache = null;
 function blockTiles(tileIndex) {
   if (_tileCache) return _tileCache;
@@ -64,8 +74,8 @@ function blockTiles(tileIndex) {
   return _tileCache;
 }
 
-// Genererer mesh-data for en chunk. Kræver at alle 8 nabo-chunks findes (ellers bruges luft).
-// Returnerer {opaque:{verts:Float32Array, idx:Uint32Array}, water:{...}} eller null hvis tom.
+const PASSES = ['opaque', 'water', 'glass', 'lava', 'portal', 'endportal'];
+
 export function generateMeshData(world, chunk, tileIndex) {
   const tiles = blockTiles(tileIndex);
   const neighbors = [];
@@ -73,25 +83,56 @@ export function generateMeshData(world, chunk, tileIndex) {
     for (let dx = -1; dx <= 1; dx++)
       neighbors.push(world.getChunk(chunk.cx + dx, chunk.cz + dz));
 
-  const getB = (lx, y, lz) => {
-    if (y < 0 || y >= WORLD_H) return 0;
+  const neighborAt = (lx, lz) => {
     const cx = lx < 0 ? -1 : lx >= CHUNK ? 1 : 0;
     const cz = lz < 0 ? -1 : lz >= CHUNK ? 1 : 0;
-    const c = neighbors[(cz + 1) * 3 + (cx + 1)];
+    return neighbors[(cz + 1) * 3 + (cx + 1)];
+  };
+  const localIdx = (lx, y, lz) => {
+    const cx = lx < 0 ? -1 : lx >= CHUNK ? 1 : 0;
+    const cz = lz < 0 ? -1 : lz >= CHUNK ? 1 : 0;
+    return (lx - cx * CHUNK) + CHUNK * (lz - cz * CHUNK) + CHUNK * CHUNK * y;
+  };
+  const getB = (lx, y, lz) => {
+    if (y < 0 || y >= WORLD_H) return 0;
+    const c = neighborAt(lx, lz);
     if (!c || !c.generated) return 0;
-    return c.blocks[(lx - cx * CHUNK) + CHUNK * (lz - cz * CHUNK) + CHUNK * CHUNK * y];
+    return c.blocks[localIdx(lx, y, lz)];
   };
   const getL = (lx, y, lz) => {
     if (y < 0) return 0;
     if (y >= WORLD_H) return 15;
-    const cx = lx < 0 ? -1 : lx >= CHUNK ? 1 : 0;
-    const cz = lz < 0 ? -1 : lz >= CHUNK ? 1 : 0;
-    const c = neighbors[(cz + 1) * 3 + (cx + 1)];
+    const c = neighborAt(lx, lz);
     if (!c || !c.generated) return 15;
-    return c.light[(lx - cx * CHUNK) + CHUNK * (lz - cz * CHUNK) + CHUNK * CHUNK * y];
+    return c.light[localIdx(lx, y, lz)];
+  };
+  const getBL = (lx, y, lz) => {
+    if (y < 0 || y >= WORLD_H) return 0;
+    const c = neighborAt(lx, lz);
+    if (!c || !c.generated) return 0;
+    return c.blockLight[localIdx(lx, y, lz)];
   };
 
-  const oVerts = [], oIdx = [], wVerts = [], wIdx = [], gVerts = [], gIdx = [];
+  const bufs = {};
+  for (const p of PASSES) bufs[p] = { v: [], i: [] };
+
+  const pushQuad = (buf, corners, uvs, uv, light, sky, block, em, aos) => {
+    const base = buf.v.length / VERTEX_FLOATS;
+    for (let ci = 0; ci < 4; ci++) {
+      const c = corners[ci];
+      buf.v.push(
+        c[0], c[1], c[2],
+        uv.u0 + (uv.u1 - uv.u0) * uvs[ci][0],
+        uv.v0 + (uv.v1 - uv.v0) * uvs[ci][1],
+        light[ci], sky, block, em
+      );
+    }
+    if (aos && aos[0] + aos[2] > aos[1] + aos[3]) {
+      buf.i.push(base, base + 1, base + 3, base + 1, base + 2, base + 3);
+    } else {
+      buf.i.push(base, base + 1, base + 2, base, base + 2, base + 3);
+    }
+  };
 
   for (let y = 0; y < WORLD_H; y++) {
     for (let z = 0; z < CHUNK; z++) {
@@ -99,32 +140,101 @@ export function generateMeshData(world, chunk, tileIndex) {
         const id = chunk.blocks[Chunk.idx(x, y, z)];
         if (id === 0) continue;
         const def = BLOCKS[id];
-        const isWater = def.liquid;
-        const isGlass = !!def.transparent && !def.liquid;
-        const verts = isWater ? wVerts : isGlass ? gVerts : oVerts;
-        const indices = isWater ? wIdx : isGlass ? gIdx : oIdx;
         const bt = tiles[id];
+        const buf = bufs[def.pass] || bufs.opaque;
+        const em = def.emissive ? 1 : 0;
 
+        if (def.renderType === 'post') {
+          // Tynd centreret søjle (fakkel m.m.) — 6 sider, ingen AO
+          const uv = tileUV(bt.side);
+          const sky = em ? 1 : getL(x, y, z) / 15;
+          const block = em ? 1 : getBL(x, y, z) / 15;
+          const lo = 0.375, hi = 0.625;
+          for (let fi = 0; fi < 6; fi++) {
+            const f = FACES[fi];
+            const corners = f.corners.map(c => [
+              x + (c[0] ? hi : lo),
+              y + c[1],
+              z + (c[2] ? hi : lo),
+            ]);
+            const shade = em ? 1.0 : f.shade;
+            pushQuad(buf, corners, f.uvs, uv, [shade, shade, shade, shade], sky, block, em, null);
+          }
+          continue;
+        }
+
+        if (def.renderType === 'cross') {
+          // To diagonale kvadrater (begge veje) — fakkel, håndtag, knap m.m.
+          const uv = tileUV(bt.side);
+          const sky = em ? 1 : getL(x, y, z) / 15;
+          const block = em ? 1 : getBL(x, y, z) / 15;
+          const light = [0.95, 0.95, 0.95, 0.95];
+          const uvs = [[0, 1], [0, 0], [1, 0], [1, 1]];
+          const q1 = [[x + 0.15, y, z + 0.15], [x + 0.15, y + 1, z + 0.15], [x + 0.85, y + 1, z + 0.85], [x + 0.85, y, z + 0.85]];
+          const q2 = [[x + 0.85, y, z + 0.15], [x + 0.85, y + 1, z + 0.15], [x + 0.15, y + 1, z + 0.85], [x + 0.15, y, z + 0.85]];
+          pushQuad(buf, q1, uvs, uv, light, sky, block, em, null);
+          pushQuad(buf, [q1[0], q1[3], q1[2], q1[1]], uvs, uv, light, sky, block, em, null); // bagside
+          pushQuad(buf, q2, uvs, uv, light, sky, block, em, null);
+          pushQuad(buf, [q2[0], q2[3], q2[2], q2[1]], uvs, uv, light, sky, block, em, null);
+          continue;
+        }
+
+        if (def.renderType === 'wire') {
+          // Redstone-støv: center + arme kun mod forbundne naboer
+          const uv = tileUV(bt.side);
+          const yy = y + 0.0625;
+          const sky = getL(x, y, z) / 15;
+          const block = getBL(x, y, z) / 15;
+          const light = [1, 1, 1, 1];
+          const uvs = [[0, 0], [1, 0], [1, 1], [0, 1]];
+          const isConn = (id) => {
+            if (!id) return false;
+            if (id === B.REDSTONE_WIRE || id === B.REDSTONE_BLOCK) return true;
+            const d = BLOCKS[id];
+            return d.renderType === 'post' || d.renderType === 'cross' ||
+              id === B.REDSTONE_LAMP || id === B.REDSTONE_LAMP_LIT;
+          };
+          const connE = isConn(getB(x + 1, y, z)), connW = isConn(getB(x - 1, y, z));
+          const connS = isConn(getB(x, y, z + 1)), connN = isConn(getB(x, y, z - 1));
+          const quad = (x0, z0, x1, z1) => {
+            const q = [[x + x0, yy, z + z0], [x + x1, yy, z + z0], [x + x1, yy, z + z1], [x + x0, yy, z + z1]];
+            pushQuad(buf, q, uvs, uv, light, sky, block, em, null);
+            pushQuad(buf, [q[0], q[3], q[2], q[1]], uvs, uv, light, sky, block, em, null);
+          };
+          quad(0.375, 0.375, 0.625, 0.625);           // center
+          if (connE) quad(0.625, 0.375, 1, 0.625);    // øst
+          if (connW) quad(0, 0.375, 0.375, 0.625);    // vest
+          if (connS) quad(0.375, 0.625, 0.625, 1);    // syd
+          if (connN) quad(0.375, 0, 0.625, 0.375);    // nord
+          // Ingen forbindelser: vis små arme alle veje så det kan ses
+          if (!connE && !connW && !connS && !connN) {
+            quad(0.625, 0.375, 0.875, 0.625);
+            quad(0.125, 0.375, 0.375, 0.625);
+            quad(0.375, 0.625, 0.625, 0.875);
+            quad(0.375, 0.125, 0.625, 0.375);
+          }
+          continue;
+        }
+
+        // Almindelig kube
         for (let fi = 0; fi < 6; fi++) {
           const f = FACES[fi];
           const nx = x + f.n[0], ny = y + f.n[1], nz = z + f.n[2];
           const nid = getB(nx, ny, nz);
           if (nid !== 0) {
             const ndef = BLOCKS[nid];
-            if (ndef.opaque) continue;                       // skjult bag kompakt blok
-            if (isWater && ndef.liquid) continue;            // vand mod vand
-            if (id === nid && id === B.GLASS) continue;      // glas mod glas
+            if (ndef.opaque) continue;
+            if (nid === id && def.pass !== 'opaque') continue; // vand-vand, glas-glas, portal-portal
           }
-          const tileIdx = bt[f.tile];
-          const uv = tileUV(tileIdx);
+          const uv = tileUV(bt[f.tile]);
           const axis = f.n[0] !== 0 ? 0 : f.n[1] !== 0 ? 1 : 2;
           const bAxis = (axis + 1) % 3, cAxis = (axis + 2) % 3;
-          const sky = def.emissive ? 1 : getL(nx, ny, nz) / 15;
-          const em = def.emissive ? 1 : 0;
+          const sky = em ? 1 : getL(nx, ny, nz) / 15;
+          const block = em ? 1 : getBL(nx, ny, nz) / 15;
 
-          // AO pr. hjørne
           const aos = [3, 3, 3, 3];
-          if (!isWater && !isGlass && !def.emissive) {
+          const isTransparentPass = def.pass !== 'opaque';
+          if (!isTransparentPass && !em) {
             for (let ci = 0; ci < 4; ci++) {
               const corner = f.corners[ci];
               const t1 = [0, 0, 0], t2 = [0, 0, 0];
@@ -141,31 +251,18 @@ export function generateMeshData(world, chunk, tileIndex) {
             return bid !== 0 && BLOCKS[bid].aoSolid ? 1 : 0;
           }
 
-          const base = verts.length / 8;
-          for (let ci = 0; ci < 4; ci++) {
-            const corner = f.corners[ci];
-            const light = def.emissive ? 1.0 : f.shade * AO_FACTOR[aos[ci]];
-            verts.push(
-              x + corner[0], y + corner[1], z + corner[2],
-              uv.u0 + (uv.u1 - uv.u0) * f.uvs[ci][0],
-              uv.v0 + (uv.v1 - uv.v0) * f.uvs[ci][1],
-              light, sky, em
-            );
-          }
-          // Vælg diagonal der forbinder parret med lavest AO-sum (undgår anisotropi-artefakt)
-          if (aos[0] + aos[2] > aos[1] + aos[3]) {
-            indices.push(base, base + 1, base + 3, base + 1, base + 2, base + 3);
-          } else {
-            indices.push(base, base + 1, base + 2, base, base + 2, base + 3);
-          }
+          const corners = f.corners.map(c => [x + c[0], y + c[1], z + c[2]]);
+          const light = f.corners.map((c, ci) => em ? 1.0 : f.shade * AO_FACTOR[aos[ci]]);
+          pushQuad(buf, corners, f.uvs, uv, light, sky, block, em, aos);
         }
       }
     }
   }
 
   const result = {};
-  if (oIdx.length) result.opaque = { verts: new Float32Array(oVerts), idx: new Uint32Array(oIdx) };
-  if (wIdx.length) result.water = { verts: new Float32Array(wVerts), idx: new Uint32Array(wIdx) };
-  if (gIdx.length) result.glass = { verts: new Float32Array(gVerts), idx: new Uint32Array(gIdx) };
-  return (oIdx.length || wIdx.length || gIdx.length) ? result : null;
+  for (const p of PASSES) {
+    const b = bufs[p];
+    if (b.i.length) result[p] = { verts: new Float32Array(b.v), idx: new Uint32Array(b.i) };
+  }
+  return Object.keys(result).length ? result : null;
 }

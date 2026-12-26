@@ -1,12 +1,15 @@
-// generator.js — procedurel terrængenerering: biomer, bjerge, huler, malm, træer, vand
+// generator.js — procedurel terrængenerering for tre dimensioner:
+// overworld (biomer, bjerge, huler, malm, træer), nether (netherrack, lava, glowstone)
+// og end (flydende ø af end-sten i tomrummet).
 
 import { Perlin, makeRNG, hash2, hash3 } from './noise.js';
 import { B, BLOCKS } from './blocks.js';
 import { CHUNK, WORLD_H, SEA_LEVEL, Chunk } from './chunk.js';
 
 export class Generator {
-  constructor(seed) {
+  constructor(seed, dim = 'overworld') {
     this.seed = seed >>> 0;
+    this.dim = dim;
     this.continent = new Perlin(this.seed + 11);
     this.hills = new Perlin(this.seed + 22);
     this.mountainMask = new Perlin(this.seed + 33);
@@ -18,6 +21,13 @@ export class Generator {
     this.cave3 = new Perlin(this.seed + 99);
   }
 
+  generateChunk(chunk) {
+    if (this.dim === 'nether') return this.generateNether(chunk);
+    if (this.dim === 'end') return this.generateEnd(chunk);
+    return this.generateOverworld(chunk);
+  }
+
+  // ================= OVERWORLD =================
   biomeAt(wx, wz) {
     const t = this.temp.fbm2(wx * 0.004, wz * 0.004, 3);
     const h = this.humid.fbm2(wx * 0.004 + 100, wz * 0.004 + 100, 3);
@@ -46,11 +56,9 @@ export class Generator {
 
   isCave(wx, y, wz, surfaceH) {
     if (y <= 2 || y >= surfaceH) return false;
-    // Tunnel-huler: hvor to 3D-støjfelter begge er nær nul
     const n1 = this.cave1.noise3(wx * 0.055, y * 0.085, wz * 0.055);
     const n2 = this.cave2.noise3(wx * 0.055 + 40, y * 0.085, wz * 0.055 + 40);
     if (n1 * n1 + n2 * n2 < 0.016) return true;
-    // Store "oste"-huler dybt nede
     if (y < 24) {
       const n3 = this.cave3.fbm3(wx * 0.035, y * 0.06, wz * 0.035, 2);
       if (n3 > 0.52) return true;
@@ -63,7 +71,7 @@ export class Generator {
     if (biome === 'snow') return B.SNOW_GRASS;
     if (h > 52) return B.SNOW;
     if (h > 46) return B.STONE;
-    if (h <= SEA_LEVEL + 1) return B.SAND; // strand
+    if (h <= SEA_LEVEL + 1) return B.SAND;
     return B.GRASS;
   }
 
@@ -73,8 +81,7 @@ export class Generator {
     return B.DIRT;
   }
 
-  // Fylder en chunk med blokke (ingen lys endnu)
-  generateChunk(chunk) {
+  generateOverworld(chunk) {
     const { cx, cz } = chunk;
     const baseX = cx * CHUNK, baseZ = cz * CHUNK;
     for (let lz = 0; lz < CHUNK; lz++) {
@@ -128,10 +135,11 @@ export class Generator {
     vein(B.IRON_ORE, 9, 4, 40, 6);
     vein(B.GOLD_ORE, 3, 2, 20, 5);
     vein(B.DIAMOND_ORE, 2, 2, 13, 4);
+    vein(B.REDSTONE_ORE, 6, 2, 16, 5);
+    vein(B.OBSIDIAN, 2, 2, 14, 3);
     vein(B.GRAVEL, 4, 4, 40, 6);
   }
 
-  // Træer/kaktus: iterér 3x3 nabo-chunks og placer kun blokke der rammer denne chunk
   decorate(chunk) {
     const { cx, cz } = chunk;
     for (let oz = -1; oz <= 1; oz++) {
@@ -164,7 +172,6 @@ export class Generator {
     }
   }
 
-  // Placer blok i chunk kun hvis verdenskoordinaterne rammer chunk'en
   putInChunk(chunk, wx, y, wz, id, overwrite = false) {
     const lx = wx - chunk.cx * CHUNK, lz = wz - chunk.cz * CHUNK;
     if (lx < 0 || lx >= CHUNK || lz < 0 || lz >= CHUNK || y < 0 || y >= WORLD_H) return;
@@ -176,13 +183,12 @@ export class Generator {
     const trunkH = 4 + Math.floor(rng() * 3);
     for (let i = 0; i < trunkH; i++) this.putInChunk(chunk, wx, baseY + i, wz, B.LOG, true);
     const topY = baseY + trunkH;
-    // Løv-kugle omkring toppen
     for (let dy = -2; dy <= 1; dy++) {
       const r = dy <= -1 ? 2 : 1;
       for (let dx = -r; dx <= r; dx++) {
         for (let dz = -r; dz <= r; dz++) {
           if (Math.abs(dx) === r && Math.abs(dz) === r && rng() < 0.6) continue;
-          if (dx === 0 && dz === 0 && dy < 1) continue; // stammen
+          if (dx === 0 && dz === 0 && dy < 1) continue;
           this.putInChunk(chunk, wx + dx, topY + dy, wz + dz, B.LEAVES);
         }
       }
@@ -193,9 +199,99 @@ export class Generator {
     const h = 1 + Math.floor(rng() * 3);
     for (let i = 0; i < h; i++) this.putInChunk(chunk, wx, baseY + i, wz, B.CACTUS, true);
   }
+
+  // ================= NETHER =================
+  netherSurfaceY(wx, wz) {
+    return 30 + Math.floor(this.hills.fbm2(wx * 0.03, wz * 0.03, 3) * 8);
+  }
+
+  generateNether(chunk) {
+    const { cx, cz } = chunk;
+    const baseX = cx * CHUNK, baseZ = cz * CHUNK;
+    const LAVA_LEVEL = 31;
+    for (let lz = 0; lz < CHUNK; lz++) {
+      for (let lx = 0; lx < CHUNK; lx++) {
+        const wx = baseX + lx, wz = baseZ + lz;
+        const h = this.netherSurfaceY(wx, wz);
+        for (let y = 0; y < WORLD_H; y++) {
+          let id = 0;
+          if (y === 0) id = B.BEDROCK;
+          else if (y === 1) id = hash3(wx, y, wz, this.seed) < 0.7 ? B.BEDROCK : B.NETHERRACK;
+          else if (y >= WORLD_H - 1) id = B.BEDROCK;
+          else if (y >= WORLD_H - 3) id = hash3(wx, y, wz, this.seed) < 0.6 ? B.BEDROCK : B.NETHERRACK;
+          else if (y <= h) {
+            id = B.NETHERRACK;
+            if (y > 2 && y < h) {
+              const n1 = this.cave1.noise3(wx * 0.07, y * 0.1, wz * 0.07);
+              const n2 = this.cave2.noise3(wx * 0.07 + 40, y * 0.1, wz * 0.07 + 40);
+              if (n1 * n1 + n2 * n2 < 0.03) id = 0;
+              else if (y < h - 2 && this.cave3.fbm3(wx * 0.04, y * 0.07, wz * 0.04, 2) > 0.42) id = 0;
+            }
+            // Soul sand nær lava-niveau
+            if (id === B.NETHERRACK && y >= LAVA_LEVEL - 1 && y <= LAVA_LEVEL + 2 &&
+                this.humid.fbm2(wx * 0.08, wz * 0.08, 2) > 0.25) id = B.SOUL_SAND;
+          } else if (y <= LAVA_LEVEL) {
+            id = B.LAVA;
+          }
+          if (id) chunk.set(lx, y, lz, id);
+        }
+      }
+    }
+    // Glowstone: lysende klumper på hule-lofter + dybe årer
+    const rng = makeRNG((Math.imul(chunk.cx, 374761393) + Math.imul(chunk.cz, 668265263) + this.seed * 17) >>> 0);
+    for (let i = 0; i < 30; i++) {
+      const x = Math.floor(rng() * CHUNK), z = Math.floor(rng() * CHUNK);
+      const y = 4 + Math.floor(rng() * 40);
+      if (chunk.get(x, y, z) === B.NETHERRACK && chunk.get(x, y - 1, z) === 0) {
+        const r = 1 + Math.floor(rng() * 2);
+        for (let dx = -r; dx <= r; dx++)
+          for (let dy = -r; dy <= r; dy++)
+            for (let dz = -r; dz <= r; dz++) {
+              if (Math.abs(dx) + Math.abs(dy) + Math.abs(dz) > r + 1) continue;
+              const nx = x + dx, ny = y + dy, nz = z + dz;
+              if (nx < 0 || nx >= CHUNK || nz < 0 || nz >= CHUNK || ny < 1 || ny >= WORLD_H - 3) continue;
+              if (chunk.get(nx, ny, nz) === B.NETHERRACK) chunk.set(nx, ny, nz, B.GLOWSTONE);
+            }
+      }
+    }
+  }
+
+  // ================= END =================
+  endIslandHeight(wx, wz) {
+    return 38 + Math.floor(this.hills.fbm2(wx * 0.09, wz * 0.09, 2) * 3);
+  }
+
+  endIslandRadius(wx, wz) {
+    const ang = Math.atan2(wz, wx);
+    return 30 + this.hills.noise2(Math.cos(ang) * 2 + 10, Math.sin(ang) * 2 + 10) * 6;
+  }
+
+  generateEnd(chunk) {
+    const { cx, cz } = chunk;
+    const baseX = cx * CHUNK, baseZ = cz * CHUNK;
+    for (let lz = 0; lz < CHUNK; lz++) {
+      for (let lx = 0; lx < CHUNK; lx++) {
+        const wx = baseX + lx, wz = baseZ + lz;
+        const d = Math.hypot(wx, wz);
+        if (d < this.endIslandRadius(wx, wz)) {
+          const h = this.endIslandHeight(wx, wz);
+          for (let y = Math.max(1, h - 3); y <= h; y++) chunk.set(lx, y, lz, B.END_STONE);
+        }
+      }
+    }
+    // Drage-æg på en piedestal ved (6, 6)
+    const ex = 6, ez = 6;
+    if (Math.floor(ex / CHUNK) === cx && Math.floor(ez / CHUNK) === cz) {
+      const h = this.endIslandHeight(ex, ez);
+      const lx = ex - cx * CHUNK, lz = ez - cz * CHUNK;
+      chunk.set(lx, h + 1, lz, B.END_STONE);
+      chunk.set(lx, h + 2, lz, B.END_STONE);
+      chunk.set(lx, h + 3, lz, B.DRAGON_EGG);
+    }
+  }
 }
 
-// ---- Lys: kolonne-algoritme (sollys oppefra, dæmpes af blokke) ----
+// ---- Skylight: kolonne-algoritme (sollys oppefra) ----
 export function computeLightColumn(chunk, lx, lz) {
   let l = 15;
   for (let y = WORLD_H - 1; y >= 0; y--) {

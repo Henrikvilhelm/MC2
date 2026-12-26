@@ -1,4 +1,5 @@
-// main.js — samler alt: game loop, input, blok-interaktion, dag/nat-cyklus, save/load
+// main.js — samler alt: game loop, input, blok/item-interaktion, crafting,
+// redstone, portaler/dimensioner, dag/nat-cyklus, save/load
 
 import { vec3, clamp, smoothstep, lerp } from './math.js';
 import { buildAtlas } from './textures.js';
@@ -10,9 +11,12 @@ import { Renderer } from './renderer.js';
 import { UI } from './ui.js';
 import { Sfx, materialOf } from './audio.js';
 import { saveGame, loadGame, clearSave } from './save.js';
-import { generateMeshData, CHUNK } from './chunk.js';
+import { generateMeshData, CHUNK, WORLD_H } from './chunk.js';
 import { runTests } from './tests.js';
 import { MobManager, Mob, MOB_TYPES } from './mobs.js';
+import { getItemDef, isPlaceableBlock, I, TIER_ORDER, CREATIVE_ITEMS } from './items.js';
+import { matchRecipe, consumeGrid } from './recipes.js';
+import { detectPortalFrame } from './portal.js';
 
 function parseSeed(str) {
   if (!str || !str.trim()) return (Math.random() * 0x7fffffff) | 0;
@@ -29,7 +33,7 @@ class Game {
     this.atlas = buildAtlas();
     this.params = new URLSearchParams(location.search);
 
-    this.state = 'menu';          // menu | playing | inventory
+    this.state = 'menu';          // menu | playing | inventory | crafting
     this.locked = false;
     this.keys = {};
     this.elapsed = 0;
@@ -38,9 +42,11 @@ class Game {
     this.maxFrames = this.params.has('frames') ? parseInt(this.params.get('frames'), 10) : 0;
     this.fps = 60;
     this.timeOfDay = 0.30;
-    this.dayLength = 600;         // 10 minutter pr. døgn
+    this.dayLength = 600;
     this.renderDist = 8;
     this.target = null;
+    this.targetMob = null;
+    this.lastMobAttack = 0;
     this.breakProgress = 0;
     this.breakTargetKey = null;
     this.mouseLeft = false;
@@ -54,9 +60,21 @@ class Game {
     this.world = null;
     this.player = null;
     this.inventory = null;
+    this.worlds = {};
+    this.mobsByDim = {};
+    this.mobs = null;
+    this.baseSeed = 0;
+    this.dim = 'overworld';
+    this.dimPositions = {};
+    this.pendingEdits = null;
+    this.craft = { grid: new Array(9).fill(null), result: null };
+    this.invCraft = { grid: new Array(4).fill(null), result: null };
+    this.pendingTasks = [];
+    this.portalTimer = 0;
+    this.travelCooldown = 0;
+    this.lavaTimer = 0;
     this.sky = { sunDir: [0, 1, 0], day: 1, timeOfDay: 0.3, fogNear: 60, fogFar: 120 };
 
-    // Renderer er valgfri (så logik-tests kan køre uden WebGL)
     try {
       this.renderer = new Renderer(this.canvas, this.atlas);
     } catch (e) {
@@ -72,7 +90,6 @@ class Game {
     this.ui = new UI(this);
     this.ui.init();
 
-    // Findes der et save?
     const save = loadGame();
     if (save) {
       this.pendingSave = save;
@@ -86,9 +103,8 @@ class Game {
     this.bindInput();
     this.updateSky(0);
 
-    // Autotest-hooks (bruges af headless screenshots/tests)
     if (this.params.has('test')) {
-      this.runSelfTests();   // synkront: færdig før load-event (headless screenshot)
+      this.runSelfTests();
     } else if (this.params.has('play')) {
       this.autoStart();
     }
@@ -97,11 +113,31 @@ class Game {
     requestAnimationFrame(this.frame);
   }
 
-  // ---- Verden opstart ----
-  createWorld(seed, edits) {
-    this.world = new World(seed);
-    this.world.tileIndex = this.atlas.tileIndex;
-    if (edits) this.world.loadEdits(edits);
+  // ---- Dimensioner ----
+  getOrCreateWorld(dim) {
+    if (!this.worlds[dim]) {
+      const seed = (this.baseSeed + (dim === 'nether' ? 1000 : dim === 'end' ? 2000 : 0)) >>> 0;
+      const w = new World(seed, dim);
+      w.tileIndex = this.atlas.tileIndex;
+      if (this.pendingEdits && this.pendingEdits[dim]) w.loadEdits(this.pendingEdits[dim]);
+      this.worlds[dim] = w;
+    }
+    return this.worlds[dim];
+  }
+
+  getMobs(dim) {
+    if (!this.mobsByDim[dim]) this.mobsByDim[dim] = new MobManager(this.worlds[dim]);
+    return this.mobsByDim[dim];
+  }
+
+  createWorld(seed, save) {
+    this.baseSeed = seed >>> 0;
+    this.worlds = {};
+    this.mobsByDim = {};
+    this.pendingEdits = (save && save.edits) || null;
+    this.dim = (save && save.dim) || 'overworld';
+    this.dimPositions = (save && save.dimPositions) || {};
+    this.world = this.getOrCreateWorld(this.dim);
     this.player = new Player(this.world);
     this.player.onHurt = () => { this.sfx.hurt(); this.ui.refreshHearts(); };
     this.player.onDeath = () => {
@@ -109,13 +145,18 @@ class Game {
       this.ui.refreshHearts();
       this.ui.toastMsg('Du døde! Genoplivet ved spawn.');
     };
+    this.mobs = this.getMobs(this.dim);
     this.target = null;
     this.targetMob = null;
-    this.lastMobAttack = 0;
     this.breakProgress = 0;
     this.mouseLeft = false;
     this.mouseRight = false;
-    this.mobs = new MobManager(this.world);
+    this.craft = { grid: new Array(9).fill(null), result: null };
+    this.invCraft = { grid: new Array(4).fill(null), result: null };
+    this.pendingTasks = [];
+    this.portalTimer = 0;
+    this.travelCooldown = 0;
+    this.lavaTimer = 0;
   }
 
   pregenerate() {
@@ -149,7 +190,7 @@ class Game {
   }
 
   startFromSave(save) {
-    this.createWorld(save.seed, save.edits);
+    this.createWorld(save.seed, save);
     this.inventory = new Inventory((save.player && save.player.mode) || 'creative');
     this.inventory.deserialize(save.inventory);
     this.player.deserialize(save.player);
@@ -184,14 +225,14 @@ class Game {
       this.player.teleport(x, y, z);
       this.player.yaw = yaw || 0;
       this.player.pitch = pitch || 0;
-      this.player.flying = true;   // hold kameraet stille til screenshots
+      this.player.flying = true;
       this.player.mode = 'creative';
     }
     if (this.params.has('time')) this.timeOfDay = parseFloat(this.params.get('time'));
+    if (this.params.has('dim')) this.travelTo(this.params.get('dim'));
     this.ui.showMenu(false);
     this.ui.showHud(true);
     this.ui.refreshHotbar();
-    // Render én frame med det samme, så selv et tidligt screenshot viser verden
     this.updateSky(0);
     if (this.renderer) {
       try { this.renderer.render(this); } catch (e) {
@@ -216,10 +257,7 @@ class Game {
   // ---- Menu-knapper ----
   onPlayButton() {
     this.sfx.ensure(); this.sfx.click();
-    if (this.world) {           // pause → fortsæt
-      this.enterPlaying();
-      return;
-    }
+    if (this.world) { this.enterPlaying(); return; }
     if (this.pendingSave) {
       const s = this.pendingSave;
       this.pendingSave = null;
@@ -251,7 +289,7 @@ class Game {
 
   // ---- Input ----
   requestLock() {
-    if (this.params.has('play') || this.params.has('test')) return; // headless
+    if (this.params.has('play') || this.params.has('test')) return;
     try {
       const p = this.canvas.requestPointerLock();
       if (p && p.catch) p.catch(() => this.ui.toastMsg('Klik på skærmen for at styre kameraet'));
@@ -265,7 +303,11 @@ class Game {
       if (e.repeat) { this.keys[e.code] = true; return; }
       this.keys[e.code] = true;
       if (e.code === 'F3') { e.preventDefault(); this.ui.toggleDebug(); }
-      else if (e.code === 'KeyE') { this.toggleInventory(); }
+      else if (e.code === 'KeyE') {
+        if (this.state === 'crafting') this.closeCrafting();
+        else this.toggleInventory();
+      }
+      else if (e.code === 'Escape' && this.state === 'crafting') { this.closeCrafting(); }
       else if (e.code === 'KeyF' && this.state === 'playing' && this.player && this.player.mode === 'creative') {
         this.player.flying = !this.player.flying;
         this.player.vel[1] = 0;
@@ -277,7 +319,7 @@ class Game {
         this.inventory.selected = parseInt(e.code.slice(5), 10) - 1;
         this.ui.refreshHotbar();
         const it = this.inventory.selectedItem();
-        if (it) this.ui.showSelName(BLOCKS[it.id].name);
+        if (it) this.ui.showSelName(getItemDef(it.id).name);
       }
     });
     window.addEventListener('keyup', (e) => { this.keys[e.code] = false; });
@@ -288,7 +330,6 @@ class Game {
       if (!this.locked && !this.params.has('play')) { this.requestLock(); return; }
       if (e.button === 0) {
         this.mouseLeft = true;
-        // Øjeblikkelig reaktion ved klik
         if (this.targetMob && this.elapsed - this.lastMobAttack > 0.35) {
           this.lastMobAttack = this.elapsed;
           this.attackMob(this.targetMob, this.player.getLookDir());
@@ -298,14 +339,14 @@ class Game {
         }
       } else if (e.button === 2) {
         this.mouseRight = true;
-        this.placeBlock();
+        this.onRightClick();
         this.lastPlaceTime = this.elapsed;
       } else if (e.button === 1) {
         e.preventDefault();
-        if (this.target && this.player.mode === 'creative') {  // middle-click: pick block
+        if (this.target && this.player.mode === 'creative') {
           this.inventory.hotbar[this.inventory.selected] = { id: this.target.id, count: Infinity };
           this.ui.refreshHotbar();
-          this.ui.showSelName(BLOCKS[this.target.id].name);
+          this.ui.showSelName(getItemDef(this.target.id).name);
         }
       }
     });
@@ -330,7 +371,7 @@ class Game {
       this.inventory.selected = (this.inventory.selected + dir + 9) % 9;
       this.ui.refreshHotbar();
       const it = this.inventory.selectedItem();
-      if (it) this.ui.showSelName(BLOCKS[it.id].name);
+      if (it) this.ui.showSelName(getItemDef(it.id).name);
     }, { passive: false });
 
     document.addEventListener('pointerlockchange', () => {
@@ -360,6 +401,8 @@ class Game {
       if (document.pointerLockElement) document.exitPointerLock();
       this.ui.openInventory();
     } else if (this.state === 'inventory') {
+      this.returnCraftGrid(this.invCraft.grid);
+      this.updateCraftResults();
       this.ui.closeInventory();
       this.state = 'playing';
       this.ui.showHud(true);
@@ -380,42 +423,111 @@ class Game {
     };
   }
 
-  // ---- Blok-interaktion ----
+  // ---- Blok/item-interaktion ----
+  breakInfo(def) {
+    const held = this.inventory ? this.inventory.selectedItem() : null;
+    const heldDef = held ? getItemDef(held.id) : null;
+    const tool = heldDef && heldDef.tool ? heldDef.tool : null;
+    let time = def.hardness;
+    let canDrop = true;
+    if (def.toolRequired) {
+      const hasTool = tool && tool.kind === def.toolRequired &&
+        TIER_ORDER[tool.tier] >= TIER_ORDER[def.toolTier || 'wood'];
+      if (!hasTool) { canDrop = false; time = def.hardness * 5; }
+      else time = def.hardness / tool.speed;
+    } else if (tool && def.toolKind && tool.kind === def.toolKind) {
+      time = def.hardness / tool.speed;
+    }
+    return { time: Math.max(0.05, time), canDrop };
+  }
+
   breakBlock(hit) {
     const id = this.world.getBlock(hit.x, hit.y, hit.z);
     if (!id || BLOCKS[id].hardness === Infinity) return;
+    const def = BLOCKS[id];
+    const info = this.player.mode === 'survival' ? this.breakInfo(def) : { canDrop: false };
     this.world.setBlock(hit.x, hit.y, hit.z, 0);
     if (this.renderer) this.renderer.spawnBreakParticles(hit.x, hit.y, hit.z, id, 16);
     this.sfx.breakBlock(materialOf(id, BLOCKS));
-    if (this.player.mode === 'survival') {
-      const drop = BLOCKS[id].drop;
-      if (drop) {
-        this.inventory.addItem(drop, 1);
-        this.sfx.pickup();
-        this.ui.refreshHotbar();
-      }
+    if (this.player.mode === 'survival' && info.canDrop && def.drop) {
+      let dropId = def.drop, count = def.dropCount || 1;
+      if (def.dropAlt && Math.random() < def.dropAlt.chance) { dropId = def.dropAlt.id; count = 1; }
+      this.inventory.addItem(dropId, count);
+      this.sfx.pickup();
+      this.ui.refreshHotbar();
     }
     this.player.swing = 1;
+  }
+
+  onRightClick() {
+    const hit = this.target;
+    if (!hit || this.targetMob || !this.inventory) return;
+    const held = this.inventory.selectedItem();
+    const heldDef = held ? getItemDef(held.id) : null;
+    const targetDef = BLOCKS[hit.id];
+    const sneaking = !!(this.keys['ShiftLeft'] || this.keys['ShiftRight']);
+    if (targetDef.interactive && (!heldDef || !heldDef.isBlock || sneaking)) {
+      if (this.interact(hit)) return;
+    }
+    this.placeBlock();
+  }
+
+  interact(hit) {
+    const def = BLOCKS[hit.id];
+    const held = this.inventory.selectedItem();
+    switch (def.interactive) {
+      case 'table':
+        this.openCrafting();
+        return true;
+      case 'lever': {
+        const newId = hit.id === B.LEVER_ON ? B.LEVER_OFF : B.LEVER_ON;
+        this.world.setBlock(hit.x, hit.y, hit.z, newId);
+        this.sfx.click();
+        return true;
+      }
+      case 'button': {
+        if (hit.id === B.BUTTON) {
+          this.world.setBlock(hit.x, hit.y, hit.z, B.BUTTON_PRESSED);
+          this.sfx.click();
+          this.pendingTasks.push({
+            time: 1.0, fn: () => {
+              if (this.world.getBlock(hit.x, hit.y, hit.z) === B.BUTTON_PRESSED) {
+                this.world.setBlock(hit.x, hit.y, hit.z, B.BUTTON);
+              }
+            },
+          });
+        }
+        return true;
+      }
+      case 'obsidian': {
+        if (held && held.id === I.FLINT_STEEL) { this.tryActivatePortal(hit.x, hit.y, hit.z, 'nether'); return true; }
+        if (held && held.id === I.EYE_OF_ENDER) { this.tryActivatePortal(hit.x, hit.y, hit.z, 'end'); return true; }
+        return false;
+      }
+    }
+    return false;
   }
 
   placeBlock() {
     const hit = this.target;
     if (!hit || !this.inventory || this.targetMob) return;
     const px = hit.x + hit.nx, py = hit.y + hit.ny, pz = hit.z + hit.nz;
-    if (py < 0 || py >= 64) return;
+    if (py < 0 || py >= WORLD_H) return;
     const existing = this.world.getBlock(px, py, pz);
     if (existing !== 0 && !BLOCKS[existing].liquid) return;
     const item = this.inventory.selectedItem();
     if (!item) return;
+    if (!isPlaceableBlock(item.id)) return;
     const def = BLOCKS[item.id];
     if (!def || !def.placeable) return;
-    // Placer ikke inde i spilleren
     if (def.solid) {
       const a = this.player.aabb();
       if (a.max[0] > px && a.min[0] < px + 1 &&
           a.max[1] > py && a.min[1] < py + 1 &&
           a.max[2] > pz && a.min[2] < pz + 1) return;
     }
+    // Cross/wire-blokke kræver fast støtte nedenunder
+    if (def.needsSupport && !BLOCKS[this.world.getBlock(px, py - 1, pz)].solid) return;
     if (this.world.setBlock(px, py, pz, item.id)) {
       this.inventory.consumeSelected();
       this.sfx.place();
@@ -425,7 +537,12 @@ class Game {
   }
 
   attackMob(mob, dir) {
-    const dmg = this.player.mode === 'creative' ? 10 : 2;
+    const held = this.inventory ? this.inventory.selectedItem() : null;
+    const heldDef = held ? getItemDef(held.id) : null;
+    let dmg = 2;
+    if (this.player.mode === 'creative') dmg = 10;
+    else if (heldDef && heldDef.tool && heldDef.tool.kind === 'sword') dmg = heldDef.tool.damage;
+    else if (heldDef && heldDef.tool) dmg = 2.5;
     mob.damage(dmg, this, dir);
     this.player.swing = 1;
     this.sfx.dig('stone');
@@ -438,6 +555,12 @@ class Game {
         mob.pos[0], mob.pos[1] + mob.def.height * 0.5, mob.pos[2], tileIdx, 22, mob.def.width * 0.6);
     }
     this.sfx.breakBlock('leaves');
+    if (this.player.mode === 'survival' && mob.def.drop) {
+      this.inventory.addItem(mob.def.drop.id, mob.def.drop.count || 1);
+      this.sfx.pickup();
+      this.ui.refreshHotbar();
+      this.ui.toastMsg('+ ' + getItemDef(mob.def.drop.id).name);
+    }
   }
 
   updateTargeting(dt) {
@@ -448,14 +571,12 @@ class Game {
     const mobHit = this.mobs ? this.mobs.raycastMobs(eye, dir, 5.5) : null;
     this.targetMob = (mobHit && (!hit || mobHit.t < hit.t)) ? mobHit.mob : null;
 
-    // Hold højre museknap for at placere flere
     if (this.mouseRight && this.elapsed - this.lastPlaceTime > 0.22) {
       this.lastPlaceTime = this.elapsed;
-      this.placeBlock();
+      this.onRightClick();
     }
 
     if (this.mouseLeft && this.state === 'playing') {
-      // Angrib mob først (hvis den er nærmere end blokken)
       if (this.targetMob) {
         if (this.elapsed - this.lastMobAttack > 0.35) {
           this.lastMobAttack = this.elapsed;
@@ -477,7 +598,8 @@ class Game {
           }
           this.ui.breakbar(false, 0);
         } else if (def.hardness !== Infinity) {
-          this.breakProgress += dt / def.hardness;
+          const info = this.breakInfo(def);
+          this.breakProgress += dt / info.time;
           this.sfx.dig(materialOf(hit.id, BLOCKS));
           if (this.renderer && Math.random() < dt * 10) {
             this.renderer.spawnBreakParticles(hit.x, hit.y, hit.z, hit.id, 2);
@@ -503,22 +625,210 @@ class Game {
     }
   }
 
-  // ---- Dag/nat ----
+  // ---- Crafting ----
+  openCrafting() {
+    if (this.state !== 'playing') return;
+    this.state = 'crafting';
+    this.keys = {};
+    this.mouseLeft = false;
+    this.mouseRight = false;
+    if (document.pointerLockElement) document.exitPointerLock();
+    this.updateCraftResults();
+    this.ui.openCrafting();
+  }
+
+  closeCrafting() {
+    if (this.state !== 'crafting') return;
+    this.returnCraftGrid(this.craft.grid);
+    this.updateCraftResults();
+    this.state = 'playing';
+    this.ui.closeCrafting();
+    this.ui.showHud(true);
+    this.requestLock();
+  }
+
+  returnCraftGrid(grid) {
+    for (let i = 0; i < grid.length; i++) {
+      const s = grid[i];
+      if (!s) continue;
+      const rest = this.inventory.addItem(s.id, s.count === Infinity ? 1 : s.count);
+      if (rest > 0) this.ui.toastMsg('Inventory fuld — items tabt');
+      grid[i] = null;
+    }
+  }
+
+  onCraftChanged() {
+    this.updateCraftResults();
+    this.ui.buildCrafting();
+    this.ui.refreshHotbar();
+  }
+
+  onInvCraftChanged() {
+    this.updateCraftResults();
+    this.ui.buildInventory();
+    this.ui.refreshHotbar();
+  }
+
+  updateCraftResults() {
+    const r1 = matchRecipe(this.craft.grid, 3);
+    this.craft.result = r1 ? { id: r1.result, count: r1.count } : null;
+    const r2 = matchRecipe(this.invCraft.grid, 2);
+    this.invCraft.result = r2 ? { id: r2.result, count: r2.count } : null;
+  }
+
+  takeCraftResult(which) {
+    const craft = which === 'table' ? this.craft : this.invCraft;
+    const r = craft.result;
+    if (!r) return;
+    const cur = this.ui.cursorStack;
+    if (cur && (cur.id !== r.id || cur.count === Infinity || cur.count + r.count > 64)) return;
+    consumeGrid(craft.grid);
+    if (cur) cur.count += r.count;
+    else this.ui.cursorStack = { id: r.id, count: r.count };
+    this.sfx.pickup();
+    this.updateCraftResults();
+    if (which === 'table') this.ui.buildCrafting();
+    else this.ui.buildInventory();
+    this.ui.refreshHotbar();
+    this.ui.updateCursorEl();
+  }
+
+  // ---- Portaler & dimensioner ----
+  tryActivatePortal(wx, wy, wz, kind) {
+    const frame = detectPortalFrame(this.world, wx, wy, wz);
+    if (!frame) {
+      this.ui.toastMsg('Ugyldig ramme — byg en rektangel af obsidian (indre 2x3)');
+      return false;
+    }
+    const portalId = kind === 'end' ? B.END_PORTAL : B.PORTAL;
+    this.world.deferLight = true;
+    for (const [x, y, z] of frame.interior) this.world.setBlock(x, y, z, portalId);
+    this.world.deferLight = false;
+    this.sfx.tone({ freq: 220, dur: 0.6, gain: 0.18, slideTo: 660, type: 'sawtooth' });
+    this.ui.toastMsg(kind === 'end' ? 'End-portalen er åbnet!' : 'Nether-portalen er åbnet!');
+    return true;
+  }
+
+  updatePortal(dt) {
+    if (this.travelCooldown > 0) { this.portalTimer = 0; return; }
+    const p = this.player.pos;
+    const feet = this.world.getBlock(Math.floor(p[0]), Math.floor(p[1]), Math.floor(p[2]));
+    const head = this.world.getBlock(Math.floor(p[0]), Math.floor(p[1] + 1.6), Math.floor(p[2]));
+    const inNether = feet === B.PORTAL || head === B.PORTAL;
+    const inEnd = feet === B.END_PORTAL || head === B.END_PORTAL;
+    if (inNether || inEnd) {
+      this.portalTimer += dt;
+      if (this.portalTimer > 2.5) {
+        this.portalTimer = 0;
+        if (inEnd) this.travelTo(this.dim === 'end' ? 'overworld' : 'end');
+        else this.travelTo(this.dim === 'nether' ? 'overworld' : 'nether');
+      }
+    } else {
+      this.portalTimer = 0;
+    }
+  }
+
+  travelTo(dim) {
+    if (this.travelCooldown > 0 || dim === this.dim || !this.world) return;
+    this.dimPositions[this.dim] = [this.player.pos[0], this.player.pos[1], this.player.pos[2]];
+    const target = this.getOrCreateWorld(dim);
+    let arr = this.dimPositions[dim];
+    if (!arr) {
+      if (dim === 'end') arr = [0.5, target.gen.endIslandHeight(0, 0) + 1.05, 0.5];
+      else arr = target.findSpawn();
+    }
+    // Forgenerér omkring ankomst så portalen kan bygges
+    const acx = Math.floor(arr[0] / CHUNK), acz = Math.floor(arr[2] / CHUNK);
+    for (let dz = -2; dz <= 2; dz++)
+      for (let dx = -2; dx <= 2; dx++)
+        target.ensureChunk(acx + dx, acz + dz);
+
+    this.dim = dim;
+    this.world = target;
+    this.player.world = target;
+    this.mobs = this.getMobs(dim);
+
+    const spot = this.buildReturnPortal(target, arr, dim);
+    this.player.teleport(spot[0], spot[1], spot[2]);
+    this.player.yaw = spot[3];
+    this.player.pitch = 0;
+    this.travelCooldown = 5;
+    this.portalTimer = 0;
+    this.pregenerate();
+    this.updateSky(0);
+    this.ui.toastMsg(dim === 'nether' ? 'Velkommen til Nether!' : dim === 'end' ? 'Velkommen til Endet!' : 'Tilbage i Overworld');
+    this.sfx.tone({ freq: 440, dur: 0.4, gain: 0.15, slideTo: 220 });
+    saveGame(this);
+  }
+
+  // Bygger en retur-portal nær ankomstpunktet; returnerer spillerens startpos [x,y,z,yaw]
+  buildReturnPortal(world, arr, dim) {
+    world.deferLight = true;
+    try {
+      return this.buildReturnPortalInner(world, arr, dim);
+    } finally {
+      world.deferLight = false;
+    }
+  }
+
+  buildReturnPortalInner(world, arr, dim) {
+    let bx = Math.floor(arr[0]), bz = Math.floor(arr[2]);
+    let by = -1;
+    for (let y = Math.min(WORLD_H - 8, Math.floor(arr[1]) + 4); y > 1; y--) {
+      const id = world.getBlock(bx, y, bz);
+      if (id && BLOCKS[id].solid && id !== B.LAVA) { by = y; break; }
+    }
+    if (by < 0) by = Math.max(2, Math.floor(arr[1]) - 1);
+    const portalId = dim === 'end' ? B.END_PORTAL : B.PORTAL;
+    const floorId = dim === 'end' ? B.END_STONE : B.OBSIDIAN;
+    const fz = bz + 1; // portal-plan
+
+    // Ryd plads
+    for (let x = bx - 3; x <= bx + 3; x++)
+      for (let z = bz - 3; z <= bz + 3; z++)
+        for (let y = by + 1; y <= by + 6; y++)
+          if (world.getBlock(x, y, z) !== 0) world.setBlock(x, y, z, 0);
+    // Platform
+    for (let x = bx - 2; x <= bx + 2; x++)
+      for (let z = bz - 3; z <= bz + 3; z++)
+        if (!BLOCKS[world.getBlock(x, by, z)] || !BLOCKS[world.getBlock(x, by, z)].solid)
+          world.setBlock(x, by, z, floorId);
+    // Ramme: indre 2 bred (x: bx..bx+1) x 3 høj (y: by+1..by+3) ved z = fz
+    for (let x = bx - 1; x <= bx + 2; x++) {
+      world.setBlock(x, by, fz, B.OBSIDIAN);
+      world.setBlock(x, by + 4, fz, B.OBSIDIAN);
+    }
+    for (let y = by; y <= by + 4; y++) {
+      world.setBlock(bx - 1, y, fz, B.OBSIDIAN);
+      world.setBlock(bx + 2, y, fz, B.OBSIDIAN);
+    }
+    for (let x = bx; x <= bx + 1; x++)
+      for (let y = by + 1; y <= by + 3; y++)
+        world.setBlock(x, y, fz, portalId);
+    // Spilleren foran portalen, kiggende VÆK fra den (yaw = 0 → mod -Z) så man ser dimensionen
+    return [bx + 0.5, by + 1.05, bz - 1.5, 0];
+  }
+
+  // ---- Dag/nat (dimensions-afhængig) ----
   updateSky(dt) {
-    if (this.state === 'playing') {
+    if (this.state === 'playing' && this.dim === 'overworld') {
       this.timeOfDay = (this.timeOfDay + dt / this.dayLength) % 1;
     }
-    const a = (this.timeOfDay - 0.25) * Math.PI * 2;
-    let sunDir = [Math.cos(a), Math.sin(a), 0.35];
-    const l = Math.hypot(sunDir[0], sunDir[1], sunDir[2]);
-    sunDir = [sunDir[0] / l, sunDir[1] / l, sunDir[2] / l];
-    const day = smoothstep(-0.12, 0.25, sunDir[1]);
-    this.sky = {
-      sunDir, day,
-      timeOfDay: this.timeOfDay,
-      fogNear: this.renderDist * 16 * 0.5,
-      fogFar: this.renderDist * 16 * 0.95,
-    };
+    let sunDir, day, fogNear, fogFar;
+    if (this.dim === 'nether') {
+      sunDir = [0, 1, 0]; day = 0.3; fogNear = 14; fogFar = 70;
+    } else if (this.dim === 'end') {
+      sunDir = [0, 1, 0]; day = 0.25; fogNear = 30; fogFar = 110;
+    } else {
+      const a = (this.timeOfDay - 0.25) * Math.PI * 2;
+      sunDir = [Math.cos(a), Math.sin(a), 0.35];
+      const l = Math.hypot(sunDir[0], sunDir[1], sunDir[2]);
+      sunDir = [sunDir[0] / l, sunDir[1] / l, sunDir[2] / l];
+      day = smoothstep(-0.12, 0.25, sunDir[1]);
+      fogNear = this.renderDist * 16 * 0.5;
+      fogFar = this.renderDist * 16 * 0.95;
+    }
+    this.sky = { sunDir, day, timeOfDay: this.timeOfDay, fogNear, fogFar };
   }
 
   // ---- Frame loop ----
@@ -545,7 +855,7 @@ class Game {
         const el = document.getElementById('err');
         el.textContent = window.__errors.slice(-6).join('\n');
         el.style.display = 'block';
-        this.renderer = null; // stop gentagne fejl
+        this.renderer = null;
       }
     }
   };
@@ -553,14 +863,21 @@ class Game {
   update(dt) {
     this.updateSky(dt);
     if (!this.world) return;
+    if (this.travelCooldown > 0) this.travelCooldown -= dt;
+
+    // Pending tasks (knap-udløsning m.m.)
+    for (let i = this.pendingTasks.length - 1; i >= 0; i--) {
+      const t = this.pendingTasks[i];
+      t.time -= dt;
+      if (t.time <= 0) { this.pendingTasks.splice(i, 1); t.fn(); }
+    }
 
     if (this.state === 'playing' && this.player) {
       const input = this.readInput();
       this.sprinting = input.sprint && (input.forward || input.back || input.left || input.right);
-      this.world.update(this.player.pos[0], this.player.pos[2], this.renderDist, 10);
+      this.world.update(this.player.pos[0], this.player.pos[2], this.renderDist, 10, dt);
       this.player.update(dt, input);
 
-      // Footsteps
       if (this.player.walkDist > 1.9) {
         this.player.walkDist = 0;
         const below = this.world.getBlock(
@@ -569,26 +886,28 @@ class Game {
           Math.floor(this.player.pos[2]));
         if (below) this.sfx.step(materialOf(below, BLOCKS));
       }
-      // Splash når man hopper i vand
-      if (this.player.inWater && !this.wasInWater) this.sfx.splash();
-      this.wasInWater = this.player.inWater;
+      if ((this.player.inWater || this.player.inLava) && !this.wasInWater) this.sfx.splash();
+      this.wasInWater = this.player.inWater || this.player.inLava;
 
-      // Mobs
+      // Lava-skade
+      if (this.player.inLava && this.player.mode === 'survival') {
+        this.lavaTimer += dt;
+        if (this.lavaTimer > 0.5) { this.lavaTimer = 0; this.player.damage(2, 'lava'); }
+      } else this.lavaTimer = 0;
+
       if (this.mobs) this.mobs.update(dt, this);
-
       this.updateTargeting(dt);
+      this.updatePortal(dt);
 
-      // Autosave
       this.saveTimer += dt;
       if (this.saveTimer > 15) { this.saveTimer = 0; saveGame(this); }
     } else {
-      // Stream stadig verden i baggrunden så den er klar
-      this.world.update(this.player.pos[0], this.player.pos[2], this.renderDist, 5);
+      this.world.update(this.player.pos[0], this.player.pos[2], this.renderDist, 5, dt);
     }
 
     if (this.renderer) this.renderer.updateParticles(dt, this.world);
+    if (this.player) this.ui.setHandSwing(this.player.swing);
 
-    // Debug-tekst
     this.debugTimer += dt;
     if (this.debugTimer > 0.25) {
       this.debugTimer = 0;
@@ -600,7 +919,7 @@ class Game {
     if (!this.ui.debugOn || !this.player) return;
     const p = this.player;
     const cx = Math.floor(p.pos[0] / CHUNK), cz = Math.floor(p.pos[2] / CHUNK);
-    const biome = this.world.gen.biomeAt(Math.floor(p.pos[0]), Math.floor(p.pos[2]));
+    const biome = this.dim === 'overworld' ? this.world.gen.biomeAt(Math.floor(p.pos[0]), Math.floor(p.pos[2])) : this.dim;
     const hours = this.timeOfDay * 24;
     const hh = String(Math.floor(hours)).padStart(2, '0');
     const mm = String(Math.floor((hours % 1) * 60)).padStart(2, '0');
@@ -608,9 +927,9 @@ class Game {
     const lines = [
       `MC2  ${this.fps.toFixed(0)} fps`,
       `XYZ: ${p.pos[0].toFixed(2)} / ${p.pos[1].toFixed(2)} / ${p.pos[2].toFixed(2)}`,
-      `Chunk: ${cx}, ${cz}   Biome: ${biome}`,
+      `Dim: ${this.dim}  Chunk: ${cx}, ${cz}  Biome: ${biome}`,
       `Mode: ${p.mode}${p.flying ? ' (flyver)' : ''}  Tid: ${hh}:${mm}`,
-      `Seed: ${this.world.seed}`,
+      `Seed: ${this.baseSeed}`,
       t ? `Kigger på: ${BLOCKS[t.id].name} (${t.x}, ${t.y}, ${t.z})` : 'Kigger på: -',
       this.targetMob ? `Mob: ${this.targetMob.def.name} (${this.targetMob.health} hp)` : '',
       `Chunks: ${this.world.chunks.size}  Mobs: ${this.mobs ? this.mobs.mobs.length : 0}  Partikler: ${this.renderer ? this.renderer.particles.length : 0}`,
@@ -622,8 +941,7 @@ class Game {
 window.addEventListener('DOMContentLoaded', () => {
   try {
     window.game = new Game();
-    // Debug/test-hook
-    window.MC2 = { Mob, MOB_TYPES };
+    window.MC2 = { Mob, MOB_TYPES, I, CREATIVE_ITEMS, BLOCKS, B };
   } catch (e) {
     window.__errors.push('Init: ' + (e.stack || e.message));
     const el = document.getElementById('err');

@@ -12,7 +12,7 @@ export class Inventory {
     this.selected = 0;
     if (mode === 'creative') {
       // Start-hotbar med de mest brugte blokke
-      const start = [1, 3, 4, 9, 6, 7, 18, 5, 22]; // græs, sten, brosten, planker, stamme, blade, glas, sand, glowstone
+      const start = [1, 3, 4, 9, 6, 23, 24, 18, 22]; // græs, sten, brosten, planker, stamme, crafting-bord, fakkel, glas, glowstone
       start.forEach((id, i) => { this.hotbar[i] = { id, count: Infinity }; });
     }
   }

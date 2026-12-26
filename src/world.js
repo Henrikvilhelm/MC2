@@ -1,21 +1,33 @@
-// world.js — chunk-håndtering, streaming, blok-adgang, raycast, redigeringer (til save)
+// world.js — chunk-håndtering, streaming, blok-adgang, raycast, blok-lys (BFS),
+// redstone-registry og dimensioner (overworld/nether/end).
 
 import { Chunk, CHUNK, WORLD_H, generateMeshData } from './chunk.js';
 import { Generator, computeLight, computeLightColumn } from './generator.js';
-import { BLOCKS, B } from './blocks.js';
+import { BLOCKS, B, isRedstoneComponent, REDSTONE_IDS } from './blocks.js';
+import { recomputeRedstone } from './redstone.js';
+
+const DIRS6 = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]];
 
 export class World {
-  constructor(seed) {
+  constructor(seed, dim = 'overworld') {
     this.seed = seed >>> 0;
-    this.gen = new Generator(this.seed);
+    this.dim = dim;
+    this.gen = new Generator(this.seed, dim);
     this.chunks = new Map();
     this.edits = new Map();       // chunkKey -> Map(blockIdx -> blockId)
-    this.tileIndex = null;        // sættes fra main (atlas)
-    this.unloadedQueue = [];      // chunks der skal have frigjort GL-ressourcer
+    this.tileIndex = null;
+    this.unloadedQueue = [];
     this._offsetCache = new Map();
+    this.lightQueue = new Set();          // chunk-keys med brug for lys-genberegning
+    this.redstoneComponents = new Map();  // "x,y,z" -> blok-id
+    this.redstoneSignals = new Map();     // "x,y,z" -> signalniveau (wire)
+    this._inRedstone = false;
+    this.redstoneTimer = 0;
+    this.deferLight = false;   // batch-tilstand: udsæt lys-genberegning (bruges ved portal-byg m.m.)
   }
 
   static key(cx, cz) { return (cx + 32768) * 65536 + (cz + 32768); }
+  static posKey(x, y, z) { return x + ',' + y + ',' + z; }
 
   getChunk(cx, cz) { return this.chunks.get(World.key(cx, cz)); }
 
@@ -24,16 +36,26 @@ export class World {
     let chunk = this.chunks.get(key);
     if (chunk) return chunk;
     chunk = new Chunk(cx, cz);
+    chunk.emissives = new Map();
     this.gen.generateChunk(chunk);
     chunk.generated = true;
-    // Anvend spiller-redigeringer
     const ed = this.edits.get(key);
-    if (ed) {
-      for (const [idx, id] of ed) chunk.blocks[idx] = id;
-    }
+    if (ed) for (const [idx, id] of ed) chunk.blocks[idx] = id;
+    // Registrér lyskilder og redstone-komponenter
+    for (let y = 0; y < WORLD_H; y++)
+      for (let z = 0; z < CHUNK; z++)
+        for (let x = 0; x < CHUNK; x++) {
+          const id = chunk.blocks[Chunk.idx(x, y, z)];
+          if (!id) continue;
+          const def = BLOCKS[id];
+          if (def.lightEmit > 0) chunk.emissives.set(Chunk.idx(x, y, z), def.lightEmit);
+          if (isRedstoneComponent(id)) {
+            this.redstoneComponents.set(World.posKey(cx * CHUNK + x, y, cz * CHUNK + z), id);
+          }
+        }
     computeLight(chunk);
+    this.computeChunkBlockLight(chunk);
     this.chunks.set(key, chunk);
-    // Naboer skal re-meshes, da deres kant-flader afhænger af denne chunk
     for (let dz = -1; dz <= 1; dz++)
       for (let dx = -1; dx <= 1; dx++)
         if (dx !== 0 || dz !== 0) this.markDirty(cx + dx, cz + dz);
@@ -57,6 +79,99 @@ export class World {
     return chunk.getLight(wx - cx * CHUNK, wy, wz - cz * CHUNK);
   }
 
+  getBlockLight(wx, wy, wz) {
+    if (wy < 0 || wy >= WORLD_H) return 0;
+    const cx = Math.floor(wx / CHUNK), cz = Math.floor(wz / CHUNK);
+    const chunk = this.chunks.get(World.key(cx, cz));
+    if (!chunk || !chunk.generated) return 0;
+    return chunk.getBlockLight(wx - cx * CHUNK, wy, wz - cz * CHUNK);
+  }
+
+  // ---- Blok-lys motor (BFS fra lyskilder, spredes med -1 pr. blok) ----
+  computeChunkBlockLight(chunk) {
+    chunk.blockLight.fill(0);
+    const queue = [];
+    // Seeds: egne lyskilder
+    for (const [idx, emit] of chunk.emissives) {
+      chunk.blockLight[idx] = emit;
+      const y = Math.floor(idx / (CHUNK * CHUNK));
+      const rem = idx % (CHUNK * CHUNK);
+      const z = Math.floor(rem / CHUNK), x = rem % CHUNK;
+      queue.push([x, y, z, emit]);
+    }
+    // Seeds: lys der kommer ind fra nabo-chunks gennem siderne
+    const cx = chunk.cx, cz = chunk.cz;
+    for (let y = 0; y < WORLD_H; y++) {
+      for (let i = 0; i < CHUNK; i++) {
+        // fire sider: (x=0,z=i), (x=15,z=i), (x=i,z=0), (x=i,z=15)
+        const borders = [[0, i, -1, 0], [CHUNK - 1, i, 1, 0], [i, 0, 0, -1], [i, CHUNK - 1, 0, 1]];
+        for (const [x, z, dx, dz] of borders) {
+          const ncx = cx + dx, ncz = cz + dz;
+          const n = this.getChunk(ncx, ncz);
+          if (!n || !n.generated) continue;
+          const nlx = dx !== 0 ? (dx > 0 ? 0 : CHUNK - 1) : x;
+          const nlz = dz !== 0 ? (dz > 0 ? 0 : CHUNK - 1) : z;
+          const nv = n.getBlockLight(nlx, y, nlz);
+          if (nv > 1) {
+            const idx = Chunk.idx(x, y, z);
+            const id = chunk.blocks[idx];
+            if (id && BLOCKS[id].opaque) continue;
+            const seed = nv - 1;
+            if (seed > chunk.blockLight[idx]) {
+              chunk.blockLight[idx] = seed;
+              queue.push([x, y, z, seed]);
+            }
+          }
+        }
+      }
+    }
+    // BFS inden for chunken
+    let guard = 0;
+    while (queue.length && guard++ < 30000) {
+      const [x, y, z, l] = queue.pop();
+      if (l <= 1) continue;
+      for (const [dx, dy, dz] of DIRS6) {
+        const nx = x + dx, ny = y + dy, nz = z + dz;
+        if (nx < 0 || nx >= CHUNK || nz < 0 || nz >= CHUNK || ny < 0 || ny >= WORLD_H) continue;
+        const idx = Chunk.idx(nx, ny, nz);
+        const id = chunk.blocks[idx];
+        if (id && BLOCKS[id].opaque) continue;
+        const atten = id ? (BLOCKS[id].lightAtten || 1) : 1;
+        const nl = l - atten;
+        if (nl <= 0) continue;
+        if (nl > chunk.blockLight[idx]) {
+          chunk.blockLight[idx] = nl;
+          queue.push([nx, ny, nz, nl]);
+        }
+      }
+    }
+    chunk.dirty = true;
+  }
+
+  // Genberegn blok-lys omkring en position (3x3 chunks, 2 pas) + kø resten
+  updateBlockLightAround(wx, wy, wz) {
+    const cx = Math.floor(wx / CHUNK), cz = Math.floor(wz / CHUNK);
+    for (let pass = 0; pass < 2; pass++) {
+      for (let dz = -1; dz <= 1; dz++)
+        for (let dx = -1; dx <= 1; dx++) {
+          const c = this.getChunk(cx + dx, cz + dz);
+          if (c && c.generated) this.computeChunkBlockLight(c);
+        }
+    }
+    for (let dz = -2; dz <= 2; dz++)
+      for (let dx = -2; dx <= 2; dx++)
+        if (Math.abs(dx) === 2 || Math.abs(dz) === 2) this.lightQueue.add(World.key(cx + dx, cz + dz));
+  }
+
+  // Ved batch-ændringer: udsæt lys-arbejde til lightQueue (processeres over frames)
+  queueLightAround(wx, wz) {
+    const cx = Math.floor(wx / CHUNK), cz = Math.floor(wz / CHUNK);
+    for (let dz = -1; dz <= 1; dz++)
+      for (let dx = -1; dx <= 1; dx++)
+        this.lightQueue.add(World.key(cx + dx, cz + dz));
+  }
+
+  // ---- setBlock: fuld opdatering (redigering, lys, redstone, support) ----
   setBlock(wx, wy, wz, id, record = true) {
     if (wy < 0 || wy >= WORLD_H) return false;
     const cx = Math.floor(wx / CHUNK), cz = Math.floor(wz / CHUNK);
@@ -65,21 +180,81 @@ export class World {
     if (!chunk || !chunk.generated) return false;
     const lx = wx - cx * CHUNK, lz = wz - cz * CHUNK;
     const idx = Chunk.idx(lx, wy, lz);
-    if (chunk.blocks[idx] === id) return false;
+    const oldId = chunk.blocks[idx];
+    if (oldId === id) return false;
+
     chunk.blocks[idx] = id;
     chunk.dirty = true;
+    this.updateEmissiveReg(chunk, idx, lx, wy, lz, oldId, id);
+    this.updateRedstoneReg(wx, wy, wz, oldId, id);
     computeLightColumn(chunk, lx, lz);
-    // Nabo-chunks på grænsen skal re-meshes (de sampler denne chunks blokke/lys)
+    if (this.deferLight) this.queueLightAround(wx, wz);
+    else this.updateBlockLightAround(wx, wy, wz);
+
+    // Support-tjek: blok ovenpå der kræver støtte (fakkel, wire m.m.)
+    const aboveId = this.getBlock(wx, wy + 1, wz);
+    if (aboveId && BLOCKS[aboveId].needsSupport && !BLOCKS[id].solid) {
+      this.setBlock(wx, wy + 1, wz, 0, record);
+    }
+
     if (lx === 0) this.markDirty(cx - 1, cz);
     if (lx === CHUNK - 1) this.markDirty(cx + 1, cz);
     if (lz === 0) this.markDirty(cx, cz - 1);
     if (lz === CHUNK - 1) this.markDirty(cx, cz + 1);
+
     if (record) {
       let ed = this.edits.get(key);
       if (!ed) { ed = new Map(); this.edits.set(key, ed); }
       ed.set(idx, id);
     }
+    // Redstone-genberegning hvis komponenter er involveret
+    if (isRedstoneComponent(oldId) || isRedstoneComponent(id) || this.nearRedstone(wx, wy, wz)) {
+      recomputeRedstone(this);
+    }
     return true;
+  }
+
+  // setBlockRaw: ingen redstone-trigger, ingen edit-registrering (bruges af redstone-motoren)
+  setBlockRaw(wx, wy, wz, id) {
+    if (wy < 0 || wy >= WORLD_H) return false;
+    const cx = Math.floor(wx / CHUNK), cz = Math.floor(wz / CHUNK);
+    const chunk = this.chunks.get(World.key(cx, cz));
+    if (!chunk || !chunk.generated) return false;
+    const lx = wx - cx * CHUNK, lz = wz - cz * CHUNK;
+    const idx = Chunk.idx(lx, wy, lz);
+    const oldId = chunk.blocks[idx];
+    if (oldId === id) return false;
+    chunk.blocks[idx] = id;
+    chunk.dirty = true;
+    this.updateEmissiveReg(chunk, idx, lx, wy, lz, oldId, id);
+    this.updateRedstoneReg(wx, wy, wz, oldId, id);
+    computeLightColumn(chunk, lx, lz);
+    if (this.deferLight) this.queueLightAround(wx, wz);
+    else this.updateBlockLightAround(wx, wy, wz);
+    if (lx === 0) this.markDirty(cx - 1, cz);
+    if (lx === CHUNK - 1) this.markDirty(cx + 1, cz);
+    if (lz === 0) this.markDirty(cx, cz - 1);
+    if (lz === CHUNK - 1) this.markDirty(cx, cz + 1);
+    return true;
+  }
+
+  updateEmissiveReg(chunk, idx, lx, y, lz, oldId, newId) {
+    if (!chunk.emissives) chunk.emissives = new Map();
+    if (oldId && BLOCKS[oldId].lightEmit > 0) chunk.emissives.delete(idx);
+    if (newId && BLOCKS[newId].lightEmit > 0) chunk.emissives.set(idx, BLOCKS[newId].lightEmit);
+  }
+
+  updateRedstoneReg(wx, wy, wz, oldId, newId) {
+    const k = World.posKey(wx, wy, wz);
+    if (isRedstoneComponent(oldId)) this.redstoneComponents.delete(k);
+    if (isRedstoneComponent(newId)) this.redstoneComponents.set(k, newId);
+  }
+
+  nearRedstone(wx, wy, wz) {
+    for (const [dx, dy, dz] of DIRS6) {
+      if (this.redstoneComponents.has(World.posKey(wx + dx, wy + dy, wz + dz))) return true;
+    }
+    return false;
   }
 
   markDirty(cx, cz) {
@@ -87,20 +262,30 @@ export class World {
     if (c) c.dirty = true;
   }
 
-  // Højeste ikke-luft blok i kolonnen (til spawn)
-  surfaceY(wx, wz) {
-    const h = this.gen.heightAt(wx, wz);
-    return h;
-  }
-
   findSpawn() {
+    if (this.dim === 'end') {
+      const h = this.gen.endIslandHeight(0, 0);
+      return [0.5, h + 1.05, 0.5];
+    }
+    if (this.dim === 'nether') {
+      for (let r = 0; r < 48; r++) {
+        for (let a = 0; a < Math.max(1, r * 6); a++) {
+          const ang = (a / Math.max(1, r * 6)) * Math.PI * 2;
+          const wx = Math.round(Math.cos(ang) * r * 4), wz = Math.round(Math.sin(ang) * r * 4);
+          const h = this.gen.netherSurfaceY(wx, wz);
+          if (h > 33 && h < 52) return [wx + 0.5, h + 1.05, wz + 0.5];
+        }
+      }
+      return [0.5, 40, 0.5];
+    }
+    // Overworld
     for (let r = 0; r < 64; r++) {
       for (let a = 0; a < Math.max(1, r * 6); a++) {
         const ang = (a / Math.max(1, r * 6)) * Math.PI * 2;
         const wx = Math.round(Math.cos(ang) * r * 4), wz = Math.round(Math.sin(ang) * r * 4);
         const biome = this.gen.biomeAt(wx, wz);
         const h = this.gen.heightAt(wx, wz, biome);
-        if (h > 28 + 2 && h < 50) {
+        if (h > 30 && h < 50) {
           const top = this.gen.topBlock(biome, h);
           if (top === B.GRASS || top === B.SAND || top === B.SNOW_GRASS) {
             return [wx + 0.5, h + 1.05, wz + 0.5];
@@ -111,7 +296,6 @@ export class World {
     return [0.5, 40, 0.5];
   }
 
-  // DDA raycast gennem voxels. Returnerer {x,y,z,nx,ny,nz,id} eller null.
   raycast(origin, dir, maxDist = 5.5) {
     let x = Math.floor(origin[0]), y = Math.floor(origin[1]), z = Math.floor(origin[2]);
     const stepX = dir[0] > 0 ? 1 : dir[0] < 0 ? -1 : 0;
@@ -125,7 +309,6 @@ export class World {
     let tMaxZ = stepZ !== 0 ? ((stepZ > 0 ? z + 1 - origin[2] : origin[2] - z) / Math.abs(dir[2])) : Infinity;
     let nx = 0, ny = 0, nz = 0;
     let t = 0;
-    // Tjek start-voxel først
     for (let i = 0; i < 256; i++) {
       const id = this.getBlock(x, y, z);
       if (id !== 0 && BLOCKS[id].targetable) return { x, y, z, nx, ny, nz, id, t };
@@ -142,7 +325,6 @@ export class World {
     return null;
   }
 
-  // Sorterede chunk-offsets for en radius (cachet)
   offsets(radius) {
     if (this._offsetCache.has(radius)) return this._offsetCache.get(radius);
     const list = [];
@@ -164,21 +346,18 @@ export class World {
     return true;
   }
 
-  // Stream chunks omkring spilleren inden for tidsbudget (ms)
-  update(px, pz, renderDist, budgetMs = 10) {
+  update(px, pz, renderDist, budgetMs = 10, dt = 0.016) {
     const pcx = Math.floor(px / CHUNK), pcz = Math.floor(pz / CHUNK);
     const start = performance.now();
     let generated = 0, meshed = 0;
 
-    // 1) Generér chunks (radius + 1 så kant-chunks kan meshes)
     for (const [ox, oz] of this.offsets(renderDist + 1)) {
-      if (performance.now() - start > budgetMs * 0.6) break;
+      if (performance.now() - start > budgetMs * 0.55) break;
       const cx = pcx + ox, cz = pcz + oz;
       if (!this.getChunk(cx, cz)) { this.ensureChunk(cx, cz); generated++; }
     }
-    // 2) Mesh dirty chunks inden for synsafstand
     for (const [ox, oz] of this.offsets(renderDist)) {
-      if (performance.now() - start > budgetMs) break;
+      if (performance.now() - start > budgetMs * 0.8) break;
       const chunk = this.getChunk(pcx + ox, pcz + oz);
       if (chunk && chunk.dirty && chunk.generated && this.neighborsReady(chunk)) {
         chunk.meshData = generateMeshData(this, chunk, this.tileIndex);
@@ -187,7 +366,23 @@ export class World {
         meshed++;
       }
     }
-    // 3) Aflæs fjerne chunks
+    // Lys-kø (begrænset pr. frame)
+    let lightDone = 0;
+    for (const key of this.lightQueue) {
+      if (performance.now() - start > budgetMs || lightDone >= 4) break;
+      this.lightQueue.delete(key);
+      const cx = Math.floor(key / 65536) - 32768;
+      const cz = (key % 65536) - 32768;
+      const c = this.getChunk(cx, cz);
+      if (c && c.generated) { this.computeChunkBlockLight(c); lightDone++; }
+    }
+    // Redstone-genberegning periodisk (holder tilstande konsistente)
+    this.redstoneTimer -= dt;
+    if (this.redstoneTimer <= 0) {
+      this.redstoneTimer = 0.5;
+      if (this.redstoneComponents.size) recomputeRedstone(this);
+    }
+    // Aflæs fjerne chunks
     const unloadDist = renderDist + 3;
     for (const [key, chunk] of this.chunks) {
       const dx = chunk.cx - pcx, dz = chunk.cz - pcz;

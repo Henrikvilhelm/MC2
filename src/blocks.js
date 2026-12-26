@@ -5,62 +5,156 @@ export const B = {
   WATER: 8, PLANKS: 9, COAL_ORE: 10, IRON_ORE: 11, GOLD_ORE: 12, DIAMOND_ORE: 13,
   BEDROCK: 14, SNOW_GRASS: 15, SNOW: 16, CACTUS: 17, GLASS: 18, BRICKS: 19,
   SANDSTONE: 20, GRAVEL: 21, GLOWSTONE: 22,
+  CRAFTING_TABLE: 23, TORCH: 24, REDSTONE_ORE: 25, REDSTONE_WIRE: 26,
+  REDSTONE_TORCH_ON: 27, REDSTONE_TORCH_OFF: 28, LEVER_ON: 29, LEVER_OFF: 30,
+  BUTTON: 31, BUTTON_PRESSED: 32, REDSTONE_LAMP: 33, REDSTONE_LAMP_LIT: 34,
+  REDSTONE_BLOCK: 35, OBSIDIAN: 36, PORTAL: 37, END_PORTAL: 38,
+  NETHERRACK: 39, SOUL_SAND: 40, LAVA: 41, END_STONE: 42, DRAGON_EGG: 43,
 };
 
-// solid: kollision · opaque: culler nabo-flader & blokerer lys · liquid: vand-pass
-// aoSolid: tæller med i ambient occlusion · lightAtten: lys-dæmpning pr. blok (kolonne-algoritme)
-// hardness: sekunder at ødelægge i survival (Infinity = uødelæggelig)
+// solid: kollision · opaque: culler nabo-flader & blokerer lys · liquid: væske-pass
+// pass: render-buffer ('opaque'|'water'|'glass'|'lava'|'portal'|'endportal')
+// renderType: 'cube'|'cross' (fakkel m.m.) | 'wire' (redstone-støv)
+// lightEmit: blok-lys 0-15 · toolKind: værktøj der giver hastighedsbonus
+// toolRequired/toolTier: krævet værktøj for at droppe noget
+// drop: item-id (kan være >=100 for items) · interactive: højreklik-handling
 export const BLOCKS = [];
 function def(id, name, o) {
   BLOCKS[id] = Object.assign({
     id, name,
     tiles: { top: null, bottom: null, side: null },
     solid: true, opaque: true, liquid: false, aoSolid: true,
-    lightAtten: 0, hardness: 1, drop: id, emissive: false,
+    lightAtten: 0, hardness: 1, drop: id, dropCount: 1, dropAlt: null,
+    emissive: false, lightEmit: 0,
     targetable: true, placeable: true,
+    pass: 'opaque', renderType: 'cube',
+    toolKind: null, toolRequired: null, toolTier: 'wood',
+    interactive: null, needsSupport: false,
   }, o);
   if (!BLOCKS[id].tiles.side) BLOCKS[id].tiles.side = BLOCKS[id].tiles.top;
   if (!BLOCKS[id].tiles.bottom) BLOCKS[id].tiles.bottom = BLOCKS[id].tiles.top;
+  if (BLOCKS[id].liquid && BLOCKS[id].pass === 'opaque') BLOCKS[id].pass = 'water';
+  if (BLOCKS[id].emissive && BLOCKS[id].lightEmit === 0) BLOCKS[id].lightEmit = 15;
 }
 
 def(B.AIR, 'air', { solid: false, opaque: false, aoSolid: false, targetable: false, placeable: false, drop: 0, hardness: 0 });
-def(B.GRASS, 'Græs', { tiles: { top: 'grass_top', side: 'grass_side', bottom: 'dirt' }, hardness: 0.6, drop: B.DIRT });
-def(B.DIRT, 'Jord', { tiles: { top: 'dirt' }, hardness: 0.5 });
-def(B.STONE, 'Sten', { tiles: { top: 'stone' }, hardness: 2.2, drop: B.COBBLE });
-def(B.COBBLE, 'Brosten', { tiles: { top: 'cobblestone' }, hardness: 2.2 });
-def(B.SAND, 'Sand', { tiles: { top: 'sand' }, hardness: 0.5 });
-def(B.LOG, 'Eg træstamme', { tiles: { top: 'log_top', side: 'log_side', bottom: 'log_top' }, hardness: 1.8 });
-def(B.LEAVES, 'Blade', {
-  tiles: { top: 'leaves' }, hardness: 0.25, drop: 0,
-  opaque: false, lightAtten: 2,
-});
+def(B.GRASS, 'Græs', { tiles: { top: 'grass_top', side: 'grass_side', bottom: 'dirt' }, hardness: 0.6, drop: B.DIRT, toolKind: 'shovel' });
+def(B.DIRT, 'Jord', { tiles: { top: 'dirt' }, hardness: 0.5, toolKind: 'shovel' });
+def(B.STONE, 'Sten', { tiles: { top: 'stone' }, hardness: 2.2, drop: B.COBBLE, toolKind: 'pickaxe', toolRequired: 'pickaxe' });
+def(B.COBBLE, 'Brosten', { tiles: { top: 'cobblestone' }, hardness: 2.2, toolKind: 'pickaxe', toolRequired: 'pickaxe' });
+def(B.SAND, 'Sand', { tiles: { top: 'sand' }, hardness: 0.5, toolKind: 'shovel' });
+def(B.LOG, 'Eg træstamme', { tiles: { top: 'log_top', side: 'log_side', bottom: 'log_top' }, hardness: 1.8, toolKind: 'axe' });
+def(B.LEAVES, 'Blade', { tiles: { top: 'leaves' }, hardness: 0.25, drop: 0, opaque: false, lightAtten: 2 });
 def(B.WATER, 'Vand', {
-  tiles: { top: 'water' }, solid: false, opaque: false, aoSolid: false, liquid: true,
-  lightAtten: 3, hardness: Infinity, drop: 0, targetable: false, placeable: false,
+  tiles: { top: 'water' }, solid: false, opaque: false, aoSolid: false, liquid: true, pass: 'water',
+  lightAtten: 3, hardness: Infinity, drop: 0, targetable: false,
 });
-def(B.PLANKS, 'Planker', { tiles: { top: 'planks' }, hardness: 1.8 });
-def(B.COAL_ORE, 'Kulmalm', { tiles: { top: 'coal_ore' }, hardness: 3 });
-def(B.IRON_ORE, 'Jernmalm', { tiles: { top: 'iron_ore' }, hardness: 3 });
-def(B.GOLD_ORE, 'Guldmalm', { tiles: { top: 'gold_ore' }, hardness: 3 });
-def(B.DIAMOND_ORE, 'Diamantmalm', { tiles: { top: 'diamond_ore' }, hardness: 3.5 });
+def(B.PLANKS, 'Planker', { tiles: { top: 'planks' }, hardness: 1.8, toolKind: 'axe' });
+def(B.COAL_ORE, 'Kulmalm', { tiles: { top: 'coal_ore' }, hardness: 3, drop: 101, toolKind: 'pickaxe', toolRequired: 'pickaxe' });
+def(B.IRON_ORE, 'Jernmalm', { tiles: { top: 'iron_ore' }, hardness: 3, drop: 102, toolKind: 'pickaxe', toolRequired: 'pickaxe', toolTier: 'stone' });
+def(B.GOLD_ORE, 'Guldmalm', { tiles: { top: 'gold_ore' }, hardness: 3, drop: 103, toolKind: 'pickaxe', toolRequired: 'pickaxe', toolTier: 'iron' });
+def(B.DIAMOND_ORE, 'Diamantmalm', { tiles: { top: 'diamond_ore' }, hardness: 3.5, drop: 104, toolKind: 'pickaxe', toolRequired: 'pickaxe', toolTier: 'iron' });
 def(B.BEDROCK, 'Grundfjeld', { tiles: { top: 'bedrock' }, hardness: Infinity, drop: 0 });
-def(B.SNOW_GRASS, 'Snegræs', { tiles: { top: 'snow', side: 'snow_side', bottom: 'dirt' }, hardness: 0.6, drop: B.DIRT });
-def(B.SNOW, 'Sne', { tiles: { top: 'snow' }, hardness: 0.4 });
+def(B.SNOW_GRASS, 'Snegræs', { tiles: { top: 'snow', side: 'snow_side', bottom: 'dirt' }, hardness: 0.6, drop: B.DIRT, toolKind: 'shovel' });
+def(B.SNOW, 'Sne', { tiles: { top: 'snow' }, hardness: 0.4, toolKind: 'shovel' });
 def(B.CACTUS, 'Kaktus', { tiles: { top: 'cactus_top', side: 'cactus_side', bottom: 'cactus_top' }, hardness: 0.4 });
-def(B.GLASS, 'Glas', { tiles: { top: 'glass' }, hardness: 0.4, opaque: false, lightAtten: 0, transparent: true, aoSolid: false });
-def(B.BRICKS, 'Mursten', { tiles: { top: 'bricks' }, hardness: 2.5 });
-def(B.SANDSTONE, 'Sandsten', { tiles: { top: 'sandstone_top', side: 'sandstone_side', bottom: 'sandstone_top' }, hardness: 2 });
-def(B.GRAVEL, 'Grus', { tiles: { top: 'gravel' }, hardness: 0.6 });
-def(B.GLOWSTONE, 'Glowstone', { tiles: { top: 'glowstone' }, hardness: 0.5, emissive: true, lightAtten: 0 });
+def(B.GLASS, 'Glas', { tiles: { top: 'glass' }, hardness: 0.4, opaque: false, lightAtten: 0, transparent: true, aoSolid: false, pass: 'glass' });
+def(B.BRICKS, 'Mursten', { tiles: { top: 'bricks' }, hardness: 2.5, toolKind: 'pickaxe', toolRequired: 'pickaxe' });
+def(B.SANDSTONE, 'Sandsten', { tiles: { top: 'sandstone_top', side: 'sandstone_side', bottom: 'sandstone_top' }, hardness: 2, toolKind: 'pickaxe', toolRequired: 'pickaxe' });
+def(B.GRAVEL, 'Grus', { tiles: { top: 'gravel' }, hardness: 0.6, toolKind: 'shovel', dropAlt: { id: 105, chance: 0.5 } });
+def(B.GLOWSTONE, 'Glowstone', { tiles: { top: 'glowstone' }, hardness: 0.5, emissive: true, lightEmit: 15, toolKind: 'pickaxe' });
+
+// ---- Crafting & items-blokke ----
+def(B.CRAFTING_TABLE, 'Crafting-bord', {
+  tiles: { top: 'crafting_table_top', side: 'crafting_table_side', bottom: 'planks' },
+  hardness: 2.5, toolKind: 'axe', interactive: 'table',
+});
+def(B.TORCH, 'Fakkel', {
+  tiles: { top: 'torch_post' }, hardness: 0.1, solid: false, opaque: false, aoSolid: false,
+  renderType: 'post', lightEmit: 14, emissive: true, needsSupport: true, drop: B.TORCH,
+});
+
+// ---- Redstone ----
+def(B.REDSTONE_ORE, 'Redstone-malm', { tiles: { top: 'redstone_ore' }, hardness: 3, drop: 109, dropCount: 4, toolKind: 'pickaxe', toolRequired: 'pickaxe', toolTier: 'iron' });
+def(B.REDSTONE_WIRE, 'Redstone-støv', {
+  tiles: { top: 'redstone_wire' }, hardness: 0.1, solid: false, opaque: false, aoSolid: false,
+  renderType: 'wire', drop: 109, needsSupport: true,
+});
+def(B.REDSTONE_TORCH_ON, 'Redstone-fakkel (tændt)', {
+  tiles: { top: 'redstone_torch_on_post' }, hardness: 0.1, solid: false, opaque: false, aoSolid: false,
+  renderType: 'post', lightEmit: 7, emissive: true, needsSupport: true, drop: B.REDSTONE_TORCH_ON,
+});
+def(B.REDSTONE_TORCH_OFF, 'Redstone-fakkel (slukket)', {
+  tiles: { top: 'redstone_torch_off_post' }, hardness: 0.1, solid: false, opaque: false, aoSolid: false,
+  renderType: 'post', needsSupport: true, drop: B.REDSTONE_TORCH_ON,
+});
+def(B.LEVER_ON, 'Håndtag (tændt)', {
+  tiles: { top: 'lever_on' }, hardness: 0.3, solid: false, opaque: false, aoSolid: false,
+  renderType: 'cross', needsSupport: true, interactive: 'lever', drop: B.LEVER_OFF,
+});
+def(B.LEVER_OFF, 'Håndtag (slukket)', {
+  tiles: { top: 'lever_off' }, hardness: 0.3, solid: false, opaque: false, aoSolid: false,
+  renderType: 'cross', needsSupport: true, interactive: 'lever', drop: B.LEVER_OFF,
+});
+def(B.BUTTON, 'Knap', {
+  tiles: { top: 'button' }, hardness: 0.3, solid: false, opaque: false, aoSolid: false,
+  renderType: 'cross', needsSupport: true, interactive: 'button', drop: B.BUTTON,
+});
+def(B.BUTTON_PRESSED, 'Knap (trykket)', {
+  tiles: { top: 'button_pressed' }, hardness: 0.3, solid: false, opaque: false, aoSolid: false,
+  renderType: 'cross', needsSupport: true, interactive: 'button', drop: B.BUTTON,
+});
+def(B.REDSTONE_LAMP, 'Redstone-lampe', {
+  tiles: { top: 'lamp_off' }, hardness: 1.5, toolKind: 'pickaxe', toolRequired: 'pickaxe', drop: B.REDSTONE_LAMP,
+});
+def(B.REDSTONE_LAMP_LIT, 'Redstone-lampe (tændt)', {
+  tiles: { top: 'lamp_lit' }, hardness: 1.5, toolKind: 'pickaxe', toolRequired: 'pickaxe',
+  drop: B.REDSTONE_LAMP, emissive: true, lightEmit: 15,
+});
+def(B.REDSTONE_BLOCK, 'Redstone-blok', {
+  tiles: { top: 'redstone_block' }, hardness: 2, toolKind: 'pickaxe', toolRequired: 'pickaxe', drop: B.REDSTONE_BLOCK,
+});
+
+// ---- Nether / End ----
+def(B.OBSIDIAN, 'Obsidian', { tiles: { top: 'obsidian' }, hardness: 6, toolKind: 'pickaxe', toolRequired: 'pickaxe', toolTier: 'iron', interactive: 'obsidian' });
+def(B.PORTAL, 'Nether-portal', {
+  tiles: { top: 'portal' }, solid: false, opaque: false, aoSolid: false, transparent: true,
+  pass: 'portal', emissive: true, lightEmit: 11, hardness: Infinity, drop: 0,
+  targetable: false, placeable: false,
+});
+def(B.END_PORTAL, 'End-portal', {
+  tiles: { top: 'end_portal' }, solid: false, opaque: false, aoSolid: false, transparent: true,
+  pass: 'endportal', emissive: true, lightEmit: 11, hardness: Infinity, drop: 0,
+  targetable: false, placeable: false,
+});
+def(B.NETHERRACK, 'Netherrack', { tiles: { top: 'netherrack' }, hardness: 2, toolKind: 'pickaxe', toolRequired: 'pickaxe' });
+def(B.SOUL_SAND, 'Soul sand', { tiles: { top: 'soul_sand' }, hardness: 0.6, toolKind: 'shovel' });
+def(B.LAVA, 'Lava', {
+  tiles: { top: 'lava' }, solid: false, opaque: false, aoSolid: false, liquid: true, pass: 'lava',
+  emissive: true, lightEmit: 15, lightAtten: 3, hardness: Infinity, drop: 0, targetable: false,
+});
+def(B.END_STONE, 'End-sten', { tiles: { top: 'end_stone' }, hardness: 3, toolKind: 'pickaxe', toolRequired: 'pickaxe' });
+def(B.DRAGON_EGG, 'Drage-æg', { tiles: { top: 'dragon_egg' }, hardness: 2, toolKind: 'pickaxe', drop: B.DRAGON_EGG });
 
 export const MAX_BLOCK_ID = BLOCKS.length - 1;
 
-// Alle blokke der kan ligge i kreativ-inventory (sorteret pænt)
+// Alle blokke der kan ligge i kreativ-inventory
 export const CREATIVE_BLOCKS = [
   B.GRASS, B.DIRT, B.STONE, B.COBBLE, B.SAND, B.SANDSTONE, B.GRAVEL, B.LOG, B.PLANKS,
   B.LEAVES, B.GLASS, B.BRICKS, B.SNOW, B.SNOW_GRASS, B.CACTUS, B.GLOWSTONE,
-  B.COAL_ORE, B.IRON_ORE, B.GOLD_ORE, B.DIAMOND_ORE, B.BEDROCK, B.WATER,
+  B.COAL_ORE, B.IRON_ORE, B.GOLD_ORE, B.DIAMOND_ORE, B.REDSTONE_ORE, B.BEDROCK,
+  B.CRAFTING_TABLE, B.TORCH, B.REDSTONE_TORCH_ON, B.LEVER_OFF, B.BUTTON,
+  B.REDSTONE_LAMP, B.REDSTONE_BLOCK, B.OBSIDIAN, B.NETHERRACK, B.SOUL_SAND,
+  B.LAVA, B.WATER, B.END_STONE, B.DRAGON_EGG,
 ];
+
+// Redstone-komponenter (registreres i world.redstoneComponents)
+export const REDSTONE_IDS = new Set([
+  B.REDSTONE_WIRE, B.REDSTONE_TORCH_ON, B.REDSTONE_TORCH_OFF,
+  B.LEVER_ON, B.LEVER_OFF, B.BUTTON, B.BUTTON_PRESSED,
+  B.REDSTONE_LAMP, B.REDSTONE_LAMP_LIT, B.REDSTONE_BLOCK,
+]);
 
 export function isOpaque(id) { return id !== 0 && BLOCKS[id].opaque; }
 export function isSolid(id) { return id !== 0 && BLOCKS[id].solid; }
+export function isRedstoneComponent(id) { return REDSTONE_IDS.has(id); }

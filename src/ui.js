@@ -3,6 +3,7 @@
 import { BLOCKS, CREATIVE_BLOCKS } from './blocks.js';
 import { drawBlockIcon } from './textures.js';
 import { HOTBAR_SIZE, STORAGE_SIZE, MAX_STACK } from './inventory.js';
+import { getItemDef, drawItemIcon, CREATIVE_ITEMS } from './items.js';
 
 const HEART_PX = [
   ' XX XX ',
@@ -103,6 +104,13 @@ export class UI {
     this.refreshHearts();
   }
 
+  // Tegner et stack-ikon (blok eller item) på et canvas
+  drawStackIcon(canvas, stack) {
+    const def = getItemDef(stack.id);
+    if (def.isBlock) drawBlockIcon(canvas, BLOCKS[stack.id], this.game.atlas);
+    else drawItemIcon(canvas, def);
+  }
+
   // ---- Hotbar ----
   refreshHotbar() {
     const inv = this.game.inventory;
@@ -113,13 +121,36 @@ export class UI {
       const ctx = s.canvas.getContext('2d');
       ctx.clearRect(0, 0, 48, 48);
       if (stack) {
-        drawBlockIcon(s.canvas, BLOCKS[stack.id], this.game.atlas);
-        s.count.textContent = (stack.count === Infinity || stack.count > 1) && stack.count !== Infinity ? stack.count : '';
-        if (stack.count === Infinity) s.count.textContent = '';
+        this.drawStackIcon(s.canvas, stack);
+        s.count.textContent = (stack.count !== Infinity && stack.count > 1) ? stack.count : '';
       } else {
         s.count.textContent = '';
       }
       s.div.classList.toggle('selected', i === inv.selected);
+    }
+    this.updateHand();
+  }
+
+  // Hånd-item: 2D-ikon for items (blokke renderes som 3D-kube af renderer)
+  updateHand() {
+    const hand = document.getElementById('handitem');
+    if (!hand) return;
+    const item = this.game.inventory ? this.game.inventory.selectedItem() : null;
+    const show = item && this.game.state === 'playing' &&
+      !(this.game.renderer && this.game.renderer.thirdPerson) &&
+      !getItemDef(item.id).isBlock;
+    hand.classList.toggle('hidden', !show);
+    if (show) {
+      const ctx = hand.getContext('2d');
+      ctx.clearRect(0, 0, 96, 96);
+      drawItemIcon(hand, getItemDef(item.id));
+    }
+  }
+
+  setHandSwing(s) {
+    const hand = document.getElementById('handitem');
+    if (hand && !hand.classList.contains('hidden')) {
+      hand.style.transform = `rotate(${-15 - s * 55}deg) translate(${-s * 12}px, ${s * 16}px)`;
     }
   }
 
@@ -232,7 +263,7 @@ export class UI {
     count.className = 'count';
     d.appendChild(count);
     if (stack) {
-      drawBlockIcon(cv, BLOCKS[stack.id], this.game.atlas);
+      this.drawStackIcon(cv, stack);
       if (stack.count !== Infinity && stack.count > 1) count.textContent = stack.count;
     }
     d.addEventListener('click', onClick);
@@ -281,6 +312,27 @@ export class UI {
       }
       hb.appendChild(lbl); hb.appendChild(row);
       body.appendChild(hb);
+
+      // Items-sektion (værktøj, materialer)
+      const it = document.createElement('div');
+      it.className = 'inv-section';
+      const lblItems = document.createElement('div');
+      lblItems.className = 'inv-label';
+      lblItems.textContent = 'Items & værktøj';
+      const gridItems = document.createElement('div');
+      gridItems.className = 'inv-grid';
+      gridItems.style.gridTemplateColumns = `repeat(7, 52px)`;
+      for (const id of CREATIVE_ITEMS) {
+        const el = this.makeSlotEl({ id, count: Infinity }, () => {
+          inv.hotbar[inv.selected] = { id, count: Infinity };
+          this.game.sfx.click();
+          this.refreshHotbar();
+          this.showSelName(getItemDef(id).name);
+        });
+        gridItems.appendChild(el);
+      }
+      it.appendChild(lblItems); it.appendChild(gridItems);
+      body.appendChild(it);
     } else {
       this.el.invTitle.textContent = 'Inventory';
       // Lager
@@ -313,10 +365,36 @@ export class UI {
       }
       hb.appendChild(lbl2); hb.appendChild(row);
       body.appendChild(hb);
+
+      // 2x2 crafting (survival)
+      const cr = document.createElement('div');
+      cr.className = 'inv-section';
+      const lblCraft = document.createElement('div');
+      lblCraft.className = 'inv-label';
+      lblCraft.textContent = 'Crafting (2x2)';
+      const craftRow = document.createElement('div');
+      craftRow.className = 'craft-row';
+      const grid2 = document.createElement('div');
+      grid2.className = 'inv-grid';
+      grid2.style.gridTemplateColumns = 'repeat(2, 52px)';
+      const invCraft = this.game.invCraft;
+      for (let i = 0; i < 4; i++) {
+        grid2.appendChild(this.makeSlotEl(invCraft.grid[i], () => {
+          this.slotClick(invCraft.grid, i, () => this.game.onInvCraftChanged());
+        }));
+      }
+      const arrow = document.createElement('div');
+      arrow.className = 'craft-arrow';
+      arrow.textContent = '→';
+      const resultSlot = this.makeSlotEl(invCraft.result, () => this.game.takeCraftResult('inv'));
+      if (invCraft.result) resultSlot.style.borderColor = '#7ddf64';
+      craftRow.appendChild(grid2); craftRow.appendChild(arrow); craftRow.appendChild(resultSlot);
+      cr.appendChild(lblCraft); cr.appendChild(craftRow);
+      body.appendChild(cr);
     }
   }
 
-  slotClick(arr, i) {
+  slotClick(arr, i, refreshFn) {
     const cur = this.cursorStack;
     const slot = arr[i];
     if (!cur && !slot) return;
@@ -328,8 +406,65 @@ export class UI {
       else { slot.count = MAX_STACK; cur.count = total - MAX_STACK; }
     } else { arr[i] = cur; this.cursorStack = slot; }
     this.game.sfx.click();
-    this.buildInventory();
+    if (refreshFn) refreshFn();
+    else { this.buildInventory(); this.refreshHotbar(); }
+    this.updateCursorEl();
+  }
+
+  // ---- Crafting-bord overlay ----
+  openCrafting() {
+    this.cursorStack = null;
+    this.cursorEl.style.display = 'none';
+    this.buildCrafting();
+    document.getElementById('crafting').classList.remove('hidden');
+    this.showHud(false);
+  }
+
+  closeCrafting() {
+    this.cursorEl.style.display = 'none';
+    document.getElementById('crafting').classList.add('hidden');
+    this.showHud(true);
     this.refreshHotbar();
+  }
+
+  buildCrafting() {
+    const game = this.game;
+    const craft = game.craft;
+    const gridEl = document.getElementById('craft-grid');
+    const resultEl = document.getElementById('craft-result');
+    const invEl = document.getElementById('craft-inv');
+    gridEl.innerHTML = '';
+    resultEl.innerHTML = '';
+    invEl.innerHTML = '';
+    for (let i = 0; i < 9; i++) {
+      gridEl.appendChild(this.makeSlotEl(craft.grid[i], () => {
+        this.slotClick(craft.grid, i, () => game.onCraftChanged());
+      }));
+    }
+    const resultSlot = this.makeSlotEl(craft.result, () => game.takeCraftResult('table'));
+    if (craft.result) resultSlot.style.borderColor = '#7ddf64';
+    resultEl.appendChild(resultSlot);
+    // Spillerens inventory nedenunder
+    const inv = game.inventory;
+    const storageGrid = document.createElement('div');
+    storageGrid.className = 'inv-grid';
+    for (let i = 0; i < STORAGE_SIZE; i++) {
+      storageGrid.appendChild(this.makeSlotEl(inv.storage[i], () => {
+        this.slotClick(inv.storage, i, () => this.buildCrafting());
+      }));
+    }
+    const hotbarRow = document.createElement('div');
+    hotbarRow.className = 'inv-grid';
+    hotbarRow.style.marginTop = '6px';
+    for (let i = 0; i < HOTBAR_SIZE; i++) {
+      const el = this.makeSlotEl(inv.hotbar[i], () => {
+        this.slotClick(inv.hotbar, i, () => this.buildCrafting());
+      });
+      if (i === inv.selected) el.classList.add('selected');
+      hotbarRow.appendChild(el);
+    }
+    invEl.appendChild(storageGrid);
+    invEl.appendChild(hotbarRow);
     this.updateCursorEl();
   }
 
@@ -338,7 +473,7 @@ export class UI {
     this.cursorEl.style.display = 'block';
     const ctx = this.cursorCanvas.getContext('2d');
     ctx.clearRect(0, 0, 48, 48);
-    drawBlockIcon(this.cursorCanvas, BLOCKS[this.cursorStack.id], this.game.atlas);
+    this.drawStackIcon(this.cursorCanvas, this.cursorStack);
     this.cursorCount.textContent = (this.cursorStack.count !== Infinity && this.cursorStack.count > 1) ? this.cursorStack.count : '';
   }
 }

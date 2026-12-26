@@ -1,0 +1,155 @@
+// items.js — item-registry (ids >= 100; blokke bruger deres blok-id som item-id)
+// samt procedurelle item-ikoner til inventory/hotbar.
+
+import { BLOCKS, B } from './blocks.js';
+
+export const I = {
+  STICK: 100, COAL: 101, IRON_INGOT: 102, GOLD_INGOT: 103, DIAMOND: 104,
+  FLINT: 105, ENDER_PEARL: 106, EYE_OF_ENDER: 107, FLINT_STEEL: 108, REDSTONE_DUST: 109,
+  WOOD_PICKAXE: 110, STONE_PICKAXE: 111, IRON_PICKAXE: 112, DIAMOND_PICKAXE: 113,
+  WOOD_AXE: 114, STONE_AXE: 115, IRON_AXE: 116, DIAMOND_AXE: 117,
+  WOOD_SHOVEL: 118, STONE_SHOVEL: 119, IRON_SHOVEL: 120, DIAMOND_SHOVEL: 121,
+  WOOD_SWORD: 122, STONE_SWORD: 123, IRON_SWORD: 124, DIAMOND_SWORD: 125,
+};
+
+export const TIERS = {
+  wood: { speed: 2, damage: 2, color: '#a5824a', name: 'Træ' },
+  stone: { speed: 4, damage: 3, color: '#8a8a8a', name: 'Sten' },
+  iron: { speed: 6, damage: 4, color: '#d8d8d8', name: 'Jern' },
+  diamond: { speed: 8, damage: 5, color: '#5de0d0', name: 'Diamant' },
+};
+export const TIER_ORDER = { wood: 0, stone: 1, iron: 2, diamond: 3 };
+
+export const ITEMS = {};
+function def(id, name, o) {
+  ITEMS[id] = Object.assign({ id, name, isBlock: false, stack: 64, icon: 'generic' }, o);
+}
+
+def(I.STICK, 'Pind', { icon: 'stick' });
+def(I.COAL, 'Kul', { icon: 'coal' });
+def(I.IRON_INGOT, 'Jernbarre', { icon: 'ingot', color: '#d8d8d8' });
+def(I.GOLD_INGOT, 'Guldbarre', { icon: 'ingot', color: '#f5d040' });
+def(I.DIAMOND, 'Diamant', { icon: 'diamond' });
+def(I.FLINT, 'Flint', { icon: 'flint' });
+def(I.ENDER_PEARL, 'Ender-perle', { icon: 'pearl' });
+def(I.EYE_OF_ENDER, 'Eye of Ender', { icon: 'eye' });
+def(I.FLINT_STEEL, 'Flint & stål', { icon: 'flintsteel', stack: 1 });
+def(I.REDSTONE_DUST, 'Redstone-støv', { icon: 'dust' });
+
+// Værktøj: kind = pickaxe|axe|shovel|sword
+const TOOL_NAMES = { pickaxe: 'Hakke', axe: 'Økse', shovel: 'Skovl', sword: 'Sværd' };
+for (const [tier, t] of Object.entries(TIERS)) {
+  const cap = tier.toUpperCase();
+  for (const kind of ['pickaxe', 'axe', 'shovel', 'sword']) {
+    const id = I[cap + '_' + kind.toUpperCase()];
+    def(id, `${t.name}${kind === 'sword' ? 'sværd' : TOOL_NAMES[kind].toLowerCase()}`, {
+      icon: 'tool', tool: {
+        kind, tier,
+        speed: kind === 'sword' ? 1 : t.speed,
+        damage: kind === 'sword' ? 2 + t.damage * 1.5 : 1 + t.damage * 0.5,
+      },
+      color: t.color, stack: 1,
+    });
+  }
+}
+
+// Samlet opslag: blokke og items i ét interface
+export function getItemDef(id) {
+  if (id >= 100) return ITEMS[id] || { id, name: 'Ukendt', isBlock: false, icon: 'generic' };
+  const b = BLOCKS[id];
+  if (!b) return { id, name: 'Ukendt', isBlock: false, icon: 'generic' };
+  return {
+    id, name: b.name, isBlock: true, blockId: id,
+    placeable: b.placeable, stack: 64, icon: 'block',
+  };
+}
+
+export function isPlaceableBlock(id) {
+  const d = getItemDef(id);
+  return d.isBlock && d.placeable !== false;
+}
+
+// Alle items til kreativ-paletten
+export const CREATIVE_ITEMS = [
+  I.STICK, I.COAL, I.IRON_INGOT, I.GOLD_INGOT, I.DIAMOND, I.FLINT,
+  I.FLINT_STEEL, I.ENDER_PEARL, I.EYE_OF_ENDER, I.REDSTONE_DUST,
+  I.WOOD_PICKAXE, I.STONE_PICKAXE, I.IRON_PICKAXE, I.DIAMOND_PICKAXE,
+  I.WOOD_AXE, I.STONE_AXE, I.IRON_AXE, I.DIAMOND_AXE,
+  I.WOOD_SHOVEL, I.STONE_SHOVEL, I.IRON_SHOVEL, I.DIAMOND_SHOVEL,
+  I.WOOD_SWORD, I.STONE_SWORD, I.IRON_SWORD, I.DIAMOND_SWORD,
+];
+
+// ---- Ikon-tegning (48x48 canvas, pixel-art stil) ----
+export function drawItemIcon(canvas, itemDef) {
+  const ctx = canvas.getContext('2d');
+  const S = canvas.width / 16; // designet på 16x16 grid
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  ctx.imageSmoothingEnabled = false;
+  const R = (x, y, w, h, color) => {
+    ctx.fillStyle = color;
+    ctx.fillRect(x * S, y * S, w * S, h * S);
+  };
+  const d = itemDef;
+  switch (d.icon) {
+    case 'stick':
+      for (let i = 0; i < 10; i++) R(3 + i * 0.9, 12 - i * 0.9, 1.6, 1.6, i % 2 ? '#8a6236' : '#a5824a');
+      break;
+    case 'coal':
+      R(5, 5, 6, 6, '#1c1c1c'); R(4, 7, 8, 3, '#1c1c1c'); R(6, 4, 3, 2, '#3a3a3a'); R(7, 6, 2, 2, '#4a4a4a');
+      break;
+    case 'ingot':
+      R(3, 6, 10, 5, d.color || '#ccc'); R(4, 5, 8, 1, '#ffffff55'); R(3, 10, 10, 1, '#00000055');
+      R(5, 7, 2, 2, '#ffffff66');
+      break;
+    case 'diamond':
+      R(6, 3, 4, 2, '#7df0e4'); R(4, 5, 8, 3, '#5de0d0'); R(5, 8, 6, 3, '#3fc8bc');
+      R(6, 11, 4, 2, '#2aa89e'); R(6, 5, 2, 2, '#c8fff8');
+      break;
+    case 'flint':
+      R(5, 4, 6, 8, '#4a4a52'); R(4, 6, 8, 4, '#3a3a42'); R(6, 5, 2, 3, '#6a6a72');
+      break;
+    case 'pearl':
+      R(5, 5, 6, 6, '#2a8a5a'); R(4, 6, 8, 4, '#2a8a5a'); R(6, 4, 4, 8, '#2a8a5a');
+      R(6, 6, 2, 2, '#7de0a8'); R(9, 9, 1, 1, '#1a5a3a');
+      break;
+    case 'eye':
+      R(5, 5, 6, 6, '#3aa86a'); R(4, 6, 8, 4, '#3aa86a'); R(6, 7, 4, 2, '#1a3a2a');
+      R(7, 6, 2, 4, '#c8a8ff'); R(6, 4, 1, 1, '#7de0a8');
+      break;
+    case 'flintsteel':
+      R(3, 8, 7, 4, '#4a4a52'); R(4, 7, 5, 2, '#6a6a72');           // flint
+      R(9, 4, 3, 9, '#c8c8c8'); R(10, 3, 2, 2, '#e8e8e8');          // stål
+      R(11, 5, 2, 2, '#ffb040'); R(12, 4, 1, 1, '#ffe080');         // gnist
+      break;
+    case 'dust':
+      R(4, 9, 8, 3, '#c82020'); R(5, 7, 6, 2, '#e03030'); R(6, 5, 4, 2, '#ff5050');
+      R(6, 8, 1, 1, '#ff8080'); R(9, 10, 1, 1, '#901010');
+      break;
+    case 'tool': {
+      const col = d.color || '#aaa';
+      const dark = shade(col, -40);
+      const kind = d.tool ? d.tool.kind : 'pickaxe';
+      // skaft (diagonal)
+      for (let i = 0; i < 8; i++) R(4 + i * 0.85, 12 - i * 0.85, 1.5, 1.5, i % 2 ? '#8a6236' : '#a5824a');
+      if (kind === 'pickaxe') {
+        R(8, 2, 6, 2, col); R(7, 3, 2, 2, col); R(12, 3, 2, 2, dark); R(9, 4, 4, 1, dark);
+      } else if (kind === 'axe') {
+        R(8, 2, 4, 5, col); R(11, 3, 2, 3, col); R(8, 2, 4, 1, '#ffffff55'); R(9, 6, 3, 1, dark);
+      } else if (kind === 'shovel') {
+        R(8, 2, 4, 4, col); R(9, 5, 3, 2, dark); R(8, 2, 4, 1, '#ffffff55');
+      } else { // sword
+        R(9, 1, 2, 8, col); R(10, 1, 1, 8, '#ffffff66'); R(7, 8, 6, 1, '#8a6236'); R(9, 9, 2, 3, '#6a4a26');
+      }
+      break;
+    }
+    default:
+      R(5, 5, 6, 6, '#999');
+  }
+}
+
+function shade(hex, amt) {
+  const n = parseInt(hex.slice(1), 16);
+  let r = (n >> 16) + amt, g = ((n >> 8) & 0xff) + amt, b = (n & 0xff) + amt;
+  r = Math.max(0, Math.min(255, r)); g = Math.max(0, Math.min(255, g)); b = Math.max(0, Math.min(255, b));
+  return '#' + ((r << 16) | (g << 8) | b).toString(16).padStart(6, '0');
+}

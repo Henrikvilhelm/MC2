@@ -14,41 +14,44 @@ layout(location=1) in vec2 aUV;
 layout(location=2) in float aLight;
 layout(location=3) in float aSky;
 layout(location=4) in float aEm;
+layout(location=5) in float aBlock;
 uniform mat4 uViewProj;
 uniform vec3 uOffset;
-out vec2 vUV; out float vLight; out float vSky; out float vEm; out vec3 vWorld;
+out vec2 vUV; out float vLight; out float vSky; out float vEm; out float vBlock; out vec3 vWorld;
 void main() {
   vec3 w = aPos + uOffset;
   vWorld = w;
   gl_Position = uViewProj * vec4(w, 1.0);
-  vUV = aUV; vLight = aLight; vSky = aSky; vEm = aEm;
+  vUV = aUV; vLight = aLight; vSky = aSky; vEm = aEm; vBlock = aBlock;
 }`;
 
 const CHUNK_FS = `#version 300 es
 precision highp float;
-in vec2 vUV; in float vLight; in float vSky; in float vEm; in vec3 vWorld;
+in vec2 vUV; in float vLight; in float vSky; in float vEm; in float vBlock; in vec3 vWorld;
 uniform sampler2D uAtlas;
 uniform float uDay;
 uniform vec3 uFogColor;
 uniform float uFogNear, uFogFar;
 uniform vec3 uCamPos;
 uniform float uTime;
-uniform float uWave;   // 1 = vand (bølger + farvetone)
+uniform float uWave;     // bølge-hastighed (0 = ingen animation)
+uniform vec3 uTint;
+uniform float uTintAmt;
 uniform float uAlpha;
 out vec4 outColor;
 void main() {
   vec2 uv = vUV;
-  if (uWave > 0.5) {
-    uv.x += sin(uTime * 1.6 + vWorld.x * 0.8 + vWorld.z * 0.5) * 0.0035;
-    uv.y += cos(uTime * 1.3 + vWorld.z * 0.7 + vWorld.x * 0.4) * 0.0028;
+  if (uWave > 0.001) {
+    uv.x += sin(uTime * 1.6 * uWave + vWorld.x * 0.8 + vWorld.z * 0.5) * 0.0035 * uWave;
+    uv.y += cos(uTime * 1.3 * uWave + vWorld.z * 0.7 + vWorld.x * 0.4) * 0.0028 * uWave;
   }
   vec4 tex = texture(uAtlas, uv);
-  if (uAlpha > 0.99 && tex.a < 0.5) discard;  // alpha-test kun i opaque-pass (blade); glas blendes
+  if (uAlpha > 0.99 && tex.a < 0.5) discard;  // alpha-test kun i opaque-pass
   float sun = mix(0.20, 1.0, uDay);
-  float br = vLight * (vSky * sun + (1.0 - vSky) * 0.13 + 0.05);
+  float br = vLight * (max(vSky * sun, vBlock) + 0.04);
   br = mix(br, 1.0, vEm);
   vec3 col = tex.rgb * br;
-  if (uWave > 0.5) col = mix(col, vec3(0.10, 0.25, 0.55), 0.28);
+  col = mix(col, uTint, uTintAmt);
   float dist = length(vWorld - uCamPos);
   float fog = smoothstep(uFogNear, uFogFar, dist);
   col = mix(col, uFogColor, fog);
@@ -72,6 +75,7 @@ in vec3 vDir;
 uniform vec3 uSunDir;
 uniform float uDay;
 uniform float uTime;
+uniform float uDim;   // 0=overworld, 1=nether, 2=end
 out vec4 outColor;
 float hash(vec3 p) {
   p = fract(p * 0.3183099 + 0.1);
@@ -81,6 +85,30 @@ float hash(vec3 p) {
 void main() {
   vec3 d = normalize(vDir);
   float h = clamp(d.y, -1.0, 1.0);
+
+  if (uDim > 0.5 && uDim < 1.5) {
+    // Nether: mørkerød tåge-gradient, ingen sol/stjerner
+    vec3 top = vec3(0.04, 0.008, 0.008);
+    vec3 hor = vec3(0.30, 0.05, 0.03);
+    float t = pow(clamp(h, 0.0, 1.0), 0.6);
+    vec3 col = mix(hor, top, t);
+    if (h < 0.0) col = hor * 0.65;
+    outColor = vec4(col, 1.0);
+    return;
+  }
+  if (uDim > 1.5) {
+    // End: næsten sort med svage stjerner
+    vec3 col = mix(vec3(0.035, 0.035, 0.055), vec3(0.004, 0.004, 0.010), clamp(h, 0.0, 1.0));
+    if (h > 0.02) {
+      vec3 sp = floor(d * 220.0);
+      float r = hash(sp);
+      float star = step(0.9975, r);
+      col += vec3(star * 0.5 * smoothstep(0.02, 0.25, h));
+    }
+    outColor = vec4(col, 1.0);
+    return;
+  }
+
   vec3 dayZen = vec3(0.30, 0.52, 0.95), dayHor = vec3(0.72, 0.84, 1.0);
   vec3 nightZen = vec3(0.008, 0.010, 0.035), nightHor = vec3(0.025, 0.035, 0.09);
   vec3 setHor = vec3(0.95, 0.42, 0.14);
@@ -231,7 +259,9 @@ void main() {
 }`;
 
 // ---- CPU-spejl af skyens horisontfarve (til tåge) ----
-export function skyHorizonColor(sunDirY, day) {
+export function skyHorizonColor(sunDirY, day, dim = 0) {
+  if (dim === 1) return [0.30, 0.05, 0.03];       // nether
+  if (dim === 2) return [0.035, 0.035, 0.055];    // end
   const nightHor = [0.025, 0.035, 0.09], dayHor = [0.72, 0.84, 1.0], setHor = [0.95, 0.42, 0.14];
   let hor = [0, 1, 2].map(i => lerp(nightHor[i], dayHor[i], day));
   const sunset = Math.exp(-Math.abs(sunDirY) * 6) * smoothstep(-0.30, 0.10, sunDirY + 0.15);
@@ -404,7 +434,7 @@ export class Renderer {
     const m = chunk.meshData;
     const gm = {};
     if (m) {
-      for (const kind of ['opaque', 'water', 'glass']) {
+      for (const kind of ['opaque', 'water', 'glass', 'lava', 'portal', 'endportal']) {
         const d = m[kind];
         if (!d) continue;
         const vao = gl.createVertexArray();
@@ -415,11 +445,13 @@ export class Renderer {
         const ibo = gl.createBuffer();
         gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ibo);
         gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, d.idx, gl.STATIC_DRAW);
-        gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 32, 0);
-        gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 2, gl.FLOAT, false, 32, 12);
-        gl.enableVertexAttribArray(2); gl.vertexAttribPointer(2, 1, gl.FLOAT, false, 32, 20);
-        gl.enableVertexAttribArray(3); gl.vertexAttribPointer(3, 1, gl.FLOAT, false, 32, 24);
-        gl.enableVertexAttribArray(4); gl.vertexAttribPointer(4, 1, gl.FLOAT, false, 32, 28);
+        const STRIDE = 36; // 9 floats
+        gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, STRIDE, 0);
+        gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 2, gl.FLOAT, false, STRIDE, 12);
+        gl.enableVertexAttribArray(2); gl.vertexAttribPointer(2, 1, gl.FLOAT, false, STRIDE, 20);
+        gl.enableVertexAttribArray(3); gl.vertexAttribPointer(3, 1, gl.FLOAT, false, STRIDE, 24);
+        gl.enableVertexAttribArray(4); gl.vertexAttribPointer(4, 1, gl.FLOAT, false, STRIDE, 28);
+        gl.enableVertexAttribArray(5); gl.vertexAttribPointer(5, 1, gl.FLOAT, false, STRIDE, 32);
         gm[kind] = { vao, count: d.idx.length, vbo, ibo };
       }
     }
@@ -579,7 +611,8 @@ export class Renderer {
 
     // Sky-parametre fra spillet
     const { sunDir, day, timeOfDay, fogNear, fogFar } = game.sky;
-    const fogColor = skyHorizonColor(sunDir[1], day);
+    const dimNum = game.dim === 'nether' ? 1 : game.dim === 'end' ? 2 : 0;
+    const fogColor = skyHorizonColor(sunDir[1], day, dimNum);
 
     gl.clearColor(fogColor[0], fogColor[1], fogColor[2], 1);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
@@ -595,6 +628,7 @@ export class Renderer {
     gl.uniform3fv(sp.uniforms.uSunDir, sunDir);
     gl.uniform1f(sp.uniforms.uDay, day);
     gl.uniform1f(sp.uniforms.uTime, game.elapsed);
+    gl.uniform1f(sp.uniforms.uDim, dimNum);
     gl.bindVertexArray(this.skyVao);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     gl.enable(gl.DEPTH_TEST);
@@ -615,6 +649,8 @@ export class Renderer {
     gl.uniform3fv(cp.uniforms.uCamPos, camPos);
     gl.uniform1f(cp.uniforms.uTime, game.elapsed);
     gl.uniform1f(cp.uniforms.uWave, 0);
+    gl.uniform3f(cp.uniforms.uTint, 0, 0, 0);
+    gl.uniform1f(cp.uniforms.uTintAmt, 0);
     gl.uniform1f(cp.uniforms.uAlpha, 1);
 
     const pcx = Math.floor(player.pos[0] / CHUNK), pcz = Math.floor(player.pos[2] / CHUNK);
@@ -660,10 +696,11 @@ export class Renderer {
         const ddx = mob.pos[0] - camPos[0], ddz = mob.pos[2] - camPos[2];
         if (ddx * ddx + ddz * ddz > maxD2) continue;
         // Lys på mob'ens position (samme formel som chunk-shaderen)
-        const sky = world.getLight(
-          Math.floor(mob.pos[0]), Math.floor(mob.pos[1] + mob.def.height * 0.5), Math.floor(mob.pos[2])) / 15;
+        const lx = Math.floor(mob.pos[0]), ly = Math.floor(mob.pos[1] + mob.def.height * 0.5), lz = Math.floor(mob.pos[2]);
+        const sky = world.getLight(lx, ly, lz) / 15;
+        const bl = world.getBlockLight(lx, ly, lz) / 15;
         const sun = 0.20 + 0.80 * day;
-        const br = Math.max(0.12, sky * sun + (1 - sky) * 0.13 + 0.05);
+        const br = Math.max(0.10, Math.max(sky * sun, bl) + 0.04);
         gl.uniform1f(cup.uniforms.uBrightness, br);
         gl.uniform1f(cup.uniforms.uHurt, mob.hurtTime > 0 ? 0.55 : 0);
         const base = mat4.create();
@@ -679,7 +716,7 @@ export class Renderer {
             const pivY = part.off[1] + part.size[1] / 2;
             let rot;
             if (part.leg !== undefined) rot = Math.sin(mob.walkPhase + (part.leg ? Math.PI : 0)) * 0.55 * mob.moveAmount;
-            else rot = 1.25 + Math.sin(mob.walkPhase * 0.7) * 0.08;
+            else rot = (part.armAngle ?? 1.25) + Math.sin(mob.walkPhase * 0.7) * 0.08;
             mat4.translate(m, m, part.off[0], pivY, part.off[2]);
             mat4.rotateX(m, m, rot);
             mat4.translate(m, m, 0, part.off[1] - pivY, 0);
@@ -696,7 +733,8 @@ export class Renderer {
       gl.uniform1f(cup.uniforms.uFogEnabled, 0);
     }
 
-    // --- Skyer ---
+    // --- Skyer (kun i overworld) ---
+    if (dimNum === 0) {
     const clp = this.cloudProg;
     gl.useProgram(clp.prog);
     gl.enable(gl.BLEND);
@@ -719,31 +757,38 @@ export class Renderer {
     gl.bindVertexArray(this.cloudVao);
     gl.drawArrays(gl.TRIANGLES, 0, 6);
     gl.enable(gl.CULL_FACE);
+    }
 
-    // --- Transparent (vand + glas) ---
+    // --- Transparente passes (vand, glas, lava, portaler) ---
     gl.useProgram(cp.prog);
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, this.atlasTex);
+    gl.enable(gl.BLEND);
+    gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
     gl.depthMask(false);
     gl.disable(gl.CULL_FACE);   // så vand/glas også ses indefra
-    for (const chunk of visible) {
-      gl.uniform3f(cp.uniforms.uOffset, chunk.cx * CHUNK, 0, chunk.cz * CHUNK);
-      const w = chunk.glMesh.water;
-      if (w) {
-        gl.uniform1f(cp.uniforms.uWave, 1);
-        gl.uniform1f(cp.uniforms.uAlpha, 0.78);
-        gl.bindVertexArray(w.vao);
-        gl.drawElements(gl.TRIANGLES, w.count, gl.UNSIGNED_INT, 0);
-      }
-      const g = chunk.glMesh.glass;
-      if (g) {
-        gl.uniform1f(cp.uniforms.uWave, 0);
-        gl.uniform1f(cp.uniforms.uAlpha, 0.45);
-        gl.bindVertexArray(g.vao);
-        gl.drawElements(gl.TRIANGLES, g.count, gl.UNSIGNED_INT, 0);
+    const passConfigs = [
+      { name: 'water', wave: 1, tint: [0.10, 0.25, 0.55], tintAmt: 0.28, alpha: 0.78 },
+      { name: 'glass', wave: 0, tint: [0, 0, 0], tintAmt: 0, alpha: 0.45 },
+      { name: 'lava', wave: 0.5, tint: [1.0, 0.45, 0.1], tintAmt: 0.20, alpha: 0.96 },
+      { name: 'portal', wave: 2.2, tint: [0.55, 0.2, 0.9], tintAmt: 0.30, alpha: 0.85 },
+      { name: 'endportal', wave: 1.5, tint: [0.2, 0.9, 0.8], tintAmt: 0.30, alpha: 0.85 },
+    ];
+    for (const cfg of passConfigs) {
+      gl.uniform1f(cp.uniforms.uWave, cfg.wave);
+      gl.uniform3fv(cp.uniforms.uTint, cfg.tint);
+      gl.uniform1f(cp.uniforms.uTintAmt, cfg.tintAmt);
+      gl.uniform1f(cp.uniforms.uAlpha, cfg.alpha);
+      for (const chunk of visible) {
+        const m = chunk.glMesh[cfg.name];
+        if (!m) continue;
+        gl.uniform3f(cp.uniforms.uOffset, chunk.cx * CHUNK, 0, chunk.cz * CHUNK);
+        gl.bindVertexArray(m.vao);
+        gl.drawElements(gl.TRIANGLES, m.count, gl.UNSIGNED_INT, 0);
       }
     }
     gl.uniform1f(cp.uniforms.uWave, 0);
+    gl.uniform1f(cp.uniforms.uTintAmt, 0);
     gl.uniform1f(cp.uniforms.uAlpha, 1);
     gl.depthMask(true);
     gl.disable(gl.BLEND);
@@ -833,9 +878,9 @@ export class Renderer {
       gl.disable(gl.BLEND);
     }
 
-    // --- Hånd med valgt blok ---
+    // --- Hånd med valgt blok (items vises som 2D-ikon i HUD, se ui.js) ---
     const item = game.inventory.selectedItem();
-    if (item && !this.thirdPerson && game.state === 'playing') {
+    if (item && item.id < 100 && BLOCKS[item.id] && !this.thirdPerson && game.state === 'playing') {
       const cup = this.cubeProg;
       const mesh = this.getBlockCube(item.id);
       gl.useProgram(cup.prog);
