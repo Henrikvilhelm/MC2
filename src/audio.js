@@ -133,6 +133,16 @@ export class Sfx {
     this.noise({ dur: 1.4, freq: 70, q: 0.4, gain: 0.35, type: 'lowpass' });
     this.noise({ dur: 0.5, freq: 200, q: 0.5, gain: 0.15, type: 'lowpass', when: 0.15 });
   }
+
+  hiss() {
+    this.noise({ dur: 2.5, freq: 3000, q: 0.8, gain: 0.08, type: 'highpass' });
+  }
+
+  explosion() {
+    this.noise({ dur: 1.1, freq: 90, q: 0.3, gain: 0.5, type: 'lowpass' });
+    this.noise({ dur: 0.35, freq: 500, q: 0.4, gain: 0.3, type: 'lowpass' });
+    this.tone({ freq: 120, dur: 0.8, gain: 0.3, type: 'sawtooth', slideTo: 30 });
+  }
 }
 
 // Map blok-id til lyd-materiale

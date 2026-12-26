@@ -30,7 +30,7 @@ Det kan også hosts gratis på GitHub Pages, Netlify, Cloudflare Pages osv. — 
 | Ctrl | Løb |
 | F | Slå flyvning til/fra (kreativ) |
 | Venstre klik | Ødelæg blok / angrib mob (hold for at grave i survival) |
-| Højre klik | Placér blok / brug genstand (håndtag, knap, crafting-bord, portal) |
+| Højre klik | Placér blok / brug genstand (dør, håndtag, knap, ovn, crafting-bord, TNT, spis mad) |
 | Middle klik | Pick block (kreativ) |
 | 1–9 / musehjul | Vælg hotbar-slot |
 | E | Inventory (med 2×2-crafting) |
@@ -47,42 +47,47 @@ Det kan også hosts gratis på GitHub Pages, Netlify, Cloudflare Pages osv. — 
 - **Huler** (tunnel- og "ost"-huler), **malmårer** (kul, jern, guld, diamant, redstone, grus)
 - **Træer og kaktus**, vand med bølge-animation og gennemsigtighed
 - **Dag/nat-cyklus** (10 min pr. døgn) med sol, måne, stjerner, solopgang/-nedgang og tåge
+- **Vejr**: regn og sne med partikler, dæmpet lys og torden (sne i sne-biomer; ingen vejr i Nether/End)
 - **Skyer**, der driver langsomt
 - **Ambient occlusion** og face-shading bagt ind i chunk-meshes
-- **Lys-motor**: skylight pr. kolonne + blok-lys der spreder sig med flood-fill (fakler oplyser rum, lys forsvinder når kilden fjernes)
-- **Frustum culling**, transparente render-passes til vand/glas/lava/portaler, alpha-testede blade
+- **Lys-motor**: skylight pr. kolonne + blok-lys der spreder sig med flood-fill (fakler, ovne og lamper oplyser rum)
+- **Frustum culling**, transparente render-passes til vand/glas/lava/portaler, alpha-testede blade og døre
 
 ### Spiller og overlevelse
 - **Kreativ og survival**: flyvning, ødelæggelsestid pr. blok, drops, faldskade, hjerter
+- **Sult-system**: sult-bar, spis mad med højreklik, helbred regenerer når du er mæt, udsultning skader
 - **Inventory**: hotbar (9), lager (27), stakke op til 64, kreativ-palette
 - **Partikler** når blokke ødelægges, crack-overlay mens man graver, blok-highlight
-- **Procedurel lyd**: grave-, placer-, skridt-, splash-, skades- og redstone-kliklyde
-- **Gem/load** til localStorage (seed, spiller, inventory, dimension, alle blok-ændringer pr. dimension) + autosave
+- **Procedurel lyd**: grave-, placer-, skridt-, splash-, skades-, spise-, dør-, torden- og eksplosionslyde
+- **Gem/load** til localStorage (seed, spiller, inventory, dimension, blok-ændringer, ovne og mobs pr. dimension) + autosave
 
-### Crafting og items
+### Crafting, ovn og items
 - **Crafting**: 2×2-gitters i inventory, 3×3 ved crafting-bord (højre klik). Både shaped (mønstre) og shapeless opskrifter
-- **Items**: pinde, kul, jern/guld-barrer, diamanter, flint, flint-og-stål, redstone-støv, ender-perler, eye of ender
-- **Værktøj i 4 tiers** (træ, sten, jern, diamant) × 4 typer (hakke, økse, skovl, sværd) — 16 værktøjer med forskellige hastigheder og skade
-- **Værktøjskrav**: sten malm kræver hakke for at droppe; højere tier = hurtigere (diamant er 8× hurtigere end hånd)
-- **Våben** gør mere skade på mobs afhængigt af materiale
+- **Ovn**: smelt malm til barrer, steg kød, lav glas af sand. Brændsel: kul (80 s), planker, stammer, pinde. Tændt ovn lyser op
+- **Items**: pinde, kul, jern/guld-barrer, diamanter, flint, flint-og-stål, redstone-støv, ender-perler, eye of ender, magma-creme
+- **Mad**: råt og stegt okse-/svine-/fårekød og kylling, æbler (fra blade), rådnende kød (fra zombier)
+- **Værktøj i 4 tiers** (træ, sten, jern, diamant) × 4 typer (hakke, økse, skovl, sværd) — med **holdbarhed** der slides ved brug og vises som bjælke
+- **Værktøjskrav**: malm kræver hakke for at droppe; højere tier = hurtigere (diamant er 8× hurtigere end hånd)
 
-### Redstone
+### Redstone og mekanik
 - **Redstone-wire** der forbinder til naboer og transporterer signal op til 15 blokke
-- **Redstone-fakkel** (inverter), **håndtag** (lever), **knap** (button), **redstone-lampe** (tænder/slukker), **redstone-blok** (konstant signal)
+- **Redstone-fakkel** (inverter), **håndtag** (lever), **knap** (button), **redstone-lampe**, **redstone-blok**
 - **Redstone-malm** der dropper 4× redstone-støv (kræver jern-hakke)
-- Signaler propagere gennem wire, blokke og komponenter med korrekt inverter-logik
+- **Dør** der åbner/lukker med højreklik (6 planker → 3 døre)
+- **TNT** der antændes med flint-og-stål, eksploderer efter 3 sekunder, ødelægger blokke, skader entiteter og kædereagerer
 
 ### Dimensioner
-- **Nether**: byg en obsidian-ramme og aktivér med flint-og-stål. Rød himmel, netherrack, soul sand, lavahav, glowstone og redstone-malm. Portaler bygges automatisk ved ankomst
-- **End**: aktivér en obsidian-ramme med eye of ender. Sort stjernehimmel, ø af end-sten, drage-æg og **endermen** (neutrale, teleporterende mobs der dropper ender-perler og angriber når de rammes)
+- **Nether**: byg en obsidian-ramme og aktivér med flint-og-stål. Rød himmel, netherrack, soul sand, lavahav, glowstone — og **magma-kuber** der hopper efter dig
+- **End**: aktivér en obsidian-ramme med eye of ender. Sort stjernehimmel, ø af end-sten, **drage-æg** (højreklik for at teleportere det) og **endermen**
 - **Portaler**: stå i portalen i 2,5 sekunder for at rejse; retur-portal bygges automatisk i den nye dimension
 - Hver dimension har sin egen seed, terræn-generator, mobs og gemte blok-ændringer
 
 ### Mobs
-- **Dyr**: grise, får, køer og kyllinger vandrer rundt i dagslys
-- **Zombier**: spawner i mørke, jagter spilleren om natten, angriber og brænder op i dagslys
-- **Endermen**: findes i End (og sjældent i Overworld om natten); teleporterer og bliver fjendtlige når de rammes
-- Mobs kan angribes med våben (rød flash + knockback) og dropper items
+- **Dyr**: grise, får, køer og kyllinger vandrer rundt i dagslys og dropper kød
+- **Zombier**: spawner i mørke, jagter spilleren om natten, angriber, brænder op i dagslys og dropper rådnende kød
+- **Endermen**: findes i End (og sjældent i Overworld om natten); teleporterer, bliver fjendtlige når de rammes og dropper ender-perler
+- **Magma-kuber**: findes i Nether; hopper efter spilleren og angriber ved kontakt
+- Mobs **gemmes i save-filen** og gendannes ved load
 
 ## Projektstruktur
 
@@ -90,35 +95,36 @@ Det kan også hosts gratis på GitHub Pages, Netlify, Cloudflare Pages osv. — 
 index.html          — DOM-skelet, HUD, menuer
 style.css           — al UI-styling
 src/
-  main.js           — game loop, input, interaktion, crafting-UI, dimensioner, dag/nat
+  main.js           — game loop, input, interaktion, crafting/ovn-UI, dimensioner, vejr, dag/nat
   math.js           — vec3/mat4
   noise.js          — seedet RNG + Perlin-støj (2D/3D, fbm, ridged)
-  blocks.js         — blok-registry (44 blokke inkl. redstone og dimensions-blokke)
-  items.js          — item-registry (items 100+, værktøjer med tiers)
-  recipes.js        — crafting-opskrifter (shaped/shapeless) + matching
+  blocks.js         — blok-registry (50 blokke)
+  items.js          — item-registry (items 100+, mad, værktøj med tiers og holdbarhed)
+  recipes.js        — crafting-opskrifter, smelting og brændsel
+  furnace.js        — ovn-logik (ren, testbar)
   redstone.js       — redstone-signalpropagation og komponent-logik
   portal.js         — portal-ramme-detektion
   textures.js       — procedurel tekstur-atlas + isometriske ikoner
   glutil.js         — WebGL-hjælpere
   chunk.js          — chunk-data + mesh-generering (AO, culling, lys)
   generator.js      — terræn, biomer, huler, malm, træer + nether/end-generatorer
-  world.js          — chunk-streaming, raycast (DDA), blok-ændringer, lys-kø
-  player.js         — AABB-fysik, kollision, flyvning, faldskade
-  mobs.js           — dyr, zombier og endermen: AI, fysik, spawning, kamp
-  inventory.js      — hotbar/lager/stakke
+  world.js          — chunk-streaming, raycast (DDA), blok-ændringer, lys-kø, ovne
+  player.js         — AABB-fysik, kollision, flyvning, faldskade, sult
+  mobs.js           — dyr, zombier, endermen og magma-kuber: AI, fysik, spawning, kamp
+  inventory.js      — hotbar/lager/stakke (med holdbarhed)
   renderer.js       — alle shadere og render-passes
   audio.js          — WebAudio-syntese
-  ui.js             — hotbar, hjerter, inventory, crafting, menuer, debug
-  save.js           — localStorage gem/load (format v2, pr. dimension)
+  ui.js             — hotbar, hjerter, sult, inventory, crafting, ovn, menuer, debug
+  save.js           — localStorage gem/load (format v3: dimensioner, ovne, mobs)
   tests.js          — selv-tests (?test=1)
 ```
 
 ## Tests
 
-Åbn `index.html?test=1` — en selv-test-suite med **25 tests** kører og viser PASS/FAIL direkte på siden
+Åbn `index.html?test=1` — en selv-test-suite med **35 tests** kører og viser PASS/FAIL direkte på siden
 (tester støj-determinisme, terrængenerering, mesh-integritet, raycast, kollision, inventory-stakke,
-save/load-roundtrip, item-registry, crafting-matching, lys-motor, redstone-logik, portal-detektion
-samt nether/end-generering).
+save/load-roundtrip, item-registry, crafting-matching, ovn/smelting, mad/sult, holdbarhed,
+lys-motor, redstone-logik, portal-detektion, dør, mob-serialisering, TNT samt nether/end-generering).
 
 Andre nyttige URL-parametre:
 - `?play=1&seed=123&mode=survival&render=8` — start direkte uden menu
@@ -129,14 +135,14 @@ Andre nyttige URL-parametre:
 ## Ikke implementeret (endnu)
 
 Dette er en selvstændig klon, ikke en komplet Minecraft-genimplementering. Mangler bl.a.:
-- **Redstone**: repeaters, comparators, pistons og døre
-- **Furnace/smelting**: jern- og guld-malm dropper barre direkte
-- **Værktøjs-holdbarhed** (værktøj slides ikke op)
-- **Mad/sult** og helbred-regenerering
-- **Nether-mobs** (ghasts, piglins m.m.) og **End-dragen**
-- **Strongholds** med rigtige end-portal-rammer (End portalen aktiveres på en obsidian-ramme med eye of ender — en forenkling)
-- Multiplayer, avl/tæmning af dyr, enchanting og brewing
-- Mobs gemmes ikke i save-filen (de spawner forfra ved load)
+- **Redstone**: repeaters, comparators, pistons; døre/TNT aktiveres ikke af redstone-signal
+- **Landbrug**: hvede, avl og tæmning af dyr, honning
+- **Bue/pile og projektiler**, fiskning, både
+- **Enchanting, brewing og potions** (magma-creme har endnu ingen brug)
+- **End-dragen** og strongholds med rigtige end-portal-rammer (End-portalen aktiveres på en obsidian-ramme med eye of ender — en forenkling)
+- **Ghasts og andre Nether-mobs** (kun magma-kuber)
+- Multiplayer, og de fleste avancerede lys-mekanikker
+- TNT bruger kul som "krudt" (der er ikke gunpowder)
 
 ## Licens
 

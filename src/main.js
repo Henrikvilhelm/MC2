@@ -524,6 +524,65 @@ class Game {
     }
   }
 
+  // Eksplosion: fjern blokke i radius, skad entiteter, kædereaktion på TNT
+  explode(x, y, z) {
+    const R = 4;
+    const w = this.world;
+    w.deferLight = true; // batch lys-genberegning (setBlock køer selv chunks)
+    try {
+      for (let dx = -R; dx <= R; dx++)
+        for (let dy = -R; dy <= R; dy++)
+          for (let dz = -R; dz <= R; dz++) {
+            const d = Math.sqrt(dx * dx + dy * dy + dz * dz);
+            if (d > R + 0.2) continue;
+            const wx = x + dx, wy = y + dy, wz = z + dz;
+            if (wy < 0 || wy >= WORLD_H) continue;
+            const id = w.getBlock(wx, wy, wz);
+            if (!id) continue;
+            const def = BLOCKS[id];
+            if (def.hardness === Infinity) continue; // bedrock m.m. overlever
+            // Yderkanten overlever tilfældigt, centrum ødelægges altid
+            if (d > R * 0.55 && Math.random() < 0.45) continue;
+            if (id === B.FURNACE || id === B.FURNACE_LIT) {
+              w.furnaces.delete(World.posKey(wx, wy, wz));
+            }
+            if (id === B.TNT || id === B.TNT_LIT) {
+              // Kædereaktion!
+              w.setBlock(wx, wy, wz, 0);
+              this.pendingTasks.push({
+                time: 0.25 + Math.random() * 0.5,
+                fn: () => this.explode(wx, wy, wz),
+              });
+            } else {
+              w.setBlock(wx, wy, wz, 0);
+            }
+          }
+    } finally {
+      w.deferLight = false;
+    }
+    // Skade på spiller og mobs efter afstand
+    const pd = Math.hypot(this.player.pos[0] - x, this.player.pos[1] + 0.9 - y, this.player.pos[2] - z);
+    if (pd < R * 1.6) {
+      this.player.damage(Math.max(1, Math.round(18 * (1 - pd / (R * 1.6)))), 'eksplosion');
+      const k = 1 - pd / (R * 1.6);
+      this.player.vel[0] += (this.player.pos[0] - x) * k * 1.5;
+      this.player.vel[2] += (this.player.pos[2] - z) * k * 1.5;
+      this.player.vel[1] = Math.max(this.player.vel[1], 6 * k);
+    }
+    if (this.mobs) {
+      for (const m of this.mobs.mobs) {
+        const md = Math.hypot(m.pos[0] - x, m.pos[1] - y, m.pos[2] - z);
+        if (md < R * 1.6) m.damage(20 * (1 - md / (R * 1.6)), this, [0, 1, 0]);
+      }
+    }
+    // Partikler og lyd
+    if (this.renderer) {
+      this.renderer.spawnBreakParticles(x, y, z, B.TNT, 50);
+      this.renderer.spawnBreakParticles(x, y, z, B.STONE, 30);
+    }
+    this.sfx.explosion();
+  }
+
   // Slide på det valgte værktøj; det går i stykker ved 0
   useToolDurability(isSword) {
     if (this.player.mode !== 'survival') return;
@@ -584,6 +643,38 @@ class Game {
         const newId = hit.id === B.DOOR_CLOSED ? B.DOOR_OPEN : B.DOOR_CLOSED;
         this.world.setBlock(hit.x, hit.y, hit.z, newId);
         this.sfx.door(newId === B.DOOR_OPEN);
+        return true;
+      }
+      case 'egg': {
+        const rx = hit.x + Math.floor(Math.random() * 17) - 8;
+        const rz = hit.z + Math.floor(Math.random() * 17) - 8;
+        let ry = -1;
+        for (let y = WORLD_H - 2; y > 1; y--) {
+          const id = this.world.getBlock(rx, y, rz);
+          if (id && BLOCKS[id].solid) { ry = y + 1; break; }
+        }
+        if (ry < 0 || ry >= WORLD_H - 1) return true;
+        this.world.setBlock(hit.x, hit.y, hit.z, 0);
+        this.world.setBlock(rx, ry, rz, B.DRAGON_EGG);
+        this.sfx.tone({ freq: 300, dur: 0.5, gain: 0.15, slideTo: 900 });
+        if (this.renderer) this.renderer.spawnBreakParticles(rx, ry, rz, B.DRAGON_EGG, 20);
+        this.ui.toastMsg('Drage-ægget teleporterede!');
+        return true;
+      }
+      case 'tnt': {
+        const held = this.inventory ? this.inventory.selectedItem() : null;
+        if (hit.id === B.TNT_LIT) return true; // allerede antændt
+        if (!held || held.id !== I.FLINT_STEEL) {
+          this.ui.toastMsg('Brug flint & stål for at antænde TNT');
+          return true;
+        }
+        this.world.setBlock(hit.x, hit.y, hit.z, B.TNT_LIT);
+        this.sfx.hiss();
+        this.ui.toastMsg('TNT antændt — løb!');
+        this.pendingTasks.push({
+          time: 3.0,
+          fn: () => this.explode(hit.x, hit.y, hit.z),
+        });
         return true;
       }
       case 'lever': {

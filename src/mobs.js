@@ -80,6 +80,13 @@ export const MOB_TYPES = {
       { off: [0.12, 0.6, 0], size: [0.2, 1.2, 0.2], tile: 'enderman_body', leg: 1 },
     ],
   },
+  magma: {
+    name: 'Magma-kube', width: 0.9, height: 0.9, health: 14, speed: 1.7, passive: false,
+    drop: { id: 136, count: 1 }, // magma-creme
+    parts: [
+      { off: [0, 0.45, 0], size: [0.9, 0.9, 0.9], tile: 'magma', faceTile: 'magma_face' },
+    ],
+  },
 };
 
 // Ray mod AABB (slab-metoden). Returnerer t (afstand) eller null.
@@ -219,6 +226,32 @@ export class Mob {
         const speed = this.idle ? 0 : this.def.speed * 0.4;
         this.vel[0] = Math.sin(this.yaw) * speed;
         this.vel[2] = -Math.cos(this.yaw) * speed;
+      }
+    } else if (this.type === 'magma') {
+      // Magma-kube: hopper efter spilleren og angriber ved kontakt
+      const dx = player.pos[0] - this.pos[0], dz = player.pos[2] - this.pos[2];
+      const dist = Math.hypot(dx, dz);
+      this.hopTimer = (this.hopTimer || 0) - dt;
+      if (dist < 28 && dist > 0.01) {
+        this.yaw = Math.atan2(dx, -dz);
+        this.vel[0] = Math.sin(this.yaw) * this.def.speed;
+        this.vel[2] = -Math.cos(this.yaw) * this.def.speed;
+        if (this.onGround && this.hopTimer <= 0) {
+          this.hopTimer = 0.7 + Math.random() * 0.5;
+          this.vel[1] = 7.5;
+        }
+        if (dist < 1.7 && this.attackCd <= 0 && Math.abs(player.pos[1] - this.pos[1]) < 2.2) {
+          this.attackCd = 1.0;
+          player.damage(3, 'magma');
+          player.vel[1] = Math.max(player.vel[1], 5);
+        }
+      } else {
+        this.vel[0] = 0; this.vel[2] = 0;
+        if (this.onGround && this.hopTimer <= 0) {
+          this.hopTimer = 1 + Math.random() * 2;
+          this.vel[1] = 6;
+          this.yaw = Math.random() * Math.PI * 2;
+        }
       }
     } else {
       // Zombie: brænder i dagslys
@@ -388,20 +421,23 @@ export class MobManager {
     const player = game.player, world = this.world;
     const day = game.sky ? game.sky.day : 1;
     const dim = game.dim || 'overworld';
-    if (dim === 'nether') return; // ingen mobs i nether (endnu)
     const near = (m, r) => Math.hypot(m.pos[0] - player.pos[0], m.pos[2] - player.pos[2]) < r;
     const passiveCount = this.mobs.filter(m => m.def.passive && near(m, 48)).length;
     const zombieCount = this.mobs.filter(m => m.type === 'zombie' && near(m, 40)).length;
     const enderCount = this.mobs.filter(m => m.type === 'enderman' && near(m, 48)).length;
+    const magmaCount = this.mobs.filter(m => m.type === 'magma' && near(m, 40)).length;
     const wantPassive = dim === 'overworld' && day > 0.35 && passiveCount < 10;
     const wantZombie = dim === 'overworld' && day < 0.3 && zombieCount < 5;
     const wantEnder = dim === 'end' ? enderCount < 6 : (dim === 'overworld' && day < 0.25 && enderCount < 1);
-    if (!wantPassive && !wantZombie && !wantEnder) return;
+    const wantMagma = dim === 'nether' && magmaCount < 4;
+    if (dim === 'nether' && !wantMagma) return; // kun magma-kuber i nether
+    if (!wantPassive && !wantZombie && !wantEnder && !wantMagma) return;
 
     // Vælg type
     let type = null;
     const roll = Math.random();
-    if (wantEnder && ((!wantPassive && !wantZombie) || roll < 0.3)) type = 'enderman';
+    if (wantMagma) type = 'magma';
+    else if (wantEnder && ((!wantPassive && !wantZombie) || roll < 0.3)) type = 'enderman';
     else if (wantZombie && (!wantPassive || roll < 0.45)) type = 'zombie';
     else if (!wantPassive) return;
 

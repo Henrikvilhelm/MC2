@@ -571,5 +571,26 @@ export function runTests(game) {
     assert(deserializeMob({ type: 'findesikke', pos: [0, 0, 0] }) === null, 'ukendt type -> null');
   });
 
+  test('Nether: magma-kube findes og dropper magma-creme', () => {
+    assert(MOB_TYPES.magma, 'magma-type skal findes');
+    assert(MOB_TYPES.magma.passive === false, 'magma er fjendtlig');
+    assert(MOB_TYPES.magma.drop.id === I.MAGMA_CREAM, 'dropper magma-creme');
+    assert(getItemDef(I.MAGMA_CREAM).name === 'Magma-creme', 'item-def findes');
+  });
+
+  test('Drage-æg er interaktivt (teleport)', () => {
+    assert(BLOCKS[B.DRAGON_EGG].interactive === 'egg', 'æg har egg-interaktion');
+  });
+
+  test('TNT: opskrift og interaktion', () => {
+    assert(BLOCKS[B.TNT].interactive === 'tnt', 'TNT er interaktiv');
+    assert(BLOCKS[B.TNT_LIT].placeable === false, 'antændt TNT kan ikke placeres');
+    const grid = new Array(9).fill(null);
+    const pattern = [I.COAL, B.SAND, I.COAL, B.SAND, I.COAL, B.SAND, I.COAL, B.SAND, I.COAL];
+    for (let i = 0; i < 9; i++) grid[i] = { id: pattern[i], count: 1 };
+    const r = matchRecipe(grid, 3);
+    assert(r && r.result === B.TNT, 'TNT-opskrift: ' + JSON.stringify(r));
+  });
+
   return results;
 }

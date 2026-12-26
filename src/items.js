@@ -12,7 +12,7 @@ export const I = {
   WOOD_SWORD: 122, STONE_SWORD: 123, IRON_SWORD: 124, DIAMOND_SWORD: 125,
   RAW_BEEF: 126, COOKED_BEEF: 127, RAW_PORKCHOP: 128, COOKED_PORKCHOP: 129,
   RAW_CHICKEN: 130, COOKED_CHICKEN: 131, RAW_MUTTON: 132, COOKED_MUTTON: 133,
-  APPLE: 134, ROTTEN_FLESH: 135,
+  APPLE: 134, ROTTEN_FLESH: 135, MAGMA_CREAM: 136,
 };
 
 export const TIERS = {
@@ -50,6 +50,7 @@ def(I.RAW_MUTTON, 'Rå fårekød', { icon: 'meat', color: '#d97a7a', food: { hun
 def(I.COOKED_MUTTON, 'Stegt fårekød', { icon: 'meat', color: '#a86a38', food: { hunger: 6 } });
 def(I.APPLE, 'Æble', { icon: 'apple', food: { hunger: 4 } });
 def(I.ROTTEN_FLESH, 'Rådnende kød', { icon: 'flesh', food: { hunger: 2 } });
+def(I.MAGMA_CREAM, 'Magma-creme', { icon: 'magma' });
 
 // Maks-holdbarhed for et værktøjs-item (0 hvis ikke værktøj)
 export function toolMaxDur(id) {
@@ -101,7 +102,7 @@ export const CREATIVE_ITEMS = [
   I.WOOD_SWORD, I.STONE_SWORD, I.IRON_SWORD, I.DIAMOND_SWORD,
   I.RAW_BEEF, I.COOKED_BEEF, I.RAW_PORKCHOP, I.COOKED_PORKCHOP,
   I.RAW_CHICKEN, I.COOKED_CHICKEN, I.RAW_MUTTON, I.COOKED_MUTTON,
-  I.APPLE, I.ROTTEN_FLESH,
+  I.APPLE, I.ROTTEN_FLESH, I.MAGMA_CREAM,
 ];
 
 // ---- Ikon-tegning (48x48 canvas, pixel-art stil) ----
@@ -164,6 +165,10 @@ export function drawItemIcon(canvas, itemDef) {
     case 'flesh':
       R(4, 6, 8, 6, '#9a5a4a'); R(5, 5, 6, 1, '#8a4a3a'); R(6, 7, 2, 2, '#c87a6a');
       R(9, 10, 2, 1, '#6a3a2a'); R(5, 11, 2, 1, '#6a3a2a');
+      break;
+    case 'magma':
+      R(4, 4, 8, 8, '#3a1410'); R(5, 5, 6, 6, '#c04818'); R(6, 6, 4, 4, '#f08020');
+      R(7, 7, 2, 2, '#ffd060'); R(4, 9, 2, 1, '#f08020'); R(10, 4, 1, 2, '#f08020');
       break;
     case 'tool': {
       const col = d.color || '#aaa';

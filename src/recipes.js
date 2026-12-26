@@ -22,6 +22,8 @@ shapeless([I.IRON_INGOT, I.FLINT], I.FLINT_STEEL);
 shapeless([B.GRAVEL], I.FLINT); // nødopskrift hvis man ikke har fundet flint
 shaped(['XXX', 'X.X', 'XXX'], { X: B.COBBLE }, B.FURNACE);
 shaped(['XX', 'XX', 'XX'], { X: B.PLANKS }, B.DOOR_CLOSED, 3);
+// TNT: kul som "krudt" (forenkling — der er ikke gunpowder i spillet)
+shaped(['CSC', 'SCS', 'CSC'], { C: I.COAL, S: B.SAND }, B.TNT);
 
 // ---- Værktøj (4 materialer x 4 typer) ----
 const MATERIALS = [

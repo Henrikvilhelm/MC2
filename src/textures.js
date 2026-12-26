@@ -263,6 +263,49 @@ const PAINTERS = {
     p.rect(13, 0, 15, 15, C(110, 82, 50));     // karm
     p.rect(0, 0, 15, 0, C(110, 82, 50));
   },
+  magma: (p) => {
+    p.fill(C(58, 20, 16)); p.vary(0.12);
+    // Orange sprækker
+    for (let i = 0; i < 7; i++) {
+      const x = Math.floor(p.rng() * 16), y = Math.floor(p.rng() * 16);
+      const len = 2 + Math.floor(p.rng() * 4);
+      for (let k = 0; k < len; k++) {
+        p.set((x + k) % 16, (y + Math.floor(k / 2)) % 16, C(240, 120 + Math.floor(p.rng() * 60), 30));
+      }
+    }
+    p.speckle(null, 10, [C(90, 30, 20), C(40, 14, 12)]);
+  },
+  magma_face: (p) => {
+    PAINTERS.magma(p);
+    p.rect(3, 5, 5, 7, C(255, 220, 80));       // øjne
+    p.rect(10, 5, 12, 7, C(255, 220, 80));
+    p.rect(4, 6, 4, 6, C(60, 20, 10));
+    p.rect(11, 6, 11, 6, C(60, 20, 10));
+    p.rect(5, 11, 10, 12, C(30, 10, 8));       // mund
+  },
+  tnt_top: (p) => {
+    p.fill(C(170, 40, 30)); p.vary(0.08);
+    p.rect(2, 2, 13, 13, C(190, 60, 45));
+    p.rect(4, 4, 11, 11, C(150, 35, 26));
+    p.speckle(null, 8, [C(150, 30, 24)]);
+  },
+  tnt_side: (p) => {
+    p.fill(C(170, 40, 30)); p.vary(0.08);
+    p.rect(0, 5, 15, 10, C(235, 235, 235));    // hvidt bånd
+    p.rect(0, 5, 15, 5, C(180, 180, 180));
+    p.rect(0, 10, 15, 10, C(180, 180, 180));
+    // "TNT"-bogstaver (forenklet)
+    p.rect(2, 6, 4, 9, C(40, 40, 40)); p.rect(3, 6, 3, 6, C(40, 40, 40));
+    p.rect(6, 6, 9, 6, C(40, 40, 40)); p.rect(7, 7, 8, 9, C(40, 40, 40));
+    p.rect(11, 6, 13, 6, C(40, 40, 40)); p.rect(12, 7, 12, 9, C(40, 40, 40));
+    p.speckle(null, 6, [C(150, 30, 24)]);
+  },
+  tnt_lit: (p) => {
+    PAINTERS.tnt_side(p);
+    p.rect(7, 0, 8, 2, C(60, 60, 60));         // væge
+    p.rect(6, 0, 9, 1, C(255, 220, 90));       // gnist
+    p.set(7, 0, C(255, 255, 200)); p.set(9, 1, C(255, 160, 40));
+  },
   torch: (p) => {
     p.fill(C(0, 0, 0, 0));
     p.rect(7, 6, 8, 15, C(120, 88, 52)); p.rect(7, 6, 7, 15, C(100, 72, 42));
