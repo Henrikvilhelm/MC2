@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="da">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MC2 — Minecraft klon i browseren</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<canvas id="game"></canvas>
+
+<!-- Fejl-overlay (også brugt af automatiske tests) -->
+<div id="err"></div>
+
+<!-- HUD -->
+<div id="hud" class="hidden">
+  <div id="crosshair"></div>
+  <div id="debug" class="hidden"></div>
+  <div id="breakbar" class="hidden"><div id="breakbar-fill"></div></div>
+  <div id="bottom">
+    <div id="hearts"></div>
+    <div id="hotbar"></div>
+    <div id="selname"></div>
+  </div>
+</div>
+
+<!-- Start / pause-menu -->
+<div id="menu" class="overlay">
+  <div class="panel">
+    <h1>MC2</h1>
+    <p class="subtitle">En Minecraft-klon i ren JavaScript + WebGL2</p>
+    <div id="menu-main">
+      <button id="btn-play" class="big">▶ Spil</button>
+      <div class="row">
+        <label>Seed: <input id="inp-seed" type="text" placeholder="(tilfældig)"></label>
+      </div>
+      <div class="row">
+        <label>Spiltilstand:
+          <select id="inp-mode">
+            <option value="creative">Kreativ</option>
+            <option value="survival">Overlevelse</option>
+          </select>
+        </label>
+        <label>Synsafstand:
+          <select id="inp-render">
+            <option>4</option><option>6</option><option selected>8</option><option>10</option><option>12</option>
+          </select>
+        </label>
+      </div>
+      <div class="row">
+        <button id="btn-save">Gem verden</button>
+        <button id="btn-new">Ny verden</button>
+      </div>
+    </div>
+    <div id="loading" class="hidden">Genererer terræn… <span id="loadpct"></span></div>
+    <details id="help">
+      <summary>Kontroller</summary>
+      <table>
+        <tr><td>W A S D</td><td>Gå</td></tr>
+        <tr><td>Mus</td><td>Se rundt</td></tr>
+        <tr><td>Space</td><td>Hop / op (flyv)</td></tr>
+        <tr><td>Shift</td><td>Snig / ned (flyv)</td></tr>
+        <tr><td>Ctrl</td><td>Løb</td></tr>
+        <tr><td>F</td><td>Slå flyvning til/fra (kreativ)</td></tr>
+        <tr><td>Venstre klik</td><td>Ødelæg blok (hold)</td></tr>
+        <tr><td>Højre klik</td><td>Placér blok</td></tr>
+        <tr><td>1–9 / musehjul</td><td>Vælg blok i hotbar</td></tr>
+        <tr><td>E</td><td>Inventory</td></tr>
+        <tr><td>F3</td><td>Debug-info</td></tr>
+        <tr><td>V</td><td>Skift perspektiv (1./3. person)</td></tr>
+        <tr><td>Esc</td><td>Menu</td></tr>
+      </table>
+    </details>
+    <p class="fine">Gemmes automatisk i browseren (localStorage). Højreklik virker kun med pointer lock.</p>
+  </div>
+</div>
+
+<!-- Inventory -->
+<div id="inventory" class="overlay hidden">
+  <div class="panel">
+    <h2 id="inv-title">Inventory</h2>
+    <div id="inv-body"></div>
+    <p class="fine">Klik for at samle en stak op, klik igen for at lægge den. Esc/E lukker.</p>
+  </div>
+</div>
+
+<script type="module" src="src/main.js"></script>
+<script>
+// Fanger fejl tidligt — viser dem i #err (bruges også af headless tests)
+window.__errors = [];
+window.addEventListener('error', (e) => {
+  window.__errors.push(String(e.message) + ' @' + (e.filename||'') + ':' + (e.lineno||0));
+  const el = document.getElementById('err');
+  el.textContent = window.__errors.join('\n');
+  el.style.display = 'block';
+});
+window.addEventListener('unhandledrejection', (e) => {
+  window.__errors.push('Promise: ' + String(e.reason && e.reason.stack || e.reason));
+  const el = document.getElementById('err');
+  el.textContent = window.__errors.join('\n');
+  el.style.display = 'block';
+});
+</script>
+</body>
+</html>

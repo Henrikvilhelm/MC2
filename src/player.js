@@ -1,0 +1,219 @@
+// player.js — spiller-fysik: AABB-kollision mod voxels, gang/flyvning, faldskade
+
+import { vec3, clamp } from './math.js';
+import { isSolid, BLOCKS } from './blocks.js';
+import { WORLD_H } from './chunk.js';
+
+const GRAVITY = 28;
+const JUMP_VEL = 8.6;
+const MAX_FALL = 55;
+const EPS = 0.0001;
+
+export class Player {
+  constructor(world) {
+    this.world = world;
+    this.pos = vec3.create(0, 40, 0);   // fødder (centrum af AABB i xz)
+    this.vel = vec3.create();
+    this.yaw = 0;                        // 0 = kig mod -Z
+    this.pitch = 0;
+    this.mode = 'creative';
+    this.flying = false;
+    this.onGround = false;
+    this.width = 0.6;
+    this.height = 1.8;
+    this.eyeHeight = 1.62;
+    this.health = 20;
+    this.maxHealth = 20;
+    this.fallPeak = this.pos[1];
+    this.walkDist = 0;                   // til footstep-lyde
+    this.swing = 0;                      // 0..1 arm-sving animation
+    this.hurtCooldown = 0;
+    this.inWater = false;
+    this.headInWater = false;
+  }
+
+  // Teleport med nulstilling af fald-sporing (undgår falsk faldskade)
+  teleport(x, y, z) {
+    vec3.set(this.pos, x, y, z);
+    vec3.set(this.vel, 0, 0, 0);
+    this.fallPeak = y;
+    this.onGround = false;
+  }
+
+  getEye(out = vec3.create()) {
+    return vec3.set(out, this.pos[0], this.pos[1] + this.eyeHeight, this.pos[2]);
+  }
+
+  getLookDir(out = vec3.create()) {
+    const cp = Math.cos(this.pitch), sp = Math.sin(this.pitch);
+    return vec3.set(out, Math.sin(this.yaw) * cp, sp, -Math.cos(this.yaw) * cp);
+  }
+
+  aabb() {
+    const w = this.width / 2;
+    return {
+      min: [this.pos[0] - w, this.pos[1], this.pos[2] - w],
+      max: [this.pos[0] + w, this.pos[1] + this.height, this.pos[2] + w],
+    };
+  }
+
+  // Flyt langs én akse og løs kollisioner
+  moveAxis(dt, axis) {
+    const d = this.vel[axis] * dt;
+    if (d === 0) return;
+    this.pos[axis] += d;
+    const w = this.width / 2;
+    let minX = Math.floor(this.pos[0] - w), maxX = Math.floor(this.pos[0] + w);
+    let minY = Math.floor(this.pos[1]), maxY = Math.floor(this.pos[1] + this.height);
+    let minZ = Math.floor(this.pos[2] - w), maxZ = Math.floor(this.pos[2] + w);
+    for (let y = minY; y <= maxY; y++) {
+      for (let z = minZ; z <= maxZ; z++) {
+        for (let x = minX; x <= maxX; x++) {
+          const id = this.world.getBlock(x, y, z);
+          if (!isSolid(id)) continue;
+          // Overlap-tjek (AABB mod blok [x,x+1],[y,y+1],[z,z+1])
+          const pmin = [this.pos[0] - w, this.pos[1], this.pos[2] - w];
+          const pmax = [this.pos[0] + w, this.pos[1] + this.height, this.pos[2] + w];
+          if (pmax[0] <= x || pmin[0] >= x + 1) continue;
+          if (pmax[1] <= y || pmin[1] >= y + 1) continue;
+          if (pmax[2] <= z || pmin[2] >= z + 1) continue;
+          // Kollision — skub ud langs aksen
+          if (axis === 0) {
+            if (d > 0) this.pos[0] = x - w - EPS;
+            else this.pos[0] = x + 1 + w + EPS;
+            this.vel[0] = 0;
+          } else if (axis === 1) {
+            if (d > 0) { this.pos[1] = y - this.height - EPS; }
+            else {
+              this.pos[1] = y + 1 + EPS;
+              this.onGround = true;
+            }
+            this.vel[1] = 0;
+          } else {
+            if (d > 0) this.pos[2] = z - w - EPS;
+            else this.pos[2] = z + 1 + w + EPS;
+            this.vel[2] = 0;
+          }
+          // Opdatér bounds efter resolutions
+          minX = Math.floor(this.pos[0] - w); maxX = Math.floor(this.pos[0] + w);
+          minY = Math.floor(this.pos[1]); maxY = Math.floor(this.pos[1] + this.height);
+          minZ = Math.floor(this.pos[2] - w); maxZ = Math.floor(this.pos[2] + w);
+        }
+      }
+    }
+  }
+
+  update(dt, input) {
+    const wasGround = this.onGround;
+    this.onGround = false;
+    if (this.hurtCooldown > 0) this.hurtCooldown -= dt;
+    if (this.swing > 0) this.swing = Math.max(0, this.swing - dt * 3.2);
+
+    // Ønsket bevægelsesretning (xz) ud fra yaw
+    const sin = Math.sin(this.yaw), cos = Math.cos(this.yaw);
+    let wx = 0, wz = 0;
+    if (input.forward) { wx += sin; wz += -cos; }
+    if (input.back) { wx -= sin; wz += cos; }
+    if (input.right) { wx += cos; wz += sin; }
+    if (input.left) { wx -= cos; wz -= sin; }
+    const wl = Math.hypot(wx, wz);
+    if (wl > 0) { wx /= wl; wz /= wl; }
+
+    const sprint = input.sprint && !input.sneak;
+    let speed;
+    if (this.flying) speed = sprint ? 24 : 11;
+    else if (input.sneak) speed = 1.6;
+    else if (sprint) speed = 7.0;
+    else speed = 4.6;
+    if (this.inWater && !this.flying) speed *= 0.6;
+
+    if (this.flying) {
+      this.vel[0] = wx * speed;
+      this.vel[2] = wz * speed;
+      this.vel[1] = (input.jump ? speed : 0) - (input.sneak ? speed : 0);
+    } else {
+      // Lidt glidende acceleration for bedre følelse
+      const accel = this.onGround || wasGround ? 14 : 4;
+      this.vel[0] += (wx * speed - this.vel[0]) * Math.min(1, accel * dt);
+      this.vel[2] += (wz * speed - this.vel[2]) * Math.min(1, accel * dt);
+      this.vel[1] -= GRAVITY * dt;
+      if (this.vel[1] < -MAX_FALL) this.vel[1] = -MAX_FALL;
+      if (this.inWater) {
+        this.vel[1] = Math.max(this.vel[1], -4);
+        if (input.jump) this.vel[1] = 4.2;
+      } else if (input.jump && wasGround) {
+        this.vel[1] = JUMP_VEL;
+      }
+    }
+
+    // Integrér med kollision, akse for akse
+    this.moveAxis(dt, 0);
+    this.moveAxis(dt, 1);
+    this.moveAxis(dt, 2);
+
+    // Vand-tjek
+    const feetBlock = this.world.getBlock(Math.floor(this.pos[0]), Math.floor(this.pos[1] + 0.4), Math.floor(this.pos[2]));
+    const headBlock = this.world.getBlock(Math.floor(this.pos[0]), Math.floor(this.pos[1] + this.eyeHeight), Math.floor(this.pos[2]));
+    this.inWater = feetBlock === 8;
+    this.headInWater = headBlock === 8;
+
+    // Faldskade
+    if (this.flying) {
+      this.fallPeak = this.pos[1];
+    } else if (!this.onGround) {
+      if (this.pos[1] > this.fallPeak) this.fallPeak = this.pos[1];
+    } else {
+      if (!wasGround && this.fallPeak - this.pos[1] > 3.5 && this.mode === 'survival') {
+        const dmg = Math.floor(this.fallPeak - this.pos[1] - 3);
+        if (dmg > 0) this.damage(dmg, 'fald');
+      }
+      this.fallPeak = this.pos[1];
+    }
+
+    // Footstep-afstand
+    if (this.onGround) {
+      this.walkDist += Math.hypot(this.vel[0], this.vel[2]) * dt;
+    }
+
+    // Sikkerhedsnet: fald ud af verden
+    if (this.pos[1] < -20) {
+      const spawn = this.world.findSpawn();
+      this.teleport(spawn[0], spawn[1], spawn[2]);
+      if (this.mode === 'survival') this.damage(4, 'void');
+    }
+    // Loft over verden
+    if (this.pos[1] > WORLD_H + 32) { this.pos[1] = WORLD_H + 32; this.vel[1] = Math.min(0, this.vel[1]); }
+  }
+
+  damage(amount, cause = '') {
+    if (this.mode !== 'survival' || this.hurtCooldown > 0) return;
+    this.health = Math.max(0, this.health - amount);
+    this.hurtCooldown = 0.6;
+    if (this.onHurt) this.onHurt(amount, cause);
+    if (this.health <= 0 && this.onDeath) this.onDeath(cause);
+  }
+
+  respawn() {
+    const spawn = this.world.findSpawn();
+    this.teleport(spawn[0], spawn[1], spawn[2]);
+    this.health = this.maxHealth;
+  }
+
+  serialize() {
+    return {
+      pos: [this.pos[0], this.pos[1], this.pos[2]],
+      yaw: this.yaw, pitch: this.pitch,
+      mode: this.mode, flying: this.flying, health: this.health,
+    };
+  }
+
+  deserialize(o) {
+    if (!o) return;
+    if (o.pos) vec3.set(this.pos, o.pos[0], o.pos[1], o.pos[2]);
+    this.yaw = o.yaw || 0; this.pitch = o.pitch || 0;
+    this.mode = o.mode || 'creative';
+    this.flying = !!o.flying;
+    this.health = o.health ?? this.maxHealth;
+    this.fallPeak = this.pos[1];
+  }
+}

@@ -1,0 +1,216 @@
+// generator.js — procedurel terrængenerering: biomer, bjerge, huler, malm, træer, vand
+
+import { Perlin, makeRNG, hash2, hash3 } from './noise.js';
+import { B, BLOCKS } from './blocks.js';
+import { CHUNK, WORLD_H, SEA_LEVEL, Chunk } from './chunk.js';
+
+export class Generator {
+  constructor(seed) {
+    this.seed = seed >>> 0;
+    this.continent = new Perlin(this.seed + 11);
+    this.hills = new Perlin(this.seed + 22);
+    this.mountainMask = new Perlin(this.seed + 33);
+    this.ridged = new Perlin(this.seed + 44);
+    this.temp = new Perlin(this.seed + 55);
+    this.humid = new Perlin(this.seed + 66);
+    this.cave1 = new Perlin(this.seed + 77);
+    this.cave2 = new Perlin(this.seed + 88);
+    this.cave3 = new Perlin(this.seed + 99);
+  }
+
+  biomeAt(wx, wz) {
+    const t = this.temp.fbm2(wx * 0.004, wz * 0.004, 3);
+    const h = this.humid.fbm2(wx * 0.004 + 100, wz * 0.004 + 100, 3);
+    if (t < -0.32) return 'snow';
+    if (t > 0.28 && h < 0.05) return 'desert';
+    if (h > 0.22) return 'forest';
+    return 'plains';
+  }
+
+  heightAt(wx, wz, biome) {
+    biome = biome || this.biomeAt(wx, wz);
+    const c = this.continent.fbm2(wx * 0.006, wz * 0.006, 4);
+    const h = this.hills.fbm2(wx * 0.021, wz * 0.021, 4);
+    const mMask = this.mountainMask.fbm2(wx * 0.008 + 50, wz * 0.008 + 50, 2);
+    const r = this.ridged.ridged2(wx * 0.016, wz * 0.016, 4);
+    let height;
+    if (biome === 'desert') {
+      height = 30 + c * 4 + h * 2 + r * Math.max(0, mMask) * 5;
+    } else {
+      height = 30 + c * 9 + h * 4;
+      const m = Math.max(0, mMask);
+      height += r * m * m * 36;
+    }
+    return Math.max(1, Math.min(WORLD_H - 10, Math.floor(height)));
+  }
+
+  isCave(wx, y, wz, surfaceH) {
+    if (y <= 2 || y >= surfaceH) return false;
+    // Tunnel-huler: hvor to 3D-støjfelter begge er nær nul
+    const n1 = this.cave1.noise3(wx * 0.055, y * 0.085, wz * 0.055);
+    const n2 = this.cave2.noise3(wx * 0.055 + 40, y * 0.085, wz * 0.055 + 40);
+    if (n1 * n1 + n2 * n2 < 0.016) return true;
+    // Store "oste"-huler dybt nede
+    if (y < 24) {
+      const n3 = this.cave3.fbm3(wx * 0.035, y * 0.06, wz * 0.035, 2);
+      if (n3 > 0.52) return true;
+    }
+    return false;
+  }
+
+  topBlock(biome, h) {
+    if (biome === 'desert') return B.SAND;
+    if (biome === 'snow') return B.SNOW_GRASS;
+    if (h > 52) return B.SNOW;
+    if (h > 46) return B.STONE;
+    if (h <= SEA_LEVEL + 1) return B.SAND; // strand
+    return B.GRASS;
+  }
+
+  subBlock(biome, top) {
+    if (top === B.SAND) return B.SAND;
+    if (top === B.SNOW || top === B.STONE) return B.STONE;
+    return B.DIRT;
+  }
+
+  // Fylder en chunk med blokke (ingen lys endnu)
+  generateChunk(chunk) {
+    const { cx, cz } = chunk;
+    const baseX = cx * CHUNK, baseZ = cz * CHUNK;
+    for (let lz = 0; lz < CHUNK; lz++) {
+      for (let lx = 0; lx < CHUNK; lx++) {
+        const wx = baseX + lx, wz = baseZ + lz;
+        const biome = this.biomeAt(wx, wz);
+        const h = this.heightAt(wx, wz, biome);
+        const top = this.topBlock(biome, h);
+        const sub = this.subBlock(biome, top);
+        for (let y = 0; y < WORLD_H; y++) {
+          let id = 0;
+          if (y === 0) id = B.BEDROCK;
+          else if (y === 1) id = hash3(wx, y, wz, this.seed) < 0.75 ? B.BEDROCK : B.STONE;
+          else if (y === 2) id = hash3(wx, y, wz, this.seed) < 0.3 ? B.BEDROCK : B.STONE;
+          else if (y < h) {
+            id = B.STONE;
+            if (y > h - 4) id = sub;
+            if (this.isCave(wx, y, wz, h) && id === B.STONE) id = 0;
+          } else if (y === h) {
+            id = top;
+          } else if (y <= SEA_LEVEL) {
+            id = B.WATER;
+          }
+          if (id) chunk.set(lx, y, lz, id);
+        }
+      }
+    }
+    this.addOres(chunk);
+    this.decorate(chunk);
+  }
+
+  addOres(chunk) {
+    const rng = makeRNG((Math.imul(chunk.cx, 341873128) + Math.imul(chunk.cz, 132897987) + this.seed) >>> 0);
+    const trySet = (lx, y, lz, id) => {
+      if (lx < 0 || lx >= CHUNK || lz < 0 || lz >= CHUNK || y < 1 || y >= WORLD_H) return;
+      if (chunk.get(lx, y, lz) === B.STONE) chunk.set(lx, y, lz, id);
+    };
+    const vein = (id, count, minY, maxY, size) => {
+      for (let i = 0; i < count; i++) {
+        let x = Math.floor(rng() * CHUNK), z = Math.floor(rng() * CHUNK);
+        let y = minY + Math.floor(rng() * (maxY - minY));
+        for (let s = 0; s < size; s++) {
+          trySet(x, y, z, id);
+          x += Math.floor(rng() * 3) - 1;
+          y += Math.floor(rng() * 3) - 1;
+          z += Math.floor(rng() * 3) - 1;
+        }
+      }
+    };
+    vein(B.COAL_ORE, 14, 4, 52, 7);
+    vein(B.IRON_ORE, 9, 4, 40, 6);
+    vein(B.GOLD_ORE, 3, 2, 20, 5);
+    vein(B.DIAMOND_ORE, 2, 2, 13, 4);
+    vein(B.GRAVEL, 4, 4, 40, 6);
+  }
+
+  // Træer/kaktus: iterér 3x3 nabo-chunks og placer kun blokke der rammer denne chunk
+  decorate(chunk) {
+    const { cx, cz } = chunk;
+    for (let oz = -1; oz <= 1; oz++) {
+      for (let ox = -1; ox <= 1; ox++) {
+        const ncx = cx + ox, ncz = cz + oz;
+        const rng = makeRNG((Math.imul(ncx, 374761393) + Math.imul(ncz, 668265263) + this.seed * 31) >>> 0);
+        const centerBiome = this.biomeAt(ncx * CHUNK + 8, ncz * CHUNK + 8);
+        let attempts = 0, chance = 0, type = 'tree';
+        if (centerBiome === 'forest') { attempts = 10; chance = 0.75; }
+        else if (centerBiome === 'plains') { attempts = 4; chance = 0.3; }
+        else if (centerBiome === 'snow') { attempts = 5; chance = 0.4; }
+        else if (centerBiome === 'desert') { attempts = 5; chance = 0.5; type = 'cactus'; }
+        for (let i = 0; i < attempts; i++) {
+          const lx = Math.floor(rng() * CHUNK), lz = Math.floor(rng() * CHUNK);
+          if (rng() > chance) continue;
+          const wx = ncx * CHUNK + lx, wz = ncz * CHUNK + lz;
+          const biome = this.biomeAt(wx, wz);
+          const h = this.heightAt(wx, wz, biome);
+          if (h <= SEA_LEVEL) continue;
+          const top = this.topBlock(biome, h);
+          if (type === 'cactus') {
+            if (top !== B.SAND) continue;
+            this.placeCactus(chunk, wx, h + 1, wz, rng);
+          } else {
+            if (top !== B.GRASS && top !== B.SNOW_GRASS) continue;
+            this.placeTree(chunk, wx, h + 1, wz, rng);
+          }
+        }
+      }
+    }
+  }
+
+  // Placer blok i chunk kun hvis verdenskoordinaterne rammer chunk'en
+  putInChunk(chunk, wx, y, wz, id, overwrite = false) {
+    const lx = wx - chunk.cx * CHUNK, lz = wz - chunk.cz * CHUNK;
+    if (lx < 0 || lx >= CHUNK || lz < 0 || lz >= CHUNK || y < 0 || y >= WORLD_H) return;
+    if (!overwrite && chunk.get(lx, y, lz) !== 0) return;
+    chunk.set(lx, y, lz, id);
+  }
+
+  placeTree(chunk, wx, baseY, wz, rng) {
+    const trunkH = 4 + Math.floor(rng() * 3);
+    for (let i = 0; i < trunkH; i++) this.putInChunk(chunk, wx, baseY + i, wz, B.LOG, true);
+    const topY = baseY + trunkH;
+    // Løv-kugle omkring toppen
+    for (let dy = -2; dy <= 1; dy++) {
+      const r = dy <= -1 ? 2 : 1;
+      for (let dx = -r; dx <= r; dx++) {
+        for (let dz = -r; dz <= r; dz++) {
+          if (Math.abs(dx) === r && Math.abs(dz) === r && rng() < 0.6) continue;
+          if (dx === 0 && dz === 0 && dy < 1) continue; // stammen
+          this.putInChunk(chunk, wx + dx, topY + dy, wz + dz, B.LEAVES);
+        }
+      }
+    }
+  }
+
+  placeCactus(chunk, wx, baseY, wz, rng) {
+    const h = 1 + Math.floor(rng() * 3);
+    for (let i = 0; i < h; i++) this.putInChunk(chunk, wx, baseY + i, wz, B.CACTUS, true);
+  }
+}
+
+// ---- Lys: kolonne-algoritme (sollys oppefra, dæmpes af blokke) ----
+export function computeLightColumn(chunk, lx, lz) {
+  let l = 15;
+  for (let y = WORLD_H - 1; y >= 0; y--) {
+    const id = chunk.get(lx, y, lz);
+    if (id !== 0) {
+      const def = BLOCKS[id];
+      if (def.opaque) l = 0;
+      else if (def.lightAtten > 0) l = Math.max(0, l - def.lightAtten);
+    }
+    chunk.setLight(lx, y, lz, l);
+  }
+}
+
+export function computeLight(chunk) {
+  for (let lz = 0; lz < CHUNK; lz++)
+    for (let lx = 0; lx < CHUNK; lx++)
+      computeLightColumn(chunk, lx, lz);
+}

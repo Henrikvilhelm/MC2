@@ -1,0 +1,267 @@
+// textures.js — alle teksturer genereres procedurelt på canvas (16x16 px, Minecraft-stil).
+// Ingen eksterne billedfiler. Bygger én atlas (256x256, 16x16 tiles) + separate tile-canvas
+// til inventory-ikoner.
+
+import { makeRNG } from './noise.js';
+
+export const TILE = 16;
+export const ATLAS_COLS = 16;
+export const ATLAS_SIZE = 256;
+
+// Lille male-DSL på et 16x16 pixelbuffer
+class P {
+  constructor(rng) {
+    this.rng = rng;
+    this.d = new Uint8ClampedArray(TILE * TILE * 4);
+  }
+  set(x, y, c) {
+    if (x < 0 || y < 0 || x >= TILE || y >= TILE) return;
+    const i = (y * TILE + x) * 4;
+    this.d[i] = c[0]; this.d[i + 1] = c[1]; this.d[i + 2] = c[2]; this.d[i + 3] = c.length > 3 ? c[3] : 255;
+  }
+  get(x, y) {
+    const i = (y * TILE + x) * 4;
+    return [this.d[i], this.d[i + 1], this.d[i + 2], this.d[i + 3]];
+  }
+  fill(c) { for (let y = 0; y < TILE; y++) for (let x = 0; x < TILE; x++) this.set(x, y, c); }
+  rect(x0, y0, x1, y1, c) {
+    for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) this.set(x, y, c);
+  }
+  // Tilfældig lys/mørk variation pr. pixel
+  vary(amount) {
+    for (let i = 0; i < TILE * TILE; i++) {
+      const f = 1 + (this.rng() * 2 - 1) * amount;
+      this.d[i * 4] *= f; this.d[i * 4 + 1] *= f; this.d[i * 4 + 2] *= f;
+    }
+  }
+  // Støj kun på pixels der matcher en farve (eller alle hvis null)
+  speckle(c, count, colors) {
+    for (let i = 0; i < count; i++) {
+      const x = Math.floor(this.rng() * TILE), y = Math.floor(this.rng() * TILE);
+      const cur = this.get(x, y);
+      if (c && !(cur[0] === c[0] && cur[1] === c[1] && cur[2] === c[2])) continue;
+      this.set(x, y, colors[Math.floor(this.rng() * colors.length)]);
+    }
+  }
+  blob(cx, cy, r, c) {
+    for (let y = 0; y < TILE; y++) for (let x = 0; x < TILE; x++) {
+      const dx = x - cx, dy = y - cy;
+      if (dx * dx + dy * dy <= r * r + this.rng() * 1.5 - 0.5) this.set(x, y, c);
+    }
+  }
+  toCanvas() {
+    const cv = document.createElement('canvas');
+    cv.width = cv.height = TILE;
+    const ctx = cv.getContext('2d');
+    const img = new ImageData(this.d, TILE, TILE);
+    ctx.putImageData(img, 0, 0);
+    return cv;
+  }
+}
+
+const C = (r, g, b, a = 255) => [r, g, b, a];
+
+// ---- Definition af hver tile ----
+const PAINTERS = {
+  grass_top: (p) => { p.fill(C(106, 170, 64)); p.vary(0.16); p.speckle(null, 40, [C(88, 148, 52), C(124, 190, 80), C(96, 160, 58)]); },
+  grass_side: (p) => {
+    p.fill(C(134, 96, 67)); p.vary(0.14);
+    p.speckle(null, 30, [C(118, 84, 58), C(150, 110, 78)]);
+    for (let x = 0; x < TILE; x++) {
+      const h = 2 + Math.floor(p.rng() * 3);
+      for (let y = 0; y < h; y++) p.set(x, y, [106 + Math.floor(p.rng() * 30), 170 + Math.floor(p.rng() * 25), 64, 255]);
+    }
+  },
+  dirt: (p) => { p.fill(C(134, 96, 67)); p.vary(0.15); p.speckle(null, 35, [C(118, 84, 58), C(150, 110, 78), C(102, 72, 50)]); },
+  stone: (p) => { p.fill(C(128, 128, 128)); p.vary(0.10); p.speckle(null, 25, [C(112, 112, 112), C(144, 144, 144)]); },
+  cobblestone: (p) => {
+    p.fill(C(110, 110, 110)); p.vary(0.08);
+    const stones = [[3, 3, 3], [10, 2, 2.5], [2, 10, 2.5], [9, 9, 3], [13, 13, 2], [6, 6, 2]];
+    for (const [x, y, r] of stones) p.blob(x, y, r, C(150 + Math.floor(p.rng() * 20), 150 + Math.floor(p.rng() * 20), 150 + Math.floor(p.rng() * 20)));
+    p.vary(0.08);
+  },
+  sand: (p) => { p.fill(C(220, 208, 160)); p.vary(0.07); p.speckle(null, 20, [C(208, 196, 148), C(232, 220, 172)]); },
+  log_side: (p) => {
+    p.fill(C(102, 76, 48)); p.vary(0.08);
+    for (let x = 0; x < TILE; x += 3 + Math.floor(p.rng() * 3)) {
+      const w = 1 + Math.floor(p.rng() * 2);
+      for (let y = 0; y < TILE; y++) if (p.rng() < 0.8) for (let k = 0; k < w; k++) p.set(x + k, y, C(84, 62, 38));
+    }
+    p.speckle(null, 15, [C(120, 92, 60)]);
+  },
+  log_top: (p) => {
+    p.fill(C(156, 128, 88)); p.vary(0.06);
+    for (let r = 6; r > 0; r -= 2) {
+      for (let a = 0; a < 64; a++) {
+        const ang = a / 64 * Math.PI * 2;
+        p.set(Math.round(8 + Math.cos(ang) * r), Math.round(8 + Math.sin(ang) * r), C(110, 84, 52));
+      }
+    }
+    p.rect(7, 7, 8, 8, C(102, 76, 48));
+  },
+  leaves: (p) => {
+    p.fill(C(0, 0, 0, 0));
+    for (let y = 0; y < TILE; y++) for (let x = 0; x < TILE; x++) {
+      if (p.rng() < 0.82) {
+        const g = 120 + Math.floor(p.rng() * 70);
+        p.set(x, y, C(30 + Math.floor(p.rng() * 30), g, 30 + Math.floor(p.rng() * 20), 255));
+      }
+    }
+  },
+  water: (p) => {
+    p.fill(C(42, 86, 200, 255)); p.vary(0.06);
+    for (let y = 2; y < TILE; y += 5) for (let x = 0; x < TILE; x++) {
+      if (p.rng() < 0.5) p.set(x, y + Math.floor(p.rng() * 2), C(70, 120, 225));
+    }
+  },
+  planks: (p) => {
+    p.fill(C(164, 128, 84)); p.vary(0.07);
+    for (let y = 0; y < TILE; y += 4) { p.rect(0, y, 15, y, C(120, 92, 58)); }
+    p.rect(4, 0, 4, 3, C(120, 92, 58)); p.rect(11, 4, 11, 7, C(120, 92, 58));
+    p.rect(7, 8, 7, 11, C(120, 92, 58)); p.rect(2, 12, 2, 15, C(120, 92, 58));
+    p.speckle(null, 12, [C(146, 112, 72)]);
+  },
+  coal_ore: (p) => { PAINTERS.stone(p); p.speckle(null, 0, []); oreBlobs(p, C(32, 32, 32), 5); },
+  iron_ore: (p) => { PAINTERS.stone(p); oreBlobs(p, C(216, 175, 147), 5); },
+  gold_ore: (p) => { PAINTERS.stone(p); oreBlobs(p, C(250, 210, 60), 4); },
+  diamond_ore: (p) => { PAINTERS.stone(p); oreBlobs(p, C(90, 230, 220), 4); },
+  bedrock: (p) => {
+    p.fill(C(60, 60, 64)); p.vary(0.2);
+    p.speckle(null, 60, [C(30, 30, 34), C(90, 90, 96), C(44, 44, 48), C(110, 110, 116)]);
+  },
+  snow: (p) => { p.fill(C(240, 246, 250)); p.vary(0.04); p.speckle(null, 15, [C(226, 236, 244)]); },
+  snow_side: (p) => {
+    p.fill(C(134, 96, 67)); p.vary(0.12);
+    for (let x = 0; x < TILE; x++) {
+      const h = 3 + Math.floor(p.rng() * 3);
+      for (let y = 0; y < h; y++) p.set(x, y, [240 + Math.floor(p.rng() * 15), 246, 250, 255]);
+    }
+  },
+  cactus_side: (p) => {
+    p.fill(C(46, 120, 46)); p.vary(0.08);
+    p.rect(0, 0, 1, 15, C(30, 90, 30)); p.rect(14, 0, 15, 15, C(30, 90, 30));
+    p.rect(6, 0, 7, 15, C(60, 140, 60));
+    p.speckle(null, 10, [C(230, 230, 200)]);
+  },
+  cactus_top: (p) => { p.fill(C(60, 140, 60)); p.vary(0.08); p.blob(8, 8, 4, C(46, 120, 46)); },
+  glass: (p) => {
+    p.fill(C(200, 230, 240, 30));
+    p.rect(0, 0, 15, 0, C(220, 240, 250, 200)); p.rect(0, 15, 15, 15, C(220, 240, 250, 200));
+    p.rect(0, 0, 0, 15, C(220, 240, 250, 200)); p.rect(15, 0, 15, 15, C(220, 240, 250, 200));
+    p.set(3, 3, C(255, 255, 255, 160)); p.set(4, 3, C(255, 255, 255, 160)); p.set(3, 4, C(255, 255, 255, 160));
+  },
+  bricks: (p) => {
+    p.fill(C(150, 80, 66)); p.vary(0.08);
+    const mortar = C(188, 178, 168);
+    p.rect(0, 0, 15, 1, mortar); p.rect(0, 7, 15, 8, mortar); p.rect(0, 15, 15, 15, mortar);
+    p.rect(7, 0, 8, 1, mortar); p.rect(3, 8, 4, 8, mortar); p.rect(11, 8, 12, 8, mortar);
+    p.rect(7, 9, 8, 15, mortar); p.rect(0, 9, 1, 15, mortar); p.rect(15, 9, 15, 15, mortar);
+    p.speckle(null, 15, [C(132, 68, 56), C(166, 92, 76)]);
+  },
+  sandstone_side: (p) => {
+    p.fill(C(216, 202, 148)); p.vary(0.05);
+    p.rect(0, 0, 15, 2, C(196, 182, 132)); p.rect(0, 13, 15, 15, C(196, 182, 132));
+    p.rect(0, 6, 15, 7, C(202, 188, 138));
+  },
+  sandstone_top: (p) => { p.fill(C(220, 208, 160)); p.vary(0.06); p.speckle(null, 15, [C(208, 196, 148)]); },
+  gravel: (p) => {
+    p.fill(C(130, 122, 116)); p.vary(0.1);
+    p.speckle(null, 45, [C(100, 94, 90), C(156, 148, 140), C(84, 80, 78), C(170, 162, 154)]);
+  },
+  glowstone: (p) => {
+    p.fill(C(240, 200, 110)); p.vary(0.1);
+    p.speckle(null, 40, [C(255, 230, 150), C(214, 160, 70), C(255, 240, 190)]);
+    p.blob(4, 4, 2, C(255, 240, 180)); p.blob(11, 10, 2.5, C(255, 236, 160));
+  },
+  // Crack-stadier til at vise ødelæggelses-fremskridt (gennemsigtig baggrund)
+  crack0: (p) => crackStage(p, 0.25),
+  crack1: (p) => crackStage(p, 0.5),
+  crack2: (p) => crackStage(p, 0.75),
+  crack3: (p) => crackStage(p, 1.0),
+};
+
+function oreBlobs(p, color, count) {
+  for (let i = 0; i < count; i++) {
+    const cx = 2 + Math.floor(p.rng() * 12), cy = 2 + Math.floor(p.rng() * 12);
+    p.blob(cx, cy, 1.2 + p.rng() * 1.3, color);
+  }
+}
+
+function crackStage(p, level) {
+  p.fill(C(0, 0, 0, 0));
+  const n = Math.floor(4 + level * 14);
+  for (let i = 0; i < n; i++) {
+    let x = Math.floor(p.rng() * TILE), y = Math.floor(p.rng() * TILE);
+    const len = 2 + Math.floor(p.rng() * 5);
+    for (let k = 0; k < len; k++) {
+      p.set(x, y, C(0, 0, 0, 150 + Math.floor(level * 80)));
+      x += Math.floor(p.rng() * 3) - 1; y += Math.floor(p.rng() * 3) - 1;
+    }
+  }
+}
+
+// ---- Byg atlas ----
+let _atlas = null;
+
+export function buildAtlas() {
+  if (_atlas) return _atlas;
+  const names = Object.keys(PAINTERS);
+  const rng = makeRNG(1337);
+  const atlas = document.createElement('canvas');
+  atlas.width = atlas.height = ATLAS_SIZE;
+  const actx = atlas.getContext('2d');
+  actx.imageSmoothingEnabled = false;
+
+  const tileIndex = {};
+  const tileCanvases = {};
+  names.forEach((name, i) => {
+    const p = new P(rng);
+    PAINTERS[name](p);
+    const cv = p.toCanvas();
+    tileCanvases[name] = cv;
+    tileIndex[name] = i;
+    const tx = (i % ATLAS_COLS) * TILE, ty = Math.floor(i / ATLAS_COLS) * TILE;
+    actx.drawImage(cv, tx, ty);
+  });
+
+  _atlas = { canvas: atlas, tileIndex, tileCanvases, count: names.length };
+  return _atlas;
+}
+
+// UV-rektangel for et tile (med lille inset mod bleeding)
+export function tileUV(index) {
+  const tx = index % ATLAS_COLS, ty = Math.floor(index / ATLAS_COLS);
+  const s = 1 / ATLAS_COLS;
+  const inset = 0.4 / ATLAS_SIZE;
+  return {
+    u0: tx * s + inset, v0: ty * s + inset,
+    u1: (tx + 1) * s - inset, v1: (ty + 1) * s - inset,
+  };
+}
+
+// Tegner et isometrisk blok-ikon (til hotbar/inventory) på et canvas
+export function drawBlockIcon(canvas, block, atlas) {
+  const ctx = canvas.getContext('2d');
+  const W = canvas.width, H = canvas.height;
+  ctx.clearRect(0, 0, W, H);
+  ctx.imageSmoothingEnabled = false;
+  const t = block.tiles;
+  const top = atlas.tileCanvases[t.top] || atlas.tileCanvases['stone'];
+  const side = atlas.tileCanvases[t.side] || top;
+  const s = W / 48; // designet til 48x48
+
+  const face = (img, m, shade) => {
+    ctx.save();
+    ctx.transform(m[0] * s, m[1] * s, m[2] * s, m[3] * s, m[4] * s, m[5] * s);
+    ctx.drawImage(img, 0, 0);
+    if (shade > 0) {
+      ctx.fillStyle = `rgba(0,0,0,${shade})`;
+      ctx.fillRect(0, 0, TILE, TILE);
+    }
+    ctx.restore();
+  };
+  // Top (diamant), venstre, højre — matricer mapper 16x16 tile til parallelogram
+  face(top, [22 / 16, 12 / 16, -22 / 16, 12 / 16, 24, 2], 0);
+  face(side, [22 / 16, 12 / 16, 0, 20 / 16, 2, 14], 0.18);
+  face(side, [22 / 16, -12 / 16, 0, 20 / 16, 24, 26], 0.36);
+}
