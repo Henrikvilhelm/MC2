@@ -49,6 +49,8 @@ Det kan også hosts gratis på GitHub Pages, Netlify, Cloudflare Pages osv. — 
 - **Kreativ og survival**: flyvning, ødelæggelsestid pr. blok, drops, faldskade, hjerter
 - **Inventory**: hotbar (9), lager (27), stakke op til 64, kreativ-palette
 - **Partikler** når blokke ødelægges, crack-overlay mens man graver, blok-highlight
+- **Mobs**: grise, får, køer og kyllinger vandrer rundt i dagslys; **zombier** spawner i mørke,
+  jagter spilleren om natten, angriber og brænder op i dagslys. Mobs kan angribes (rød flash + knockback)
 - **Procedurel lyd**: grave-, placer-, skridt-, splash- og skadeslyde
 - **Gem/load** til localStorage (seed, spiller, inventory, alle blok-ændringer) + autosave
 - **Frustum culling**, transparent render-pass til vand/glas, alpha-testede blade
@@ -69,6 +71,7 @@ src/
   generator.js      — terræn, biomer, huler, malm, træer, lys
   world.js          — chunk-streaming, raycast (DDA), blok-ændringer
   player.js         — AABB-fysik, kollision, flyvning, faldskade
+  mobs.js           — dyr og zombier: AI, fysik, spawning, kamp
   inventory.js      — hotbar/lager/stakke
   renderer.js       — alle shadere og render-passes
   audio.js          — WebAudio-syntese
@@ -91,8 +94,9 @@ Andre nyttige URL-parametre:
 ## Ikke implementeret (endnu)
 
 Dette er en selvstændig klon, ikke en komplet Minecraft-genimplementering. Mangler bl.a.:
-mobs, crafting, redstone, Nether/End, multiplayer, lyde/musik fra originalen, og de fleste
-avancerede lys-mekanikker (lys spreder sig kun lodret pr. kolonne).
+crafting, redstone, Nether/End, multiplayer, avl/tæmning af dyr, og de fleste avancerede
+lys-mekanikker (lys spreder sig kun lodret pr. kolonne). Mobs gemmes ikke i save-filen
+(de spawner forfra ved load).
 
 ## Licens
 

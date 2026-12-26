@@ -180,6 +180,7 @@ in vec2 vUV; in float vShade; in vec3 vWorld;
 uniform sampler2D uAtlas;
 uniform float uBrightness;
 uniform float uAlpha;
+uniform float uHurt;
 uniform vec3 uFogColor;
 uniform float uFogNear, uFogFar;
 uniform vec3 uCamPos;
@@ -189,6 +190,7 @@ void main() {
   vec4 t = texture(uAtlas, vUV);
   if (t.a < 0.1) discard;
   vec3 c = t.rgb * vShade * uBrightness;
+  c = mix(c, vec3(0.85, 0.15, 0.15), uHurt);
   if (uFogEnabled > 0.5) {
     float fog = smoothstep(uFogNear, uFogFar, length(vWorld - uCamPos));
     c = mix(c, uFogColor, fog);
@@ -262,10 +264,12 @@ function makeCloudCanvas() {
 }
 
 // Bygger enheds-kube (centreret om origo) med givne tiles; attributter: pos(3), uv(2), shade(1)
-function buildCubeData(tiles) {
+// faceTiles: valgfri array med 6 tile-indeks (FACES-rækkefølge: +X,-X,+Y,-Y,+Z,-Z) der overrider pr. face
+function buildCubeData(tiles, faceTiles) {
   const verts = [], idx = [];
-  for (const f of FACES) {
-    const tileIdx = tiles[f.tile] ?? tiles.side;
+  for (let fi = 0; fi < FACES.length; fi++) {
+    const f = FACES[fi];
+    const tileIdx = (faceTiles && faceTiles[fi] !== undefined) ? faceTiles[fi] : (tiles[f.tile] ?? tiles.side);
     const uv = tileUV(tileIdx);
     const base = verts.length / 6;
     for (let ci = 0; ci < 4; ci++) {
@@ -472,15 +476,42 @@ export class Renderer {
     return this.getCubeMesh('crack' + stage, { top: t, side: t, bottom: t });
   }
 
+  // Mob-del mesh (cachet pr. type+del)
+  getMobMesh(mobType, partIndex, part) {
+    const key = 'mob:' + mobType + ':' + partIndex;
+    if (this.cubeCache.has(key)) return this.cubeCache.get(key);
+    const ti = this.atlas.tileIndex;
+    const t = ti[part.tile] ?? 0;
+    let faceTiles = null;
+    if (part.faceTile) {
+      faceTiles = [t, t, t, t, t, ti[part.faceTile] ?? t]; // front = -Z = index 5
+    }
+    const data = buildCubeData({ top: t, side: t, bottom: t }, faceTiles);
+    const gl = this.gl;
+    const vao = gl.createVertexArray();
+    gl.bindVertexArray(vao);
+    const vbo = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
+    gl.bufferData(gl.ARRAY_BUFFER, data.verts, gl.STATIC_DRAW);
+    const ibo = gl.createBuffer();
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ibo);
+    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, data.idx, gl.STATIC_DRAW);
+    gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 24, 0);
+    gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 2, gl.FLOAT, false, 24, 12);
+    gl.enableVertexAttribArray(2); gl.vertexAttribPointer(2, 1, gl.FLOAT, false, 24, 20);
+    gl.bindVertexArray(null);
+    const mesh = { vao, count: data.idx.length };
+    this.cubeCache.set(key, mesh);
+    return mesh;
+  }
+
   // ---- Partikler ----
-  spawnBreakParticles(wx, wy, wz, blockId, count = 14) {
-    const def = BLOCKS[blockId];
-    const tileIdx = this.atlas.tileIndex[def.tiles.side] ?? 0;
+  spawnTileParticles(x, y, z, tileIdx, count = 14, spread = 0.5) {
     const uv = tileUV(tileIdx);
     for (let i = 0; i < count; i++) {
       if (this.particles.length >= 500) break;
       this.particles.push({
-        pos: [wx + Math.random(), wy + Math.random(), wz + Math.random()],
+        pos: [x + (Math.random() - 0.5) * spread * 2, y + (Math.random() - 0.5) * spread * 2, z + (Math.random() - 0.5) * spread * 2],
         vel: [(Math.random() - 0.5) * 3.5, Math.random() * 3.5 + 1, (Math.random() - 0.5) * 3.5],
         life: 0.5 + Math.random() * 0.7,
         maxLife: 1.2,
@@ -488,6 +519,12 @@ export class Renderer {
         size: 0.10 + Math.random() * 0.08,
       });
     }
+  }
+
+  spawnBreakParticles(wx, wy, wz, blockId, count = 14) {
+    const def = BLOCKS[blockId];
+    const tileIdx = this.atlas.tileIndex[def.tiles.side] ?? 0;
+    this.spawnTileParticles(wx + 0.5, wy + 0.5, wz + 0.5, tileIdx, count, 0.5);
   }
 
   updateParticles(dt, world) {
@@ -602,6 +639,63 @@ export class Renderer {
       gl.drawElements(gl.TRIANGLES, m.count, gl.UNSIGNED_INT, 0);
     }
 
+    // --- Mobs ---
+    if (game.mobs && game.mobs.mobs.length) {
+      const cup = this.cubeProg;
+      gl.useProgram(cup.prog);
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, this.atlasTex);
+      gl.uniform1i(cup.uniforms.uAtlas, 0);
+      gl.uniformMatrix4fv(cup.uniforms.uViewProj, false, this.viewProj);
+      gl.uniform1f(cup.uniforms.uFogEnabled, 1);
+      gl.uniform3fv(cup.uniforms.uFogColor, fogColor);
+      gl.uniform1f(cup.uniforms.uFogNear, fogNear);
+      gl.uniform1f(cup.uniforms.uFogFar, fogFar);
+      gl.uniform3fv(cup.uniforms.uCamPos, camPos);
+      gl.uniform1f(cup.uniforms.uAlpha, 1);
+      gl.disable(gl.BLEND);
+      gl.depthMask(true);
+      const maxD2 = (rd * 16 + 24) * (rd * 16 + 24);
+      for (const mob of game.mobs.mobs) {
+        const ddx = mob.pos[0] - camPos[0], ddz = mob.pos[2] - camPos[2];
+        if (ddx * ddx + ddz * ddz > maxD2) continue;
+        // Lys på mob'ens position (samme formel som chunk-shaderen)
+        const sky = world.getLight(
+          Math.floor(mob.pos[0]), Math.floor(mob.pos[1] + mob.def.height * 0.5), Math.floor(mob.pos[2])) / 15;
+        const sun = 0.20 + 0.80 * day;
+        const br = Math.max(0.12, sky * sun + (1 - sky) * 0.13 + 0.05);
+        gl.uniform1f(cup.uniforms.uBrightness, br);
+        gl.uniform1f(cup.uniforms.uHurt, mob.hurtTime > 0 ? 0.55 : 0);
+        const base = mat4.create();
+        mat4.translate(base, base, mob.pos[0], mob.pos[1], mob.pos[2]);
+        mat4.rotateY(base, base, mob.yaw);
+        for (let pi = 0; pi < mob.def.parts.length; pi++) {
+          const part = mob.def.parts[pi];
+          const mesh = this.getMobMesh(mob.type, pi, part);
+          const m = mat4.create();
+          mat4.copy(m, base);
+          if (part.leg !== undefined || part.arm) {
+            // Rotér om pivot (hofte/skulder = øverste kant af kassen)
+            const pivY = part.off[1] + part.size[1] / 2;
+            let rot;
+            if (part.leg !== undefined) rot = Math.sin(mob.walkPhase + (part.leg ? Math.PI : 0)) * 0.55 * mob.moveAmount;
+            else rot = 1.25 + Math.sin(mob.walkPhase * 0.7) * 0.08;
+            mat4.translate(m, m, part.off[0], pivY, part.off[2]);
+            mat4.rotateX(m, m, rot);
+            mat4.translate(m, m, 0, part.off[1] - pivY, 0);
+          } else {
+            mat4.translate(m, m, part.off[0], part.off[1], part.off[2]);
+          }
+          mat4.scale(m, m, part.size[0], part.size[1], part.size[2]);
+          gl.uniformMatrix4fv(cup.uniforms.uModel, false, m);
+          gl.bindVertexArray(mesh.vao);
+          gl.drawElements(gl.TRIANGLES, mesh.count, gl.UNSIGNED_SHORT, 0);
+        }
+      }
+      gl.uniform1f(cup.uniforms.uHurt, 0);
+      gl.uniform1f(cup.uniforms.uFogEnabled, 0);
+    }
+
     // --- Skyer ---
     const clp = this.cloudProg;
     gl.useProgram(clp.prog);
@@ -682,6 +776,27 @@ export class Renderer {
     }
 
     // --- Blok-highlight + crack-overlay ---
+    if (game.targetMob) {
+      const mob = game.targetMob;
+      const a = mob.aabb();
+      const lp = this.lineProg;
+      gl.useProgram(lp.prog);
+      gl.enable(gl.BLEND);
+      gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+      gl.depthMask(false);
+      gl.uniformMatrix4fv(lp.uniforms.uViewProj, false, this.viewProj);
+      const model = mat4.create();
+      mat4.translate(model, model,
+        (a.min[0] + a.max[0]) / 2, (a.min[1] + a.max[1]) / 2, (a.min[2] + a.max[2]) / 2);
+      mat4.scale(model, model,
+        (a.max[0] - a.min[0]) + 0.12, (a.max[1] - a.min[1]) + 0.12, (a.max[2] - a.min[2]) + 0.12);
+      gl.uniformMatrix4fv(lp.uniforms.uModel, false, model);
+      gl.uniform4f(lp.uniforms.uColor, 0.7, 0.1, 0.1, 0.6);
+      gl.bindVertexArray(this.lineVao);
+      gl.drawArrays(gl.LINES, 0, this.lineCount);
+      gl.depthMask(true);
+      gl.disable(gl.BLEND);
+    }
     if (game.target) {
       const t = game.target;
       const lp = this.lineProg;

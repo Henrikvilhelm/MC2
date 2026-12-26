@@ -12,6 +12,7 @@ import { Sfx, materialOf } from './audio.js';
 import { saveGame, loadGame, clearSave } from './save.js';
 import { generateMeshData, CHUNK } from './chunk.js';
 import { runTests } from './tests.js';
+import { MobManager, Mob, MOB_TYPES } from './mobs.js';
 
 function parseSeed(str) {
   if (!str || !str.trim()) return (Math.random() * 0x7fffffff) | 0;
@@ -109,9 +110,12 @@ class Game {
       this.ui.toastMsg('Du døde! Genoplivet ved spawn.');
     };
     this.target = null;
+    this.targetMob = null;
+    this.lastMobAttack = 0;
     this.breakProgress = 0;
     this.mouseLeft = false;
     this.mouseRight = false;
+    this.mobs = new MobManager(this.world);
   }
 
   pregenerate() {
@@ -284,8 +288,11 @@ class Game {
       if (!this.locked && !this.params.has('play')) { this.requestLock(); return; }
       if (e.button === 0) {
         this.mouseLeft = true;
-        // Kreativ: ødelæg med det samme ved klik
-        if (this.player.mode === 'creative' && this.target && this.elapsed - this.lastBreakTime > 0.18) {
+        // Øjeblikkelig reaktion ved klik
+        if (this.targetMob && this.elapsed - this.lastMobAttack > 0.35) {
+          this.lastMobAttack = this.elapsed;
+          this.attackMob(this.targetMob, this.player.getLookDir());
+        } else if (this.player.mode === 'creative' && this.target && !this.targetMob && this.elapsed - this.lastBreakTime > 0.18) {
           this.lastBreakTime = this.elapsed;
           this.breakBlock(this.target);
         }
@@ -393,7 +400,7 @@ class Game {
 
   placeBlock() {
     const hit = this.target;
-    if (!hit || !this.inventory) return;
+    if (!hit || !this.inventory || this.targetMob) return;
     const px = hit.x + hit.nx, py = hit.y + hit.ny, pz = hit.z + hit.nz;
     if (py < 0 || py >= 64) return;
     const existing = this.world.getBlock(px, py, pz);
@@ -417,11 +424,29 @@ class Game {
     }
   }
 
+  attackMob(mob, dir) {
+    const dmg = this.player.mode === 'creative' ? 10 : 2;
+    mob.damage(dmg, this, dir);
+    this.player.swing = 1;
+    this.sfx.dig('stone');
+  }
+
+  onMobDeath(mob) {
+    if (this.renderer) {
+      const tileIdx = this.atlas.tileIndex[mob.def.parts[0].tile] ?? 0;
+      this.renderer.spawnTileParticles(
+        mob.pos[0], mob.pos[1] + mob.def.height * 0.5, mob.pos[2], tileIdx, 22, mob.def.width * 0.6);
+    }
+    this.sfx.breakBlock('leaves');
+  }
+
   updateTargeting(dt) {
     const eye = this.player.getEye();
     const dir = this.player.getLookDir();
     const hit = this.world.raycast(eye, dir, 5.5);
     this.target = hit;
+    const mobHit = this.mobs ? this.mobs.raycastMobs(eye, dir, 5.5) : null;
+    this.targetMob = (mobHit && (!hit || mobHit.t < hit.t)) ? mobHit.mob : null;
 
     // Hold højre museknap for at placere flere
     if (this.mouseRight && this.elapsed - this.lastPlaceTime > 0.22) {
@@ -429,29 +454,46 @@ class Game {
       this.placeBlock();
     }
 
-    if (this.mouseLeft && hit && this.state === 'playing') {
-      const key = hit.x + ',' + hit.y + ',' + hit.z;
-      if (key !== this.breakTargetKey) { this.breakTargetKey = key; this.breakProgress = 0; }
-      const def = BLOCKS[hit.id];
-      if (this.player.mode === 'creative') {
-        if (this.elapsed - this.lastBreakTime > 0.18) {
-          this.lastBreakTime = this.elapsed;
-          this.breakBlock(hit);
+    if (this.mouseLeft && this.state === 'playing') {
+      // Angrib mob først (hvis den er nærmere end blokken)
+      if (this.targetMob) {
+        if (this.elapsed - this.lastMobAttack > 0.35) {
+          this.lastMobAttack = this.elapsed;
+          this.attackMob(this.targetMob, dir);
         }
         this.ui.breakbar(false, 0);
-      } else if (def.hardness !== Infinity) {
-        this.breakProgress += dt / def.hardness;
-        this.sfx.dig(materialOf(hit.id, BLOCKS));
-        if (this.renderer && Math.random() < dt * 10) {
-          this.renderer.spawnBreakParticles(hit.x, hit.y, hit.z, hit.id, 2);
+        this.breakProgress = 0;
+        this.breakTargetKey = null;
+        return;
+      }
+      if (hit) {
+        const key = hit.x + ',' + hit.y + ',' + hit.z;
+        if (key !== this.breakTargetKey) { this.breakTargetKey = key; this.breakProgress = 0; }
+        const def = BLOCKS[hit.id];
+        if (this.player.mode === 'creative') {
+          if (this.elapsed - this.lastBreakTime > 0.18) {
+            this.lastBreakTime = this.elapsed;
+            this.breakBlock(hit);
+          }
+          this.ui.breakbar(false, 0);
+        } else if (def.hardness !== Infinity) {
+          this.breakProgress += dt / def.hardness;
+          this.sfx.dig(materialOf(hit.id, BLOCKS));
+          if (this.renderer && Math.random() < dt * 10) {
+            this.renderer.spawnBreakParticles(hit.x, hit.y, hit.z, hit.id, 2);
+          }
+          if (this.breakProgress >= 1) {
+            this.breakBlock(hit);
+            this.breakProgress = 0;
+            this.breakTargetKey = null;
+          }
+          this.ui.breakbar(true, this.breakProgress);
+        } else {
+          this.ui.breakbar(false, 0);
         }
-        if (this.breakProgress >= 1) {
-          this.breakBlock(hit);
-          this.breakProgress = 0;
-          this.breakTargetKey = null;
-        }
-        this.ui.breakbar(true, this.breakProgress);
       } else {
+        this.breakProgress = 0;
+        this.breakTargetKey = null;
         this.ui.breakbar(false, 0);
       }
     } else {
@@ -531,6 +573,9 @@ class Game {
       if (this.player.inWater && !this.wasInWater) this.sfx.splash();
       this.wasInWater = this.player.inWater;
 
+      // Mobs
+      if (this.mobs) this.mobs.update(dt, this);
+
       this.updateTargeting(dt);
 
       // Autosave
@@ -567,15 +612,18 @@ class Game {
       `Mode: ${p.mode}${p.flying ? ' (flyver)' : ''}  Tid: ${hh}:${mm}`,
       `Seed: ${this.world.seed}`,
       t ? `Kigger på: ${BLOCKS[t.id].name} (${t.x}, ${t.y}, ${t.z})` : 'Kigger på: -',
-      `Chunks: ${this.world.chunks.size}  Partikler: ${this.renderer ? this.renderer.particles.length : 0}`,
+      this.targetMob ? `Mob: ${this.targetMob.def.name} (${this.targetMob.health} hp)` : '',
+      `Chunks: ${this.world.chunks.size}  Mobs: ${this.mobs ? this.mobs.mobs.length : 0}  Partikler: ${this.renderer ? this.renderer.particles.length : 0}`,
     ];
-    this.ui.updateDebug(lines.join('\n'));
+    this.ui.updateDebug(lines.filter(Boolean).join('\n'));
   }
 }
 
 window.addEventListener('DOMContentLoaded', () => {
   try {
     window.game = new Game();
+    // Debug/test-hook
+    window.MC2 = { Mob, MOB_TYPES };
   } catch (e) {
     window.__errors.push('Init: ' + (e.stack || e.message));
     const el = document.getElementById('err');

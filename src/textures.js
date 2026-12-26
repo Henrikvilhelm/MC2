@@ -178,6 +178,33 @@ const PAINTERS = {
   crack1: (p) => crackStage(p, 0.5),
   crack2: (p) => crackStage(p, 0.75),
   crack3: (p) => crackStage(p, 1.0),
+
+  // ---- Mob-teksturer ----
+  pig: (p) => { p.fill(C(238, 155, 155)); p.vary(0.07); p.speckle(null, 25, [C(222, 138, 138), C(248, 172, 172)]); },
+  wool: (p) => {
+    p.fill(C(232, 232, 226)); p.vary(0.05);
+    for (let i = 0; i < 7; i++) p.blob(Math.floor(p.rng() * 16), Math.floor(p.rng() * 16), 2 + p.rng() * 2, C(212, 212, 205));
+    p.vary(0.04);
+  },
+  cow: (p) => {
+    p.fill(C(105, 72, 48)); p.vary(0.08);
+    p.blob(4, 4, 3, C(235, 235, 235)); p.blob(11, 10, 3.5, C(235, 235, 235)); p.blob(6, 13, 2, C(228, 228, 228));
+  },
+  chicken: (p) => { p.fill(C(248, 248, 248)); p.vary(0.03); p.speckle(null, 10, [C(236, 236, 236)]); },
+  beak: (p) => { p.fill(C(240, 162, 40)); p.vary(0.08); },
+  zombie_skin: (p) => { p.fill(C(74, 140, 96)); p.vary(0.1); p.speckle(null, 25, [C(60, 120, 84), C(88, 155, 110), C(52, 105, 76)]); },
+  zombie_shirt: (p) => {
+    p.fill(C(46, 150, 150)); p.vary(0.1);
+    p.speckle(null, 20, [C(30, 110, 110), C(60, 170, 170)]);
+    p.rect(3, 12, 6, 14, C(74, 140, 96)); // revet hul
+  },
+  zombie_pants: (p) => { p.fill(C(60, 60, 110)); p.vary(0.08); p.speckle(null, 15, [C(48, 48, 92)]); },
+  zombie_face: (p) => {
+    PAINTERS.zombie_skin(p);
+    p.rect(3, 5, 5, 7, C(20, 40, 30));   // øjne
+    p.rect(10, 5, 12, 7, C(20, 40, 30));
+    p.rect(4, 11, 11, 12, C(30, 60, 45)); // mund
+  },
 };
 
 function oreBlobs(p, color, count) {

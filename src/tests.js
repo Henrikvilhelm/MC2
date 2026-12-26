@@ -8,6 +8,7 @@ import { generateMeshData, CHUNK, WORLD_H, Chunk } from './chunk.js';
 import { buildAtlas } from './textures.js';
 import { BLOCKS, B } from './blocks.js';
 import { vec3 } from './math.js';
+import { MobManager, Mob, rayAABB } from './mobs.js';
 
 export function runTests(game) {
   const results = [];
@@ -238,6 +239,54 @@ export function runTests(game) {
         assert(t && tileIndex[t] !== undefined, `blok ${def.name} mangler tile '${t}' (${k})`);
       }
     }
+  });
+
+  test('Mobs: rayAABB og stabil fysik', () => {
+    const t = rayAABB([0, 0, 0], [1, 0, 0], [2, -1, -1], [3, 1, 1]);
+    assert(t !== null && Math.abs(t - 2) < 1e-6, 'rayAABB skal ramme ved t=2, fik ' + t);
+    assert(rayAABB([0, 0, 0], [-1, 0, 0], [2, -1, -1], [3, 1, 1]) === null, 'rayAABB bagud skal misse');
+
+    const w = new World(999);
+    w.tileIndex = tileIndex;
+    const spawn = w.findSpawn();
+    const pcx = Math.floor(spawn[0] / CHUNK), pcz = Math.floor(spawn[2] / CHUNK);
+    for (let dz = -1; dz <= 1; dz++)
+      for (let dx = -1; dx <= 1; dx++)
+        w.ensureChunk(pcx + dx, pcz + dz);
+    const mm = new MobManager(w);
+    const p = new Player(w);
+    p.teleport(spawn[0], spawn[1], spawn[2]);
+    const fakeGame = { world: w, player: p, sky: { day: 1 }, renderer: null };
+    const pig = new Mob('pig', spawn[0] + 2, spawn[1] + 3, spawn[2]);
+    mm.mobs.push(pig);
+    for (let i = 0; i < 180; i++) mm.update(1 / 60, fakeGame);
+    assert(isFinite(pig.pos[0]) && isFinite(pig.pos[1]) && isFinite(pig.pos[2]), 'NaN i mob-position');
+    assert(pig.pos[1] > 0 && pig.pos[1] < WORLD_H, 'mob ude af verden: y=' + pig.pos[1]);
+  });
+
+  test('Mobs: zombie angriber spiller om natten', () => {
+    const w = new World(998);
+    w.tileIndex = tileIndex;
+    const spawn = w.findSpawn();
+    const pcx = Math.floor(spawn[0] / CHUNK), pcz = Math.floor(spawn[2] / CHUNK);
+    for (let dz = -1; dz <= 1; dz++)
+      for (let dx = -1; dx <= 1; dx++)
+        w.ensureChunk(pcx + dx, pcz + dz);
+    const mm = new MobManager(w);
+    const p = new Player(w);
+    p.mode = 'survival';
+    p.teleport(spawn[0], spawn[1], spawn[2]);
+    const fakeGame = { world: w, player: p, sky: { day: 0.1 }, renderer: null };
+    const z = new Mob('zombie', p.pos[0] + 1.2, p.pos[1], p.pos[2]);
+    mm.mobs.push(z);
+    const hp0 = p.health;
+    for (let i = 0; i < 300; i++) mm.update(1 / 60, fakeGame);
+    assert(p.health < hp0, 'zombie skal skade spilleren (hp ' + hp0 + ' -> ' + p.health + ')');
+    // Dagslys brænder zombien
+    fakeGame.sky.day = 1.0;
+    const zh0 = z.health;
+    for (let i = 0; i < 120; i++) mm.update(1 / 60, fakeGame);
+    assert(z.health < zh0 || z.dead, 'zombie skal tage skade i dagslys');
   });
 
   return results;
