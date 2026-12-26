@@ -3,7 +3,8 @@
 import { BLOCKS, CREATIVE_BLOCKS } from './blocks.js';
 import { drawBlockIcon } from './textures.js';
 import { HOTBAR_SIZE, STORAGE_SIZE, MAX_STACK } from './inventory.js';
-import { getItemDef, drawItemIcon, CREATIVE_ITEMS } from './items.js';
+import { getItemDef, drawItemIcon, CREATIVE_ITEMS, toolMaxDur } from './items.js';
+import { COOK_TIME } from './recipes.js';
 
 const HEART_PX = [
   ' XX XX ',
@@ -13,6 +14,18 @@ const HEART_PX = [
   ' XXXXX ',
   '  XXX  ',
   '   X   ',
+];
+
+const HUNGER_PX = [
+  '  XXX  ',
+  ' XXXXX ',
+  'XXXXXXX',
+  'XXXXXXX',
+  ' XXXXX ',
+  '  XXX  ',
+  '  XX   ',
+  '  X    ',
+  '  X    ',
 ];
 
 export class UI {
@@ -26,6 +39,7 @@ export class UI {
       invTitle: document.getElementById('inv-title'),
       hotbar: document.getElementById('hotbar'),
       hearts: document.getElementById('hearts'),
+      hunger: document.getElementById('hunger'),
       debug: document.getElementById('debug'),
       breakbar: document.getElementById('breakbar'),
       breakbarFill: document.getElementById('breakbar-fill'),
@@ -44,6 +58,7 @@ export class UI {
     };
     this.slots = [];
     this.heartEls = [];
+    this.hungerEls = [];
     this.debugOn = false;
     this.cursorStack = null;
     this.selNameTimer = null;
@@ -59,9 +74,12 @@ export class UI {
       cv.width = cv.height = 48;
       const count = document.createElement('span');
       count.className = 'count';
-      d.appendChild(cv); d.appendChild(count);
+      const dur = document.createElement('div');
+      dur.className = 'durbar hidden';
+      dur.appendChild(document.createElement('div'));
+      d.appendChild(cv); d.appendChild(count); d.appendChild(dur);
       this.el.hotbar.appendChild(d);
-      this.slots.push({ div: d, canvas: cv, count });
+      this.slots.push({ div: d, canvas: cv, count, dur });
     }
     // Hjerter
     for (let i = 0; i < 10; i++) {
@@ -70,6 +88,16 @@ export class UI {
       cv.className = 'heart';
       this.el.hearts.appendChild(cv);
       this.heartEls.push(cv);
+    }
+    // Sult (kølle-ikoner)
+    if (this.el.hunger) {
+      for (let i = 0; i < 10; i++) {
+        const cv = document.createElement('canvas');
+        cv.width = cv.height = 18;
+        cv.className = 'heart';
+        this.el.hunger.appendChild(cv);
+        this.hungerEls.push(cv);
+      }
     }
     // Toast
     this.toast = document.createElement('div');
@@ -104,6 +132,7 @@ export class UI {
 
     this.refreshHotbar();
     this.refreshHearts();
+    this.refreshHunger();
   }
 
   // Tegner et stack-ikon (blok eller item) på et canvas
@@ -128,9 +157,49 @@ export class UI {
       } else {
         s.count.textContent = '';
       }
+      // Holdbarheds-bjælke på værktøj
+      this.updateDurBar(s.dur, stack);
       s.div.classList.toggle('selected', i === inv.selected);
     }
     this.updateHand();
+  }
+
+  // Opdatér holdbarheds-bjælke under et slot-ikon
+  updateDurBar(durEl, stack) {
+    if (!durEl) return;
+    const max = stack ? toolMaxDur(stack.id) : 0;
+    if (stack && stack.dur != null && stack.dur !== Infinity && max > 0) {
+      const pct = Math.max(0, Math.min(1, stack.dur / max));
+      durEl.classList.remove('hidden');
+      const fill = durEl.firstChild;
+      fill.style.width = (pct * 100) + '%';
+      fill.style.background = pct > 0.5 ? '#7ddf64' : pct > 0.25 ? '#e8c040' : '#e05050';
+    } else {
+      durEl.classList.add('hidden');
+    }
+  }
+
+  refreshHunger() {
+    const p = this.game.player;
+    if (!p || !this.el.hunger) return;
+    const h = p.hunger;
+    this.hungerEls.forEach((cv, i) => {
+      const ctx = cv.getContext('2d');
+      ctx.clearRect(0, 0, 18, 18);
+      const val = h - i * 2;
+      const scale = 2.2, ox = 1.3, oy = 1.5;
+      for (let y = 0; y < HUNGER_PX.length; y++) {
+        for (let x = 0; x < 7; x++) {
+          if (HUNGER_PX[y][x] !== 'X') continue;
+          let color = '#3d3d3d';
+          if (val >= 2) color = '#c87a3a';
+          else if (val === 1 && x < 3) color = '#c87a3a';
+          ctx.fillStyle = color;
+          ctx.fillRect(ox + x * scale, oy + y * scale, scale, scale);
+        }
+      }
+    });
+    this.el.hunger.style.display = (p.mode === 'survival') ? 'flex' : 'none';
   }
 
   // Hånd-item: 2D-ikon for items (blokke renderes som 3D-kube af renderer)
@@ -279,6 +348,18 @@ export class UI {
     if (stack) {
       this.drawStackIcon(cv, stack);
       if (stack.count !== Infinity && stack.count > 1) count.textContent = stack.count;
+      // Holdbarheds-bjælke
+      const max = toolMaxDur(stack.id);
+      if (stack.dur != null && stack.dur !== Infinity && max > 0) {
+        const bar = document.createElement('div');
+        bar.className = 'durbar';
+        const fill = document.createElement('div');
+        const pct = Math.max(0, Math.min(1, stack.dur / max));
+        fill.style.width = (pct * 100) + '%';
+        fill.style.background = pct > 0.5 ? '#7ddf64' : pct > 0.25 ? '#e8c040' : '#e05050';
+        bar.appendChild(fill);
+        d.appendChild(bar);
+      }
     }
     d.addEventListener('click', onClick);
     return d;
@@ -422,6 +503,99 @@ export class UI {
     this.game.sfx.click();
     if (refreshFn) refreshFn();
     else { this.buildInventory(); this.refreshHotbar(); }
+    this.updateCursorEl();
+  }
+
+  // ---- Ovn-overlay ----
+  openFurnace() {
+    this.cursorStack = null;
+    this.cursorEl.style.display = 'none';
+    this.buildFurnace();
+    document.getElementById('furnace').classList.remove('hidden');
+    this.showHud(false);
+  }
+
+  closeFurnace() {
+    this.cursorEl.style.display = 'none';
+    document.getElementById('furnace').classList.add('hidden');
+    this.showHud(true);
+    this.refreshHotbar();
+  }
+
+  buildFurnace() {
+    const game = this.game;
+    const st = game.furnaceState();
+    const body = document.getElementById('furnace-body');
+    if (!st || !body) return;
+    body.innerHTML = '';
+    const mk = (stack, which, label) => {
+      const wrap = document.createElement('div');
+      wrap.style.textAlign = 'center';
+      const lbl = document.createElement('div');
+      lbl.className = 'inv-label';
+      lbl.textContent = label;
+      wrap.appendChild(lbl);
+      wrap.appendChild(this.makeSlotEl(stack, () => game.furnaceSlotClick(which)));
+      return wrap;
+    };
+    const row = document.createElement('div');
+    row.className = 'craft-row';
+    // Venstre kolonne: input over brændsel
+    const left = document.createElement('div');
+    left.style.display = 'flex';
+    left.style.flexDirection = 'column';
+    left.style.gap = '10px';
+    left.appendChild(mk(st.input, 'input', 'Smelt'));
+    left.appendChild(mk(st.fuel, 'fuel', 'Brændsel'));
+    row.appendChild(left);
+    // Midte: flamme + pil + fremskridt
+    const mid = document.createElement('div');
+    mid.style.display = 'flex';
+    mid.style.flexDirection = 'column';
+    mid.style.alignItems = 'center';
+    mid.style.gap = '6px';
+    const flame = document.createElement('div');
+    flame.className = 'furnace-flame' + (st.burn > 0 ? ' on' : '');
+    const arrow = document.createElement('div');
+    arrow.className = 'craft-arrow';
+    arrow.textContent = '→';
+    const prog = document.createElement('div');
+    prog.className = 'furnace-cookbar';
+    const progFill = document.createElement('div');
+    progFill.style.width = Math.round(100 * Math.min(1, st.cook / COOK_TIME)) + '%';
+    prog.appendChild(progFill);
+    mid.appendChild(flame);
+    mid.appendChild(arrow);
+    mid.appendChild(prog);
+    row.appendChild(mid);
+    row.appendChild(mk(st.output, 'output', 'Resultat'));
+    body.appendChild(row);
+    // Spillerens inventory nedenunder
+    const inv = game.inventory;
+    const lbl = document.createElement('div');
+    lbl.className = 'inv-label';
+    lbl.style.marginTop = '14px';
+    lbl.textContent = 'Inventory';
+    body.appendChild(lbl);
+    const storageGrid = document.createElement('div');
+    storageGrid.className = 'inv-grid';
+    for (let i = 0; i < STORAGE_SIZE; i++) {
+      storageGrid.appendChild(this.makeSlotEl(inv.storage[i], () => {
+        this.slotClick(inv.storage, i, () => this.buildFurnace());
+      }));
+    }
+    const hotbarRow = document.createElement('div');
+    hotbarRow.className = 'inv-grid';
+    hotbarRow.style.marginTop = '6px';
+    for (let i = 0; i < HOTBAR_SIZE; i++) {
+      const el = this.makeSlotEl(inv.hotbar[i], () => {
+        this.slotClick(inv.hotbar, i, () => this.buildFurnace());
+      });
+      if (i === inv.selected) el.classList.add('selected');
+      hotbarRow.appendChild(el);
+    }
+    body.appendChild(storageGrid);
+    body.appendChild(hotbarRow);
     this.updateCursorEl();
   }
 

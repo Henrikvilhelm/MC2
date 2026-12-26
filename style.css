@@ -53,6 +53,29 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #000; font-f
 }
 #hearts { display: flex; gap: 3px; height: 20px; }
 #hearts .heart { width: 18px; height: 18px; }
+#hunger { display: flex; gap: 3px; height: 20px; }
+#hunger .heart { width: 18px; height: 18px; }
+
+/* Holdbarheds-bjælke under værktøjs-ikoner */
+.durbar {
+  position: absolute; left: 4px; right: 4px; bottom: 3px; height: 4px;
+  background: rgba(0,0,0,.55); border-radius: 2px; overflow: hidden; pointer-events: none;
+}
+.durbar > div { height: 100%; }
+
+/* Ovn-UI */
+.furnace-flame {
+  width: 18px; height: 18px; border-radius: 50%;
+  background: #4a4a4a; border: 2px solid #2a2a2a;
+}
+.furnace-flame.on {
+  background: radial-gradient(circle at 50% 65%, #ffe080 0%, #ff9020 55%, #c05010 100%);
+  border-color: #ffb040; box-shadow: 0 0 10px rgba(255, 150, 40, .8);
+}
+.furnace-cookbar {
+  width: 52px; height: 6px; background: rgba(0,0,0,.5); border-radius: 3px; overflow: hidden;
+}
+.furnace-cookbar > div { height: 100%; background: #ffb040; transition: width .2s; }
 #hotbar { display: flex; gap: 4px; padding: 4px; background: rgba(0,0,0,.35); border-radius: 8px; }
 .slot {
   width: 52px; height: 52px; background: rgba(255,255,255,.12);
@@ -125,6 +148,7 @@ input[type=text] { width: 130px; }
 #craft-result .slot { border-color: #7ddf64; background: rgba(125,223,100,.12); }
 #craft-inv { display: flex; flex-direction: column; gap: 6px; align-items: center; }
 #craft-inv .inv-grid { grid-template-columns: repeat(9, 52px); }
+#furnace-body .inv-grid { grid-template-columns: repeat(9, 52px); }
 
 /* ---------- Hånd-item (2D-ikon for items der ikke er blokke) ---------- */
 #handitem {

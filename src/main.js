@@ -14,8 +14,9 @@ import { saveGame, loadGame, clearSave } from './save.js';
 import { generateMeshData, CHUNK, WORLD_H } from './chunk.js';
 import { runTests } from './tests.js';
 import { MobManager, Mob, MOB_TYPES } from './mobs.js';
-import { getItemDef, isPlaceableBlock, I, TIER_ORDER, CREATIVE_ITEMS } from './items.js';
-import { matchRecipe, consumeGrid } from './recipes.js';
+import { getItemDef, isPlaceableBlock, I, TIER_ORDER, CREATIVE_ITEMS, toolMaxDur } from './items.js';
+import { matchRecipe, consumeGrid, SMELTING, FUELS } from './recipes.js';
+import { tickFurnace, createFurnaceState, isSmeltable, isFuel } from './furnace.js';
 import { detectPortalFrame } from './portal.js';
 
 function parseSeed(str) {
@@ -73,6 +74,9 @@ class Game {
     this.pendingEdits = null;
     this.craft = { grid: new Array(9).fill(null), result: null };
     this.invCraft = { grid: new Array(4).fill(null), result: null };
+    this.furnaceOpen = null;      // posKey på åben ovn (state 'furnace')
+    this.eatCooldown = 0;
+    this.furnaceUiTimer = 0;
     this.pendingTasks = [];
     this.portalTimer = 0;
     this.travelCooldown = 0;
@@ -124,6 +128,7 @@ class Game {
       const w = new World(seed, dim);
       w.tileIndex = this.atlas.tileIndex;
       if (this.pendingEdits && this.pendingEdits[dim]) w.loadEdits(this.pendingEdits[dim]);
+      if (this.pendingFurnaces && this.pendingFurnaces[dim]) w.loadFurnaces(this.pendingFurnaces[dim]);
       this.worlds[dim] = w;
     }
     return this.worlds[dim];
@@ -139,6 +144,7 @@ class Game {
     this.worlds = {};
     this.mobsByDim = {};
     this.pendingEdits = (save && save.edits) || null;
+    this.pendingFurnaces = (save && save.furnaces) || null;
     this.dim = (save && save.dim) || 'overworld';
     this.dimPositions = (save && save.dimPositions) || {};
     this.world = this.getOrCreateWorld(this.dim);
@@ -147,6 +153,7 @@ class Game {
     this.player.onDeath = () => {
       this.player.respawn();
       this.ui.refreshHearts();
+      this.ui.refreshHunger();
       this.ui.toastMsg('Du døde! Genoplivet ved spawn.');
     };
     this.mobs = this.getMobs(this.dim);
@@ -157,6 +164,8 @@ class Game {
     this.mouseRight = false;
     this.craft = { grid: new Array(9).fill(null), result: null };
     this.invCraft = { grid: new Array(4).fill(null), result: null };
+    this.furnaceOpen = null;
+    this.eatCooldown = 0;
     this.pendingTasks = [];
     this.portalTimer = 0;
     this.travelCooldown = 0;
@@ -313,9 +322,11 @@ class Game {
       if (e.code === 'F3') { e.preventDefault(); this.ui.toggleDebug(); }
       else if (e.code === 'KeyE') {
         if (this.state === 'crafting') this.closeCrafting();
+        else if (this.state === 'furnace') this.closeFurnace();
         else this.toggleInventory();
       }
       else if (e.code === 'Escape' && this.state === 'crafting') { this.closeCrafting(); }
+      else if (e.code === 'Escape' && this.state === 'furnace') { this.closeFurnace(); }
       else if (e.code === 'KeyF' && this.state === 'playing' && this.player && this.player.mode === 'creative') {
         this.player.flying = !this.player.flying;
         this.player.vel[1] = 0;
@@ -467,29 +478,78 @@ class Game {
     if (!id || BLOCKS[id].hardness === Infinity) return;
     const def = BLOCKS[id];
     const info = this.player.mode === 'survival' ? this.breakInfo(def) : { canDrop: false };
+    // Tøm ovnen (input/brændsel/output) før den fjernes
+    if (id === B.FURNACE || id === B.FURNACE_LIT) this.spillFurnace(hit.x, hit.y, hit.z);
     this.world.setBlock(hit.x, hit.y, hit.z, 0);
     if (this.renderer) this.renderer.spawnBreakParticles(hit.x, hit.y, hit.z, id, 16);
     this.sfx.breakBlock(materialOf(id, BLOCKS));
-    if (this.player.mode === 'survival' && info.canDrop && def.drop) {
+    if (this.player.mode === 'survival' && info.canDrop) {
       let dropId = def.drop, count = def.dropCount || 1;
       if (def.dropAlt && Math.random() < def.dropAlt.chance) { dropId = def.dropAlt.id; count = 1; }
-      this.inventory.addItem(dropId, count);
-      this.sfx.pickup();
+      if (dropId) {
+        this.inventory.addItem(dropId, count);
+        this.sfx.pickup();
+      }
+      this.useToolDurability(false);
       this.ui.refreshHotbar();
     }
     this.player.swing = 1;
   }
 
+  // Tøm en ovns indhold ud i inventory og fjern dens tilstand
+  spillFurnace(x, y, z) {
+    const key = World.posKey(x, y, z);
+    const st = this.world.furnaces.get(key);
+    this.world.furnaces.delete(key);
+    if (!st) return;
+    for (const s of [st.input, st.fuel, st.output]) {
+      if (s && s.count > 0) this.inventory.addItem(s.id, s.count);
+    }
+  }
+
+  // Slide på det valgte værktøj; det går i stykker ved 0
+  useToolDurability(isSword) {
+    if (this.player.mode !== 'survival') return;
+    const stack = this.inventory.selectedItem();
+    if (!stack || stack.dur == null || stack.dur === Infinity) return;
+    const def = getItemDef(stack.id);
+    if (!def.tool) return;
+    if (isSword !== (def.tool.kind === 'sword')) return;
+    stack.dur--;
+    if (stack.dur <= 0) {
+      this.inventory.hotbar[this.inventory.selected] = null;
+      this.ui.toastMsg(def.name + ' gik i stykker!');
+      this.sfx.breakBlock('stone');
+    }
+    this.ui.refreshHotbar();
+  }
+
   onRightClick() {
     const hit = this.target;
-    if (!hit || this.targetMob || !this.inventory) return;
-    const held = this.inventory.selectedItem();
+    const held = this.inventory ? this.inventory.selectedItem() : null;
     const heldDef = held ? getItemDef(held.id) : null;
-    const targetDef = BLOCKS[hit.id];
     const sneaking = !!(this.keys['ShiftLeft'] || this.keys['ShiftRight']);
-    if (targetDef.interactive && (!heldDef || !heldDef.isBlock || sneaking)) {
+    // Interaktion med blok foran (ovn, crafting-bord, håndtag, portal...) har prioritet
+    if (hit && !this.targetMob && BLOCKS[hit.id].interactive && (!heldDef || !heldDef.isBlock || sneaking)) {
       if (this.interact(hit)) return;
     }
+    // Spis mad (virker også når man ikke sigter på en blok)
+    if (heldDef && heldDef.food && this.player.mode === 'survival' && this.eatCooldown <= 0 && !this.targetMob) {
+      if (this.player.hunger >= this.player.maxHunger) {
+        this.eatCooldown = 0.6;
+        this.ui.toastMsg('Du er ikke sulten');
+        return;
+      }
+      this.eatCooldown = 0.9;
+      this.inventory.consumeSelected();
+      this.player.eat(heldDef.food.hunger);
+      this.sfx.eat();
+      this.player.swing = 1;
+      this.ui.refreshHotbar();
+      this.ui.refreshHunger();
+      return;
+    }
+    if (!hit || this.targetMob || !this.inventory) return;
     this.placeBlock();
   }
 
@@ -499,6 +559,9 @@ class Game {
     switch (def.interactive) {
       case 'table':
         this.openCrafting();
+        return true;
+      case 'furnace':
+        this.openFurnace(hit);
         return true;
       case 'lever': {
         const newId = hit.id === B.LEVER_ON ? B.LEVER_OFF : B.LEVER_ON;
@@ -550,6 +613,9 @@ class Game {
     // Cross/wire-blokke kræver fast støtte nedenunder
     if (def.needsSupport && !BLOCKS[this.world.getBlock(px, py - 1, pz)].solid) return;
     if (this.world.setBlock(px, py, pz, item.id)) {
+      if (item.id === B.FURNACE) {
+        this.world.furnaces.set(World.posKey(px, py, pz), createFurnaceState());
+      }
       this.inventory.consumeSelected();
       this.sfx.place();
       this.player.swing = 1;
@@ -565,6 +631,7 @@ class Game {
     else if (heldDef && heldDef.tool && heldDef.tool.kind === 'sword') dmg = heldDef.tool.damage;
     else if (heldDef && heldDef.tool) dmg = 2.5;
     mob.damage(dmg, this, dir);
+    this.useToolDurability(true);
     this.player.swing = 1;
     this.sfx.dig('stone');
   }
@@ -678,6 +745,101 @@ class Game {
     }
   }
 
+  // ---- Ovn ----
+  openFurnace(hit) {
+    if (this.state !== 'playing') return;
+    this.state = 'furnace';
+    this.furnaceOpen = World.posKey(hit.x, hit.y, hit.z);
+    this.keys = {};
+    this.mouseLeft = false;
+    this.mouseRight = false;
+    if (document.pointerLockElement) document.exitPointerLock();
+    this.ui.openFurnace();
+  }
+
+  closeFurnace() {
+    if (this.state !== 'furnace') return;
+    const cur = this.ui.cursorStack;
+    if (cur) {
+      const rest = this.inventory.addItem(cur.id, cur.count === Infinity ? 1 : cur.count);
+      if (rest > 0) this.ui.toastMsg('Inventory fuld — item tabt');
+      this.ui.cursorStack = null;
+    }
+    this.furnaceOpen = null;
+    this.state = 'playing';
+    this.ui.closeFurnace();
+    this.ui.showHud(true);
+    this.requestLock();
+  }
+
+  furnaceState() {
+    return this.furnaceOpen ? this.world.furnaces.get(this.furnaceOpen) : null;
+  }
+
+  furnaceSlotClick(which) {
+    const st = this.furnaceState();
+    if (!st) return;
+    const cur = this.ui.cursorStack;
+    const slot = st[which];
+    if (which === 'output') {
+      // Output: kun tag imod
+      if (!slot) return;
+      if (!cur) { this.ui.cursorStack = slot; st.output = null; }
+      else if (cur.id === slot.id && cur.count !== Infinity && cur.count + slot.count <= 64) {
+        cur.count += slot.count;
+        st.output = null;
+      } else return;
+    } else {
+      if (!cur && !slot) return;
+      if (cur && !slot) {
+        const ok = which === 'input' ? isSmeltable(cur.id) : isFuel(cur.id);
+        if (!ok) {
+          this.ui.toastMsg(which === 'input' ? 'Det kan ikke smeltes' : 'Det kan ikke brænde');
+          return;
+        }
+      }
+      if (!cur) { this.ui.cursorStack = slot; st[which] = null; }
+      else if (!slot) { st[which] = cur; this.ui.cursorStack = null; }
+      else if (slot.id === cur.id && slot.count !== Infinity && cur.count !== Infinity) {
+        const total = slot.count + cur.count;
+        if (total <= 64) { slot.count = total; this.ui.cursorStack = null; }
+        else { slot.count = 64; cur.count = total - 64; }
+      } else { st[which] = cur; this.ui.cursorStack = slot; }
+    }
+    this.sfx.click();
+    this.ui.buildFurnace();
+    this.ui.refreshHotbar();
+    this.ui.updateCursorEl();
+  }
+
+  // Tik alle ovne nær spilleren (køring, brændsel, smelting)
+  tickFurnaces(dt) {
+    if (!this.world || !this.world.furnaces.size) return;
+    const px = this.player.pos[0], pz = this.player.pos[2];
+    for (const [key, st] of this.world.furnaces) {
+      const parts = key.split(',');
+      const x = +parts[0], y = +parts[1], z = +parts[2];
+      if (Math.abs(x - px) > 64 || Math.abs(z - pz) > 64) continue;
+      const r = tickFurnace(st, dt);
+      if (r.litChanged) {
+        const cur = this.world.getBlock(x, y, z);
+        if (cur === B.FURNACE || cur === B.FURNACE_LIT) {
+          this.world.setBlock(x, y, z, r.lit ? B.FURNACE_LIT : B.FURNACE);
+          if (r.lit) this.sfx.furnace();
+        }
+      }
+      if (r.finished && this.furnaceOpen === key && this.state === 'furnace') this.ui.buildFurnace();
+    }
+    // Opdatér åben ovn-UI periodisk (fremskridt/flaske)
+    if (this.state === 'furnace' && this.furnaceOpen) {
+      this.furnaceUiTimer += dt;
+      if (this.furnaceUiTimer > 0.25) {
+        this.furnaceUiTimer = 0;
+        this.ui.buildFurnace();
+      }
+    }
+  }
+
   onCraftChanged() {
     this.updateCraftResults();
     this.ui.buildCrafting();
@@ -706,6 +868,11 @@ class Game {
     consumeGrid(craft.grid);
     if (cur) cur.count += r.count;
     else this.ui.cursorStack = { id: r.id, count: r.count };
+    // Nye værktøjer starter med fuld holdbarhed
+    const maxDur = toolMaxDur(r.id);
+    if (maxDur > 0 && this.ui.cursorStack && this.ui.cursorStack.dur == null) {
+      this.ui.cursorStack.dur = maxDur;
+    }
     this.sfx.pickup();
     this.updateCraftResults();
     if (which === 'table') this.ui.buildCrafting();
@@ -895,6 +1062,12 @@ class Game {
 
     if (this.state === 'playing' && this.player) {
       const input = this.readInput();
+      if (this.eatCooldown > 0) this.eatCooldown -= dt;
+      // Survival: sult, regenerering og udsultning
+      if (this.player.tickSurvival(dt, this.sprinting)) {
+        this.ui.refreshHearts();
+        this.ui.refreshHunger();
+      }
       // Piletaster: se rundt (virker altid, også uden pointer lock)
       const lookSpeed = 2.2 * dt;
       if (this.keys['ArrowLeft']) this.player.yaw -= lookSpeed;
@@ -947,6 +1120,9 @@ class Game {
     } else {
       this.world.update(this.player.pos[0], this.player.pos[2], this.renderDist, 5, dt);
     }
+
+    // Ovne tikker i alle tilstande (også mens ovn-UI er åben)
+    if (this.world && this.player) this.tickFurnaces(dt);
 
     if (this.renderer) this.renderer.updateParticles(dt, this.world);
     if (this.player) this.ui.setHandSwing(this.player.swing);

@@ -73,7 +73,7 @@ export class Inventory {
   }
 
   serialize() {
-    const ser = (s) => s ? { id: s.id, count: s.count === Infinity ? -1 : s.count } : null;
+    const ser = (s) => s ? { id: s.id, count: s.count === Infinity ? -1 : s.count, ...(s.dur != null ? { dur: s.dur } : {}) } : null;
     return {
       mode: this.mode,
       selected: this.selected,
@@ -84,7 +84,7 @@ export class Inventory {
 
   deserialize(o) {
     if (!o) return;
-    const de = (s) => s ? { id: s.id, count: s.count === -1 ? Infinity : s.count } : null;
+    const de = (s) => s ? { id: s.id, count: s.count === -1 ? Infinity : s.count, ...(s.dur != null ? { dur: s.dur } : {}) } : null;
     this.mode = o.mode || this.mode;
     this.selected = o.selected || 0;
     if (o.hotbar) this.hotbar = o.hotbar.map(de);

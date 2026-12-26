@@ -9,6 +9,7 @@ import { WORLD_H, CHUNK } from './chunk.js';
 export const MOB_TYPES = {
   pig: {
     name: 'Gris', width: 0.9, height: 0.9, health: 10, speed: 1.3, passive: true,
+    drop: { id: 128, count: 2 }, // rå svinekoteletter
     parts: [
       { off: [0, 0.55, 0], size: [0.9, 0.6, 1.2], tile: 'pig' },
       { off: [0, 0.6, -0.78], size: [0.5, 0.5, 0.5], tile: 'pig' },
@@ -20,6 +21,7 @@ export const MOB_TYPES = {
   },
   sheep: {
     name: 'Får', width: 0.9, height: 1.0, health: 8, speed: 1.15, passive: true,
+    drop: { id: 132, count: 1 }, // råt fårekød
     parts: [
       { off: [0, 0.62, 0], size: [0.9, 0.7, 1.1], tile: 'wool' },
       { off: [0, 0.78, -0.72], size: [0.42, 0.45, 0.45], tile: 'wool' },
@@ -31,6 +33,7 @@ export const MOB_TYPES = {
   },
   cow: {
     name: 'Ko', width: 0.9, height: 1.1, health: 10, speed: 1.1, passive: true,
+    drop: { id: 126, count: 2 }, // råt oksekød
     parts: [
       { off: [0, 0.68, 0], size: [0.9, 0.7, 1.3], tile: 'cow' },
       { off: [0, 0.82, -0.82], size: [0.45, 0.45, 0.5], tile: 'cow' },
@@ -42,6 +45,7 @@ export const MOB_TYPES = {
   },
   chicken: {
     name: 'Kylling', width: 0.5, height: 0.75, health: 4, speed: 1.0, passive: true,
+    drop: { id: 130, count: 1 }, // rå kylling
     parts: [
       { off: [0, 0.38, 0], size: [0.4, 0.4, 0.5], tile: 'chicken' },
       { off: [0, 0.64, -0.28], size: [0.26, 0.26, 0.26], tile: 'chicken' },
@@ -54,6 +58,7 @@ export const MOB_TYPES = {
   },
   zombie: {
     name: 'Zombie', width: 0.6, height: 1.9, health: 20, speed: 1.9, passive: false,
+    drop: { id: 135, count: 1 }, // rådnende kød
     parts: [
       { off: [0, 1.05, 0], size: [0.5, 0.75, 0.3], tile: 'zombie_shirt' },
       { off: [0, 1.65, 0], size: [0.5, 0.5, 0.5], tile: 'zombie_skin', faceTile: 'zombie_face' },

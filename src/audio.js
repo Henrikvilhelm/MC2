@@ -111,6 +111,17 @@ export class Sfx {
   splash() {
     this.noise({ dur: 0.25, freq: 900, q: 0.6, gain: 0.2, type: 'lowpass' });
   }
+
+  eat() {
+    // Tre korte "hap”-lyde
+    for (let i = 0; i < 3; i++) {
+      this.noise({ dur: 0.07, freq: 500 + i * 120, q: 1.2, gain: 0.18, when: i * 0.12 });
+    }
+  }
+
+  furnace() {
+    this.noise({ dur: 0.4, freq: 300, q: 0.5, gain: 0.12, type: 'lowpass' });
+  }
 }
 
 // Map blok-id til lyd-materiale

@@ -24,6 +24,11 @@ export class Player {
     this.eyeHeight = 1.62;
     this.health = 20;
     this.maxHealth = 20;
+    this.hunger = 20;                     // 0-20 (survival)
+    this.maxHunger = 20;
+    this.hungerTimer = 0;
+    this.regenTimer = 0;
+    this.starveTimer = 0;
     this.fallPeak = this.pos[1];
     this.walkDist = 0;                   // til footstep-lyde
     this.swing = 0;                      // 0..1 arm-sving animation
@@ -199,13 +204,49 @@ export class Player {
     const spawn = this.world.findSpawn();
     this.teleport(spawn[0], spawn[1], spawn[2]);
     this.health = this.maxHealth;
+    this.hunger = this.maxHunger;
+  }
+
+  // Spis mad: genopret sult (0-20)
+  eat(foodHunger) {
+    this.hunger = Math.min(this.maxHunger, this.hunger + foodHunger);
+  }
+
+  // Survival-tick: sult falder, regen ved mæthed, skade ved udsultning.
+  // Returnerer true hvis health/hunger ændrede sig (UI skal opdateres).
+  tickSurvival(dt, sprinting) {
+    if (this.mode !== 'survival') return false;
+    const before = this.health * 100 + this.hunger;
+    // Sult falder langsomt — dobbelt hastighed når man løber
+    this.hungerTimer += dt * (sprinting ? 2 : 1);
+    if (this.hungerTimer >= 24) {
+      this.hungerTimer = 0;
+      this.hunger = Math.max(0, this.hunger - 1);
+    }
+    // Regenerér helbred når man er mæt (hunger >= 18)
+    if (this.hunger >= 18 && this.health < this.maxHealth) {
+      this.regenTimer += dt;
+      if (this.regenTimer >= 5) {
+        this.regenTimer = 0;
+        this.health = Math.min(this.maxHealth, this.health + 1);
+      }
+    } else this.regenTimer = 0;
+    // Udsultning: tag skade (men ikke ned under 1 hp)
+    if (this.hunger <= 0 && this.health > 1) {
+      this.starveTimer += dt;
+      if (this.starveTimer >= 5) {
+        this.starveTimer = 0;
+        this.damage(1, 'sult');
+      }
+    } else this.starveTimer = 0;
+    return before !== this.health * 100 + this.hunger;
   }
 
   serialize() {
     return {
       pos: [this.pos[0], this.pos[1], this.pos[2]],
       yaw: this.yaw, pitch: this.pitch,
-      mode: this.mode, flying: this.flying, health: this.health,
+      mode: this.mode, flying: this.flying, health: this.health, hunger: this.hunger,
     };
   }
 
@@ -216,6 +257,7 @@ export class Player {
     this.mode = o.mode || 'creative';
     this.flying = !!o.flying;
     this.health = o.health ?? this.maxHealth;
+    this.hunger = o.hunger ?? this.maxHunger;
     this.fallPeak = this.pos[1];
   }
 }

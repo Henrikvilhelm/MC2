@@ -10,13 +10,16 @@ export const I = {
   WOOD_AXE: 114, STONE_AXE: 115, IRON_AXE: 116, DIAMOND_AXE: 117,
   WOOD_SHOVEL: 118, STONE_SHOVEL: 119, IRON_SHOVEL: 120, DIAMOND_SHOVEL: 121,
   WOOD_SWORD: 122, STONE_SWORD: 123, IRON_SWORD: 124, DIAMOND_SWORD: 125,
+  RAW_BEEF: 126, COOKED_BEEF: 127, RAW_PORKCHOP: 128, COOKED_PORKCHOP: 129,
+  RAW_CHICKEN: 130, COOKED_CHICKEN: 131, RAW_MUTTON: 132, COOKED_MUTTON: 133,
+  APPLE: 134, ROTTEN_FLESH: 135,
 };
 
 export const TIERS = {
-  wood: { speed: 2, damage: 2, color: '#a5824a', name: 'Træ' },
-  stone: { speed: 4, damage: 3, color: '#8a8a8a', name: 'Sten' },
-  iron: { speed: 6, damage: 4, color: '#d8d8d8', name: 'Jern' },
-  diamond: { speed: 8, damage: 5, color: '#5de0d0', name: 'Diamant' },
+  wood: { speed: 2, damage: 2, durability: 60, color: '#a5824a', name: 'Træ' },
+  stone: { speed: 4, damage: 3, durability: 132, color: '#8a8a8a', name: 'Sten' },
+  iron: { speed: 6, damage: 4, durability: 250, color: '#d8d8d8', name: 'Jern' },
+  diamond: { speed: 8, damage: 5, durability: 1561, color: '#5de0d0', name: 'Diamant' },
 };
 export const TIER_ORDER = { wood: 0, stone: 1, iron: 2, diamond: 3 };
 
@@ -36,6 +39,24 @@ def(I.EYE_OF_ENDER, 'Eye of Ender', { icon: 'eye' });
 def(I.FLINT_STEEL, 'Flint & stål', { icon: 'flintsteel', stack: 1 });
 def(I.REDSTONE_DUST, 'Redstone-støv', { icon: 'dust' });
 
+// ---- Mad (food.hunger = hvor meget sult der genoprettes, 0-20) ----
+def(I.RAW_BEEF, 'Rå oksekød', { icon: 'meat', color: '#d96a6a', food: { hunger: 3 } });
+def(I.COOKED_BEEF, 'Stegt oksekød', { icon: 'meat', color: '#a05a2c', food: { hunger: 8 } });
+def(I.RAW_PORKCHOP, 'Rå svinekotelet', { icon: 'meat', color: '#e08a8a', food: { hunger: 3 } });
+def(I.COOKED_PORKCHOP, 'Stegt svinekotelet', { icon: 'meat', color: '#b06a30', food: { hunger: 8 } });
+def(I.RAW_CHICKEN, 'Rå kylling', { icon: 'meat', color: '#e8a0a0', food: { hunger: 2 } });
+def(I.COOKED_CHICKEN, 'Stegt kylling', { icon: 'meat', color: '#c08040', food: { hunger: 6 } });
+def(I.RAW_MUTTON, 'Rå fårekød', { icon: 'meat', color: '#d97a7a', food: { hunger: 2 } });
+def(I.COOKED_MUTTON, 'Stegt fårekød', { icon: 'meat', color: '#a86a38', food: { hunger: 6 } });
+def(I.APPLE, 'Æble', { icon: 'apple', food: { hunger: 4 } });
+def(I.ROTTEN_FLESH, 'Rådnende kød', { icon: 'flesh', food: { hunger: 2 } });
+
+// Maks-holdbarhed for et værktøjs-item (0 hvis ikke værktøj)
+export function toolMaxDur(id) {
+  const d = ITEMS[id];
+  return d && d.tool && d.tool.durability ? d.tool.durability : 0;
+}
+
 // Værktøj: kind = pickaxe|axe|shovel|sword
 const TOOL_NAMES = { pickaxe: 'Hakke', axe: 'Økse', shovel: 'Skovl', sword: 'Sværd' };
 for (const [tier, t] of Object.entries(TIERS)) {
@@ -47,6 +68,7 @@ for (const [tier, t] of Object.entries(TIERS)) {
         kind, tier,
         speed: kind === 'sword' ? 1 : t.speed,
         damage: kind === 'sword' ? 2 + t.damage * 1.5 : 1 + t.damage * 0.5,
+        durability: t.durability,
       },
       color: t.color, stack: 1,
     });
@@ -77,6 +99,9 @@ export const CREATIVE_ITEMS = [
   I.WOOD_AXE, I.STONE_AXE, I.IRON_AXE, I.DIAMOND_AXE,
   I.WOOD_SHOVEL, I.STONE_SHOVEL, I.IRON_SHOVEL, I.DIAMOND_SHOVEL,
   I.WOOD_SWORD, I.STONE_SWORD, I.IRON_SWORD, I.DIAMOND_SWORD,
+  I.RAW_BEEF, I.COOKED_BEEF, I.RAW_PORKCHOP, I.COOKED_PORKCHOP,
+  I.RAW_CHICKEN, I.COOKED_CHICKEN, I.RAW_MUTTON, I.COOKED_MUTTON,
+  I.APPLE, I.ROTTEN_FLESH,
 ];
 
 // ---- Ikon-tegning (48x48 canvas, pixel-art stil) ----
@@ -124,6 +149,21 @@ export function drawItemIcon(canvas, itemDef) {
     case 'dust':
       R(4, 9, 8, 3, '#c82020'); R(5, 7, 6, 2, '#e03030'); R(6, 5, 4, 2, '#ff5050');
       R(6, 8, 1, 1, '#ff8080'); R(9, 10, 1, 1, '#901010');
+      break;
+    case 'meat': {
+      const col = d.color || '#d96a6a';
+      R(4, 5, 8, 7, col); R(5, 4, 6, 1, col); R(5, 12, 6, 1, shade(col, -30));
+      R(6, 6, 2, 2, shade(col, 40)); R(9, 9, 2, 1, shade(col, -40));
+      R(10, 4, 2, 2, '#f0e8d8'); // ben
+      break;
+    }
+    case 'apple':
+      R(5, 5, 6, 7, '#d83030'); R(6, 4, 4, 1, '#e84848'); R(6, 6, 2, 2, '#ff8080');
+      R(8, 2, 1, 3, '#6a4a26'); R(9, 2, 2, 1, '#3a8a3a'); // stilk + blad
+      break;
+    case 'flesh':
+      R(4, 6, 8, 6, '#9a5a4a'); R(5, 5, 6, 1, '#8a4a3a'); R(6, 7, 2, 2, '#c87a6a');
+      R(9, 10, 2, 1, '#6a3a2a'); R(5, 11, 2, 1, '#6a3a2a');
       break;
     case 'tool': {
       const col = d.color || '#aaa';

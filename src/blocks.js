@@ -10,6 +10,7 @@ export const B = {
   BUTTON: 31, BUTTON_PRESSED: 32, REDSTONE_LAMP: 33, REDSTONE_LAMP_LIT: 34,
   REDSTONE_BLOCK: 35, OBSIDIAN: 36, PORTAL: 37, END_PORTAL: 38,
   NETHERRACK: 39, SOUL_SAND: 40, LAVA: 41, END_STONE: 42, DRAGON_EGG: 43,
+  FURNACE: 44, FURNACE_LIT: 45,
 };
 
 // solid: kollision · opaque: culler nabo-flader & blokerer lys · liquid: væske-pass
@@ -44,15 +45,15 @@ def(B.STONE, 'Sten', { tiles: { top: 'stone' }, hardness: 2.2, drop: B.COBBLE, t
 def(B.COBBLE, 'Brosten', { tiles: { top: 'cobblestone' }, hardness: 2.2, toolKind: 'pickaxe', toolRequired: 'pickaxe' });
 def(B.SAND, 'Sand', { tiles: { top: 'sand' }, hardness: 0.5, toolKind: 'shovel' });
 def(B.LOG, 'Eg træstamme', { tiles: { top: 'log_top', side: 'log_side', bottom: 'log_top' }, hardness: 1.8, toolKind: 'axe' });
-def(B.LEAVES, 'Blade', { tiles: { top: 'leaves' }, hardness: 0.25, drop: 0, opaque: false, lightAtten: 2 });
+def(B.LEAVES, 'Blade', { tiles: { top: 'leaves' }, hardness: 0.25, drop: 0, opaque: false, lightAtten: 2, dropAlt: { id: 134, chance: 0.08 } });
 def(B.WATER, 'Vand', {
   tiles: { top: 'water' }, solid: false, opaque: false, aoSolid: false, liquid: true, pass: 'water',
   lightAtten: 3, hardness: Infinity, drop: 0, targetable: false,
 });
 def(B.PLANKS, 'Planker', { tiles: { top: 'planks' }, hardness: 1.8, toolKind: 'axe' });
 def(B.COAL_ORE, 'Kulmalm', { tiles: { top: 'coal_ore' }, hardness: 3, drop: 101, toolKind: 'pickaxe', toolRequired: 'pickaxe' });
-def(B.IRON_ORE, 'Jernmalm', { tiles: { top: 'iron_ore' }, hardness: 3, drop: 102, toolKind: 'pickaxe', toolRequired: 'pickaxe', toolTier: 'stone' });
-def(B.GOLD_ORE, 'Guldmalm', { tiles: { top: 'gold_ore' }, hardness: 3, drop: 103, toolKind: 'pickaxe', toolRequired: 'pickaxe', toolTier: 'iron' });
+def(B.IRON_ORE, 'Jernmalm', { tiles: { top: 'iron_ore' }, hardness: 3, drop: B.IRON_ORE, toolKind: 'pickaxe', toolRequired: 'pickaxe', toolTier: 'stone' });
+def(B.GOLD_ORE, 'Guldmalm', { tiles: { top: 'gold_ore' }, hardness: 3, drop: B.GOLD_ORE, toolKind: 'pickaxe', toolRequired: 'pickaxe', toolTier: 'iron' });
 def(B.DIAMOND_ORE, 'Diamantmalm', { tiles: { top: 'diamond_ore' }, hardness: 3.5, drop: 104, toolKind: 'pickaxe', toolRequired: 'pickaxe', toolTier: 'iron' });
 def(B.BEDROCK, 'Grundfjeld', { tiles: { top: 'bedrock' }, hardness: Infinity, drop: 0 });
 def(B.SNOW_GRASS, 'Snegræs', { tiles: { top: 'snow', side: 'snow_side', bottom: 'dirt' }, hardness: 0.6, drop: B.DIRT, toolKind: 'shovel' });
@@ -136,6 +137,17 @@ def(B.LAVA, 'Lava', {
 def(B.END_STONE, 'End-sten', { tiles: { top: 'end_stone' }, hardness: 3, toolKind: 'pickaxe', toolRequired: 'pickaxe' });
 def(B.DRAGON_EGG, 'Drage-æg', { tiles: { top: 'dragon_egg' }, hardness: 2, toolKind: 'pickaxe', drop: B.DRAGON_EGG });
 
+// ---- Ovn (smelting) ----
+def(B.FURNACE, 'Ovn', {
+  tiles: { top: 'furnace_top', side: 'furnace_side', bottom: 'furnace_top' },
+  hardness: 3.5, toolKind: 'pickaxe', toolRequired: 'pickaxe', drop: B.FURNACE, interactive: 'furnace',
+});
+def(B.FURNACE_LIT, 'Ovn (tændt)', {
+  tiles: { top: 'furnace_top', side: 'furnace_lit', bottom: 'furnace_top' },
+  hardness: 3.5, toolKind: 'pickaxe', toolRequired: 'pickaxe', drop: B.FURNACE, interactive: 'furnace',
+  emissive: true, lightEmit: 13, placeable: false,
+});
+
 export const MAX_BLOCK_ID = BLOCKS.length - 1;
 
 // Alle blokke der kan ligge i kreativ-inventory
@@ -145,7 +157,7 @@ export const CREATIVE_BLOCKS = [
   B.COAL_ORE, B.IRON_ORE, B.GOLD_ORE, B.DIAMOND_ORE, B.REDSTONE_ORE, B.BEDROCK,
   B.CRAFTING_TABLE, B.TORCH, B.REDSTONE_TORCH_ON, B.LEVER_OFF, B.BUTTON,
   B.REDSTONE_LAMP, B.REDSTONE_BLOCK, B.OBSIDIAN, B.NETHERRACK, B.SOUL_SAND,
-  B.LAVA, B.WATER, B.END_STONE, B.DRAGON_EGG,
+  B.LAVA, B.WATER, B.END_STONE, B.DRAGON_EGG, B.FURNACE,
 ];
 
 // Redstone-komponenter (registreres i world.redstoneComponents)

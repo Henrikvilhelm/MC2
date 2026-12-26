@@ -1,15 +1,17 @@
-// save.js — gem/load af verden(er) + spiller i localStorage (format v2 med dimensioner)
+// save.js — gem/load af verden(er) + spiller i localStorage (format v3: dimensioner + ovne)
 
 const KEY = 'mc2-save-v2';
 
 export function saveGame(game) {
   try {
     const edits = {};
+    const furnaces = {};
     for (const [dim, w] of Object.entries(game.worlds)) {
       edits[dim] = w.serializeEdits();
+      furnaces[dim] = w.serializeFurnaces();
     }
     const data = {
-      version: 2,
+      version: 3,
       seed: game.baseSeed,
       dim: game.dim,
       dimPositions: game.dimPositions,
@@ -18,6 +20,7 @@ export function saveGame(game) {
       player: game.player.serialize(),
       inventory: game.inventory.serialize(),
       edits,
+      furnaces,
       savedAt: Date.now(),
     };
     localStorage.setItem(KEY, JSON.stringify(data));
@@ -33,7 +36,7 @@ export function loadGame() {
     const raw = localStorage.getItem(KEY);
     if (!raw) return null;
     const data = JSON.parse(raw);
-    if (!data || data.version !== 2) return null;
+    if (!data || (data.version !== 2 && data.version !== 3)) return null;
     return data;
   } catch (e) {
     console.warn('Kunne ikke loade:', e);

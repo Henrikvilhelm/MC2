@@ -20,6 +20,7 @@ shaped(['XX', 'XX'], { X: B.PLANKS }, B.CRAFTING_TABLE);
 shaped(['C', 'S'], { C: I.COAL, S: I.STICK }, B.TORCH, 4);
 shapeless([I.IRON_INGOT, I.FLINT], I.FLINT_STEEL);
 shapeless([B.GRAVEL], I.FLINT); // nødopskrift hvis man ikke har fundet flint
+shaped(['XXX', 'X.X', 'XXX'], { X: B.COBBLE }, B.FURNACE);
 
 // ---- Værktøj (4 materialer x 4 typer) ----
 const MATERIALS = [
@@ -52,6 +53,30 @@ shapeless([B.REDSTONE_BLOCK], I.REDSTONE_DUST, 9);
 
 // ---- End ----
 shapeless([I.ENDER_PEARL, I.REDSTONE_DUST], I.EYE_OF_ENDER);
+
+// ---- Smelting (ovn) ----
+// SMELTING[inputId] = { result, count } · FUELS[id] = brændetid i sekunder
+export const SMELTING = {
+  [B.IRON_ORE]: { result: I.IRON_INGOT, count: 1 },
+  [B.GOLD_ORE]: { result: I.GOLD_INGOT, count: 1 },
+  [B.SAND]: { result: B.GLASS, count: 1 },
+  [B.COBBLE]: { result: B.STONE, count: 1 },
+  [B.LOG]: { result: I.COAL, count: 1 },    // trækul
+  [I.RAW_BEEF]: { result: I.COOKED_BEEF, count: 1 },
+  [I.RAW_PORKCHOP]: { result: I.COOKED_PORKCHOP, count: 1 },
+  [I.RAW_CHICKEN]: { result: I.COOKED_CHICKEN, count: 1 },
+  [I.RAW_MUTTON]: { result: I.COOKED_MUTTON, count: 1 },
+};
+
+export const FUELS = {
+  [I.COAL]: 80,
+  [B.PLANKS]: 15,
+  [B.LOG]: 15,
+  [I.STICK]: 5,
+  [B.CRAFTING_TABLE]: 15,
+};
+
+export const COOK_TIME = 6; // sekunder pr. item
 
 // ---- Matching ----
 // grid: array af stacks (null | {id, count}), width: 2 eller 3

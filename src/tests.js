@@ -8,10 +8,11 @@ import { generateMeshData, CHUNK, WORLD_H, Chunk } from './chunk.js';
 import { buildAtlas } from './textures.js';
 import { BLOCKS, B } from './blocks.js';
 import { vec3 } from './math.js';
-import { MobManager, Mob, rayAABB } from './mobs.js';
-import { matchRecipe, consumeGrid } from './recipes.js';
-import { I, getItemDef, TIER_ORDER } from './items.js';
+import { MobManager, Mob, rayAABB, MOB_TYPES } from './mobs.js';
+import { matchRecipe, consumeGrid, SMELTING, FUELS } from './recipes.js';
+import { I, getItemDef, TIER_ORDER, toolMaxDur } from './items.js';
 import { detectPortalFrame } from './portal.js';
+import { createFurnaceState, tickFurnace } from './furnace.js';
 
 export function runTests(game) {
   const results = [];
@@ -473,6 +474,77 @@ export function runTests(game) {
     assert(c.get(0, h - 5, 0) === 0, 'under øen skal være tomrum');
     const h6 = w.gen.endIslandHeight(6, 6);
     assert(c.get(6, h6 + 3, 6) === B.DRAGON_EGG, 'drage-æg skal findes på piedestal');
+  });
+
+  // ---- Batch: ovn, mad/sult, holdbarhed ----
+  test('Ovn: smelter jernmalm med kul', () => {
+    const st = createFurnaceState();
+    st.input = { id: B.IRON_ORE, count: 2 };
+    st.fuel = { id: I.COAL, count: 1 };
+    let litEvents = 0, finished = 0;
+    for (let i = 0; i < 200; i++) {
+      const r = tickFurnace(st, 0.1); // 20 sekunder
+      if (r.litChanged) litEvents++;
+      if (r.finished) finished++;
+    }
+    assert(finished === 2, 'skal smelte 2 items, fik ' + finished);
+    assert(st.output && st.output.id === I.IRON_INGOT && st.output.count === 2, 'output skal være 2 jernbarrer');
+    assert(!st.input, 'input skal være brugt op');
+    assert(!st.fuel, 'kul skal være brugt op');
+    assert(litEvents >= 1, 'ovnen skal tænde');
+  });
+
+  test('Ovn: smelter ikke uden brændsel', () => {
+    const st = createFurnaceState();
+    st.input = { id: B.IRON_ORE, count: 1 };
+    for (let i = 0; i < 100; i++) tickFurnace(st, 0.1);
+    assert(!st.output, 'ingen output uden brændsel');
+    assert(st.input.count === 1, 'input skal bevares');
+  });
+
+  test('Mad: spisning, sult og regenerering', () => {
+    const p = new Player(world);
+    p.mode = 'survival';
+    p.hunger = 10;
+    p.eat(8);
+    assert(p.hunger === 18, 'eat skal lægge til: ' + p.hunger);
+    p.eat(8);
+    assert(p.hunger === 20, 'hunger maks 20: ' + p.hunger);
+    // Regen når mæt og skadet
+    p.health = 10;
+    p.tickSurvival(5.1, false);
+    assert(p.health === 11, 'regen +1 hp: ' + p.health);
+    // Sult falder over tid
+    const h0 = p.hunger;
+    p.tickSurvival(24.1, false);
+    assert(p.hunger < h0, 'sult skal falde over tid');
+    // Udsultning skader (men ikke under 1 hp)
+    p.hunger = 0; p.health = 10; p.hurtCooldown = 0; p.starveTimer = 0;
+    p.tickSurvival(5.1, false);
+    assert(p.health === 9, 'udsultning skal skade: ' + p.health);
+    p.health = 1; p.hurtCooldown = 0; p.starveTimer = 0;
+    p.tickSurvival(5.1, false);
+    assert(p.health === 1, 'udsultning må ikke dræbe: ' + p.health);
+  });
+
+  test('Værktøj: holdbarhed pr. tier', () => {
+    assert(toolMaxDur(I.WOOD_PICKAXE) === 60, 'træ-hakke 60');
+    assert(toolMaxDur(I.STONE_PICKAXE) === 132, 'sten-hakke 132');
+    assert(toolMaxDur(I.IRON_PICKAXE) === 250, 'jern-hakke 250');
+    assert(toolMaxDur(I.DIAMOND_PICKAXE) === 1561, 'diamant-hakke 1561');
+    assert(toolMaxDur(I.STICK) === 0, 'pind er ikke værktøj');
+    assert(getItemDef(I.WOOD_SWORD).tool.durability === 60, 'sværd har holdbarhed');
+  });
+
+  test('Mad: dyr dropper kød, opskrifter og brændsel', () => {
+    assert(MOB_TYPES.pig.drop.id === I.RAW_PORKCHOP, 'gris dropper svinekød');
+    assert(MOB_TYPES.cow.drop.id === I.RAW_BEEF, 'ko dropper oksekød');
+    assert(MOB_TYPES.zombie.drop.id === I.ROTTEN_FLESH, 'zombie dropper rådnende kød');
+    assert(getItemDef(I.COOKED_BEEF).food.hunger === 8, 'stegt oksekød giver 8');
+    assert(SMELTING[I.RAW_BEEF].result === I.COOKED_BEEF, 'råt kød smeltes til stegt');
+    assert(SMELTING[B.IRON_ORE].result === I.IRON_INGOT, 'jernmalm smeltes til barre');
+    assert(FUELS[I.COAL] > FUELS[I.STICK], 'kul brænder længere end pinde');
+    assert(BLOCKS[B.FURNACE].interactive === 'furnace', 'ovn er interaktiv');
   });
 
   return results;

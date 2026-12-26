@@ -5,6 +5,7 @@ import { Chunk, CHUNK, WORLD_H, generateMeshData } from './chunk.js';
 import { Generator, computeLight, computeLightColumn } from './generator.js';
 import { BLOCKS, B, isRedstoneComponent, REDSTONE_IDS } from './blocks.js';
 import { recomputeRedstone } from './redstone.js';
+import { createFurnaceState, serializeFurnace, deserializeFurnace } from './furnace.js';
 
 const DIRS6 = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]];
 
@@ -24,6 +25,7 @@ export class World {
     this._inRedstone = false;
     this.redstoneTimer = 0;
     this.deferLight = false;   // batch-tilstand: udsæt lys-genberegning (bruges ved portal-byg m.m.)
+    this.furnaces = new Map();         // "x,y,z" -> ovn-tilstand (input/fuel/output/burn/cook)
   }
 
   static key(cx, cz) { return (cx + 32768) * 65536 + (cz + 32768); }
@@ -51,6 +53,10 @@ export class World {
           if (def.lightEmit > 0) chunk.emissives.set(Chunk.idx(x, y, z), def.lightEmit);
           if (isRedstoneComponent(id)) {
             this.redstoneComponents.set(World.posKey(cx * CHUNK + x, y, cz * CHUNK + z), id);
+          }
+          if (id === B.FURNACE || id === B.FURNACE_LIT) {
+            const fk = World.posKey(cx * CHUNK + x, y, cz * CHUNK + z);
+            if (!this.furnaces.has(fk)) this.furnaces.set(fk, createFurnaceState());
           }
         }
     computeLight(chunk);
@@ -400,6 +406,19 @@ export class World {
       if (ed.size) out[key] = [...ed.entries()];
     }
     return out;
+  }
+
+  serializeFurnaces() {
+    const out = {};
+    for (const [key, st] of this.furnaces) out[key] = serializeFurnace(st);
+    return out;
+  }
+
+  loadFurnaces(obj) {
+    if (!obj) return;
+    for (const [key, o] of Object.entries(obj)) {
+      this.furnaces.set(key, deserializeFurnace(o));
+    }
   }
 
   loadEdits(obj) {
