@@ -445,12 +445,8 @@ export class UI {
     const k = this._ccK || 1;
     const GAP = Math.max(4, Math.round(6 * k));
     const ROW_H = slot + GAP;
-    // Rækker der er plads til (MC viser et fast gitter — også tomme slots)
-    const tabH = Math.round((this._ccTab || 66) * 1.24) + Math.round(22 * k);
-    const searchH = Math.round(48 * k);
-    const hotH = Math.round(slot * 1.12) + Math.round(18 * k);
-    const avail = window.innerHeight - 52 - tabH - searchH - hotH - 20;
-    const ROWS = Math.max(3, Math.min(7, Math.floor(avail / ROW_H)));
+    // Fast antal rækker som MC's creative-vindue (bestemt ved åbning)
+    const ROWS = this._ccRows || 5;
     const totalRows = Math.ceil(ids.length / COLS);
     const maxScroll = Math.max(0, totalRows - ROWS);
     if (this.ccScroll > maxScroll) this.ccScroll = maxScroll;
@@ -532,19 +528,24 @@ export class UI {
       // Fuldskærms-panel som MC's creative inventory
       const panel = this.el.inventory.querySelector('.panel');
       if (panel) panel.classList.add('cc-full');
-      // GUI-scale som i MC: alle mål udledes af vinduets størrelse
+      // GUI-scale som i MC: centreret vindue, alle mål udledes af vinduets størrelse
       const W = window.innerWidth, H = window.innerHeight;
-      const panelW = W - 60;
-      const byWidth = Math.floor((panelW - 46) / 9) - 6;
-      const byHeight = Math.floor((H - 240) / 7.6);
-      const slot = Math.max(48, Math.min(110, byWidth, byHeight));
+      let slot = 48, rows = 5;
+      for (const r of [5, 4, 3]) {
+        const s = Math.min(
+          Math.floor((W * 0.8 - 36) / 10.35),
+          Math.floor((H * 0.85 - 32) / (4.38 + 1.094 * r)),
+          100
+        );
+        if (s >= 56 || r === 3) { slot = Math.max(40, s); rows = r; break; }
+      }
       const k = slot / 64;
-      const tabSize = Math.max(44, Math.min(Math.round(slot * 1.3), Math.floor((panelW - 80) / (CREATIVE_TABS.length + 0.7))));
+      const tabSize = Math.max(44, Math.min(Math.round(slot * 1.3), Math.floor((W * 0.8 - 80) / (CREATIVE_TABS.length + 0.7))));
       panel.style.setProperty('--cc-k', k.toFixed(3));
       panel.style.setProperty('--cc-slot', slot + 'px');
       panel.style.setProperty('--cc-tab', tabSize + 'px');
-      panel.style.setProperty('--cc-hb', Math.round(slot * 1.12) + 'px');
-      this._ccSlot = slot; this._ccK = k; this._ccTab = tabSize;
+      panel.style.setProperty('--cc-hb', slot + 'px');
+      this._ccSlot = slot; this._ccK = k; this._ccTab = tabSize; this._ccRows = rows;
       // --- Faner (kategorier) + rund knap som i MC creative inventory ---
       const tabsEl = document.createElement('div');
       tabsEl.className = 'cc-tabs';
