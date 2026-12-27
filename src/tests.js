@@ -10,7 +10,10 @@ import { BLOCKS, B, CREATIVE_BLOCKS } from './blocks.js';
 import { vec3 } from './math.js';
 import { MobManager, Mob, rayAABB, MOB_TYPES, serializeMob, deserializeMob } from './mobs.js';
 import { matchRecipe, consumeGrid, SMELTING, FUELS, RECIPES } from './recipes.js';
-import { recomputeRedstone } from './redstone.js';
+import {
+  recomputeRedstone, tickRedstone, containerSignal, prepareComponent,
+  directionFromLook, toggleComparator,
+} from './redstone.js';
 import { I, ITEMS, getItemDef, TIER_ORDER, toolMaxDur } from './items.js';
 import { detectPortalFrame } from './portal.js';
 import { createFurnaceState, tickFurnace } from './furnace.js';
@@ -1685,7 +1688,7 @@ export function runTests(game) {
 
   test('Enchanting: registry, opskrifter, tilbud og 15-bookshelf-cap', () => {
     assert(B.ENCHANTING_TABLE === 235 && B.IRON_BLOCK === 239 && I.LAPIS_LAZULI === 270 && I.LEATHER_BOOTS === 275, 'nye ID-er');
-    assert(RECIPES.length === 99, '89 gamle + 10 nye opskrifter: ' + RECIPES.length);
+    assert(RECIPES.length === 103, '99 gamle + 4 redstone-opskrifter: ' + RECIPES.length);
     for (const id of [B.ENCHANTING_TABLE, B.ANVIL, B.LAPIS_ORE, B.LAPIS_BLOCK, B.IRON_BLOCK])
       assert(BLOCKS[id] && tileIndex[BLOCKS[id].tiles.top] !== undefined, 'mangler tekstur: ' + id);
     const P = id => ({ id, count: 1 });
@@ -1917,6 +1920,261 @@ export function runTests(game) {
       deadMob.lastPlayerHitTime = game.elapsed;
       game.onMobDeath(deadMob);
       assert(p.xpTotal === 5, 'zombie-død med spiller-kredit skal give 5 XP direkte');
+    } finally { for (const k of keys) game[k] = saved[k]; }
+  });
+
+  // ---- Comparator, observer og pistons ----
+  test('Comparator: analogt output, subtraction og container-fullness', () => {
+    const w = flatMobWorld(8100), y = 40, z = 5;
+    w.blockUpdates.length = 0;
+    w.setBlockRaw(4, y, z, B.LEVER_ON);
+    prepareComponent(w, 5, y, z, B.COMPARATOR, [1, 0, 0]);
+    w.setBlockRaw(5, y, z, B.COMPARATOR);
+    w.setBlockRaw(6, y, z, B.REDSTONE_WIRE);
+    w.setBlockRaw(7, y, z, B.REDSTONE_LAMP);
+    recomputeRedstone(w); recomputeRedstone(w);
+    let st = w.redstoneStates.get('5,40,5');
+    assert(st.output === 15 && w.redstoneSignals.get('6,40,5') === 15, 'comparator skal sende rear-signal 15');
+    assert(w.getBlock(7, y, z) === B.REDSTONE_LAMP_LIT, 'comparator-output skal tænde lampe');
+    w.setBlockRaw(5, y, z + 1, B.LEVER_ON);
+    toggleComparator(w, 5, y, z);
+    st = w.redstoneStates.get('5,40,5');
+    assert(st.subtract && st.output === 0, '15 - side 15 skal give 0 i subtraction');
+    w.setBlockRaw(5, y, z + 1, B.LEVER_OFF);
+    recomputeRedstone(w); recomputeRedstone(w);
+    assert(w.redstoneStates.get('5,40,5').output === 15, 'subtraction skal genvinde rear-signal når side slukker');
+    toggleComparator(w, 5, y, z); // tilbage til normal mode
+    w.setBlockRaw(4, y, z, B.CHEST);
+    const chest = createContainer(B.CHEST);
+    w.containers.set('4,40,5', chest);
+    chest.slots[0] = { id: B.STONE, count: 64 };
+    recomputeRedstone(w); recomputeRedstone(w);
+    assert(containerSignal(w, 4, y, z) === 1, 'én fuld stack i 27 slots skal give signal 1');
+    assert(w.redstoneStates.get('5,40,5').output === 1, 'comparator skal læse container bagved');
+    for (let i = 0; i < chest.slots.length; i++) chest.slots[i] = { id: B.STONE, count: 64 };
+    recomputeRedstone(w); recomputeRedstone(w);
+    assert(containerSignal(w, 4, y, z) === 15 && w.redstoneStates.get('5,40,5').output === 15, 'fuld container skal give 15');
+  });
+
+  test('Observer: overvåget blok giver styrke-15 puls i 0,1 sekund', () => {
+    const w = flatMobWorld(8101), y = 40, z = 5;
+    w.setBlockRaw(4, y, z, B.STONE);
+    prepareComponent(w, 5, y, z, B.OBSERVER, [1, 0, 0]);
+    w.setBlockRaw(5, y, z, B.OBSERVER);
+    w.setBlockRaw(6, y, z, B.REDSTONE_WIRE);
+    w.setBlockRaw(7, y, z, B.REDSTONE_LAMP);
+    w.blockUpdates.length = 0;
+    recomputeRedstone(w);
+    assert(w.getBlock(5, y, z) === B.OBSERVER, 'observer starter uden puls');
+    w.setBlock(4, y, z, B.DIRT);
+    recomputeRedstone(w);
+    let st = w.redstoneStates.get('5,40,5');
+    assert(st.pulse > 0 && w.getBlock(5, y, z) === B.OBSERVER_ON, 'block update skal starte observer-puls');
+    assert(w.redstoneSignals.get('6,40,5') === 15 && w.getBlock(7, y, z) === B.REDSTONE_LAMP_LIT, 'observer skal outputte 15');
+    tickRedstone(w, 0.04);
+    assert(w.redstoneStates.get('5,40,5').pulse > 0, 'puls må ikke slutte for tidligt');
+    tickRedstone(w, 0.07);
+    st = w.redstoneStates.get('5,40,5');
+    assert(st.pulse === 0 && w.getBlock(5, y, z) === B.OBSERVER, 'puls skal slutte efter 0,1 sekund');
+    recomputeRedstone(w);
+    assert(w.getBlock(7, y, z) === B.REDSTONE_LAMP, 'lampe skal slukke efter observer-puls');
+    w.setBlock(8, y, z, B.DIRT);
+    recomputeRedstone(w);
+    assert(w.redstoneStates.get('5,40,5').pulse === 0, 'uafhængig blok må ikke trigge observeren');
+  });
+
+  test('Piston: normal skubber, sticky trækker tilbage og bedrock blokerer', () => {
+    const normal = flatMobWorld(8102), y = 40, z = 5;
+    normal.setBlockRaw(4, y, z, B.LEVER_OFF);
+    prepareComponent(normal, 5, y, z, B.PISTON, [1, 0, 0]);
+    normal.setBlockRaw(5, y, z, B.PISTON);
+    normal.setBlockRaw(6, y, z, B.STONE);
+    normal.blockUpdates.length = 0;
+    recomputeRedstone(normal);
+    normal.setBlockRaw(4, y, z, B.LEVER_ON);
+    recomputeRedstone(normal);
+    let st = normal.redstoneStates.get('5,40,5');
+    assert(st.extended && normal.getBlock(6, y, z) === B.PISTON_HEAD && normal.getBlock(7, y, z) === B.STONE, 'normal piston skal skubbe sten og sætte hoved');
+    assert(normal.pistonEvents.length === 1, 'piston skal emittere entity-flyt-event');
+    normal.setBlockRaw(4, y, z, B.LEVER_OFF);
+    recomputeRedstone(normal);
+    assert(!normal.redstoneStates.get('5,40,5').extended && normal.getBlock(6, y, z) === 0 && normal.getBlock(7, y, z) === B.STONE, 'normal piston skal ikke trække blokken tilbage');
+    normal.setBlockRaw(4, y, z, B.LEVER_ON); recomputeRedstone(normal);
+    assert(normal.getBlock(6, y, z) === B.PISTON_HEAD, 'piston skal kunne udvides igen før base-break');
+    normal.setBlock(5, y, z, 0);
+    assert(normal.getBlock(6, y, z) === 0 && !normal.redstoneStates.has('5,40,5'), 'base-break skal fjerne hoved og state');
+
+    const sticky = flatMobWorld(8103);
+    sticky.setBlockRaw(4, y, z, B.LEVER_OFF);
+    prepareComponent(sticky, 5, y, z, B.STICKY_PISTON, [1, 0, 0]);
+    sticky.setBlockRaw(5, y, z, B.STICKY_PISTON);
+    sticky.setBlockRaw(6, y, z, B.STONE);
+    sticky.blockUpdates.length = 0;
+    recomputeRedstone(sticky);
+    sticky.setBlockRaw(4, y, z, B.LEVER_ON);
+    recomputeRedstone(sticky);
+    assert(sticky.getBlock(7, y, z) === B.STONE && sticky.getBlock(6, y, z) === B.PISTON_HEAD, 'sticky piston skal skubbe');
+    sticky.setBlockRaw(4, y, z, B.LEVER_OFF);
+    recomputeRedstone(sticky);
+    assert(sticky.getBlock(6, y, z) === B.STONE && sticky.getBlock(7, y, z) === 0 && !sticky.redstoneStates.get('5,40,5').extended, 'sticky piston skal trække én blok tilbage');
+
+    const blocked = flatMobWorld(8104);
+    blocked.setBlockRaw(4, y, z, B.LEVER_OFF);
+    prepareComponent(blocked, 5, y, z, B.PISTON, [1, 0, 0]);
+    blocked.setBlockRaw(5, y, z, B.PISTON);
+    blocked.setBlockRaw(6, y, z, B.BEDROCK);
+    blocked.blockUpdates.length = 0;
+    recomputeRedstone(blocked);
+    blocked.setBlockRaw(4, y, z, B.LEVER_ON);
+    recomputeRedstone(blocked);
+    assert(blocked.getBlock(6, y, z) === B.BEDROCK && blocked.getBlock(7, y, z) === 0 && !blocked.redstoneStates.get('5,40,5').extended, 'bedrock må ikke flyttes');
+
+    const edge = flatMobWorld(8106);
+    edge.setBlockRaw(4, 63, z, B.LEVER_OFF);
+    prepareComponent(edge, 5, 63, z, B.PISTON, [0, 1, 0]);
+    edge.setBlockRaw(5, 63, z, B.PISTON);
+    edge.blockUpdates.length = 0; recomputeRedstone(edge);
+    edge.setBlockRaw(4, 63, z, B.LEVER_ON); recomputeRedstone(edge);
+    assert(!edge.redstoneStates.get('5,63,5').extended && edge.redstoneStates.get('5,63,5').head == null, 'piston må ikke blive extended uden for verden');
+  });
+
+  test('Redstone-udvidelse: ID-er, opskrifter, teksturer og state-save', () => {
+    assert(B.COMPARATOR === 240 && B.COMPARATOR_SUB === 241 && B.OBSERVER === 242 && B.OBSERVER_ON === 243 && B.PISTON === 244 && B.STICKY_PISTON === 245 && B.PISTON_HEAD === 246, 'redstone-ID-er');
+    for (const id of [B.COMPARATOR, B.COMPARATOR_SUB, B.OBSERVER, B.OBSERVER_ON, B.PISTON, B.STICKY_PISTON, B.PISTON_HEAD])
+      assert(BLOCKS[id] && tileIndex[BLOCKS[id].tiles.top] !== undefined, 'mangler redstone-tekstur: ' + id);
+    const P = id => ({ id, count: 1 });
+    const comparator = [null, P(B.REDSTONE_TORCH_ON), null, P(B.REDSTONE_TORCH_ON), P(I.QUARTZ), P(B.REDSTONE_TORCH_ON), P(B.STONE), P(B.STONE), P(B.STONE)];
+    const observer = [P(B.COBBLE), P(B.COBBLE), P(B.COBBLE), P(I.REDSTONE_DUST), P(I.QUARTZ), P(I.REDSTONE_DUST), P(B.COBBLE), P(B.COBBLE), P(B.COBBLE)];
+    const piston = [P(B.PLANKS), P(B.PLANKS), P(B.PLANKS), P(B.COBBLE), P(I.IRON_INGOT), P(B.COBBLE), P(B.COBBLE), P(I.REDSTONE_DUST), P(B.COBBLE)];
+    assert(matchRecipe(comparator, 3)?.result === B.COMPARATOR, 'comparator-opskrift');
+    assert(matchRecipe(observer, 3)?.result === B.OBSERVER, 'observer-opskrift');
+    assert(matchRecipe(piston, 3)?.result === B.PISTON, 'piston-opskrift');
+    assert(matchRecipe([P(B.PISTON), P(I.SLIMEBALL)], 2)?.result === B.STICKY_PISTON, 'sticky-opskrift');
+    assert(directionFromLook([0.1, 0.9, 0.1])[1] === 1 && directionFromLook([0.9, 0.1, 0.1], true)[0] === 1, 'retningsvalg');
+    assert(directionFromLook(new Float32Array([1, 0, -1e-17]), true)[0] === 1, 'playerens Float32Array-look skal bevare retningen');
+    const w = flatMobWorld(8105);
+    prepareComponent(w, 5, 40, 5, B.COMPARATOR, [1, 0, 0]);
+    const st = w.redstoneStates.get('5,40,5'); st.output = 7; st.subtract = true;
+    const saved = w.serializeRedstoneStates();
+    const restored = new World(8105); restored.loadRedstoneStates(JSON.parse(JSON.stringify(saved)));
+    const rst = restored.redstoneStates.get('5,40,5');
+    assert(rst && rst.dir[0] === 1 && rst.output === 7 && rst.subtract, 'redstone-state skal overleve save-roundtrip');
+  });
+
+  test('Redstone: chunk-unload og pre-load bevarer aktiv state', () => {
+    const w = new World(8110); w.tileIndex = tileIndex; w.ensureChunk(1, 0);
+    const y = 40, z = 5;
+    w.setBlockRaw(19, y, z, B.LEVER_OFF, true);
+    prepareComponent(w, 20, y, z, B.PISTON, [1, 0, 0]);
+    w.setBlockRaw(20, y, z, B.PISTON, true);
+    w.blockUpdates.length = 0; recomputeRedstone(w);
+    w.setBlockRaw(19, y, z, B.LEVER_ON, true); recomputeRedstone(w);
+    const before = w.redstoneStates.get('20,40,5');
+    assert(before.extended && before.powered && w.getBlock(21, y, z) === B.PISTON_HEAD, 'piston skal være extended før unload');
+    w.chunks.delete(World.key(1, 0));
+    tickRedstone(w, 0.1);
+    const unloaded = w.redstoneStates.get('20,40,5');
+    assert(unloaded.extended && unloaded.powered && unloaded.head === '21,40,5', 'unload må ikke ændre piston-state');
+    w.ensureChunk(1, 0);
+    w.setBlock(19, y, z, B.LEVER_OFF); recomputeRedstone(w);
+    assert(!w.redstoneStates.get('20,40,5').extended && w.getBlock(21, y, z) === 0, 'reload efter unload skal kunne retracte hovedet');
+
+    // Basen i chunk 0, men hovedet i unloaded nabochunk 1.
+    const edge = new World(8115); edge.tileIndex = tileIndex;
+    edge.ensureChunk(0, 0); edge.ensureChunk(1, 0);
+    edge.setBlockRaw(14, y, z, B.LEVER_OFF, true);
+    prepareComponent(edge, 15, y, z, B.PISTON, [1, 0, 0]);
+    edge.setBlockRaw(15, y, z, B.PISTON, true);
+    edge.setBlockRaw(16, y, z, B.STONE, true);
+    edge.blockUpdates.length = 0; recomputeRedstone(edge);
+    edge.setBlockRaw(14, y, z, B.LEVER_ON, true); recomputeRedstone(edge);
+    assert(edge.getBlock(16, y, z) === B.PISTON_HEAD && edge.getBlock(17, y, z) === B.STONE, 'nabo-piston skal være extended før delvis unload');
+    edge.chunks.delete(World.key(1, 0));
+    edge.setBlockRaw(14, y, z, B.LEVER_OFF, true); recomputeRedstone(edge);
+    const edgeState = edge.redstoneStates.get('15,40,5');
+    assert(edgeState.extended && edgeState.powered && edgeState.head === '16,40,5', 'unloaded head-chunk må ikke corrupt retraction-state');
+    assert(edge.setBlock(15, y, z, 0) === false && edge.getBlock(15, y, z) === B.PISTON, 'usikker base-break skal afbrydes mens head-chunken er unloaded');
+    edge.ensureChunk(1, 0); recomputeRedstone(edge);
+    assert(!edge.redstoneStates.get('15,40,5').extended && edge.getBlock(16, y, z) === 0 && edge.getBlock(17, y, z) === B.STONE, 'retraction skal genoptages når nabochunken loader');
+
+    const top = flatMobWorld(8116);
+    top.setBlockRaw(4, 62, z, B.LEVER_OFF);
+    prepareComponent(top, 5, 62, z, B.STICKY_PISTON, [0, 1, 0]);
+    top.setBlockRaw(5, 62, z, B.STICKY_PISTON);
+    top.blockUpdates.length = 0; recomputeRedstone(top);
+    top.setBlockRaw(4, 62, z, B.LEVER_ON); recomputeRedstone(top);
+    assert(top.getBlock(5, 63, z) === B.PISTON_HEAD && top.redstoneStates.get('5,62,5').extended, 'sticky skal kunne extend til øverste gyldige blok');
+    top.setBlockRaw(4, 62, z, B.LEVER_OFF); recomputeRedstone(top);
+    assert(!top.redstoneStates.get('5,62,5').extended && top.getBlock(5, 63, z) === 0, 'sticky pull uden for verden skal ikke låse retraction');
+    top.setBlockRaw(4, 62, z, B.LEVER_ON); recomputeRedstone(top);
+    assert(top.setBlock(5, 62, z, 0) && top.getBlock(5, 63, z) === 0 && !top.redstoneStates.has('5,62,5'), 'base-break skal også virke ved verdensgrænsen');
+
+    const source = flatMobWorld(8111);
+    prepareComponent(source, 5, y, z, B.OBSERVER, [1, 0, 0]);
+    source.setBlockRaw(5, y, z, B.OBSERVER_ON, true);
+    const active = source.redstoneStates.get('5,40,5'); active.pulse = 0.1; active.observed = B.DIRT;
+    const edits = source.serializeEdits(), savedStates = source.serializeRedstoneStates();
+    const restored = new World(8111); restored.loadEdits(edits); restored.loadRedstoneStates(savedStates);
+    tickRedstone(restored, 0.01);
+    const early = restored.redstoneStates.get('5,40,5');
+    assert(early && early.dir[0] === 1 && early.pulse > 0.09 && early.observed === B.DIRT, 'pre-load tick må ikke slette observer-state');
+    restored.ensureChunk(0, 0); tickRedstone(restored, 0.2);
+    const late = restored.redstoneStates.get('5,40,5');
+    assert(late.dir[0] === 1 && late.pulse === 0 && restored.getBlock(5, y, z) === B.OBSERVER, 'observer skal genoptage og afslutte puls efter chunk-load');
+  });
+
+  test('Piston: rollback efterlader ingen falske observer-events', () => {
+    const w = flatMobWorld(8112), y = 40, z = 5;
+    w.setBlockRaw(4, y, z, B.LEVER_OFF);
+    prepareComponent(w, 5, y, z, B.PISTON, [1, 0, 0]);
+    w.setBlockRaw(5, y, z, B.PISTON);
+    for (const x of [6, 7, 8]) w.setBlockRaw(x, y, z, B.STONE);
+    prepareComponent(w, 10, y, z, B.OBSERVER, [1, 0, 0]);
+    w.setBlockRaw(10, y, z, B.OBSERVER);
+    w.blockUpdates.length = 0; recomputeRedstone(w); w.blockUpdates.length = 0;
+    const original = w.setBlockRaw.bind(w);
+    w.setBlockRaw(4, y, z, B.LEVER_ON); w.blockUpdates.length = 0;
+    let injected = false;
+    w.setBlockRaw = (x, yy, zz, id, record) => {
+      if (id === B.PISTON_HEAD && !injected) { injected = true; return false; }
+      return original(x, yy, zz, id, record);
+    };
+    recomputeRedstone(w);
+    w.setBlockRaw = original;
+    assert(injected && !w.redstoneStates.get('5,40,5').extended, 'testens head-fejl skal rulle extension tilbage');
+    assert(w.getBlock(6, y, z) === B.STONE && w.getBlock(7, y, z) === B.STONE && w.getBlock(8, y, z) === B.STONE && w.getBlock(9, y, z) === 0, 'rollback skal genetablere alle blokke');
+    assert(w.pistonEvents.length === 0 && w.blockUpdates.length === 0, 'rollback skal fjerne både entity- og block-update-events');
+    recomputeRedstone(w);
+    assert(w.getBlock(10, y, z) === B.OBSERVER && w.redstoneStates.get('10,40,5').pulse === 0, 'rollback må ikke trigge observeren');
+  });
+
+  test('Piston: entities på blokke og i tom front flyttes', () => {
+    const keys = ['world', 'player', 'mobs'], saved = {};
+    for (const k of keys) saved[k] = game[k];
+    const make = (seed, withStone) => {
+      const w = flatMobWorld(seed), y = 40, z = 5;
+      w.setBlockRaw(4, y, z, B.LEVER_OFF);
+      prepareComponent(w, 5, y, z, B.PISTON, [1, 0, 0]);
+      w.setBlockRaw(5, y, z, B.PISTON);
+      if (withStone) w.setBlockRaw(6, y, z, B.STONE);
+      w.blockUpdates.length = 0; recomputeRedstone(w);
+      w.setBlockRaw(4, y, z, B.LEVER_ON); recomputeRedstone(w);
+      return w;
+    };
+    const entity = (x, y) => ({
+      pos: [x, y, 5.5], vel: [0, 0, 0],
+      aabb() { return { min: [this.pos[0] - 0.3, this.pos[1], this.pos[2] - 0.3], max: [this.pos[0] + 0.3, this.pos[1] + 1.8, this.pos[2] + 0.3] }; },
+    });
+    try {
+      const standingWorld = make(8113, true);
+      game.world = standingWorld; game.player = entity(6.5, 41); game.mobs = { mobs: [] };
+      game.applyPistonEvents();
+      assert(game.player.pos[0] === 7.5, 'entity med fødder ovenpå blokken skal flyttes');
+      const emptyWorld = make(8114, false);
+      assert(emptyWorld.pistonEvents.length === 1 && emptyWorld.pistonEvents[0].from[0] === 6, 'tom front skal emittere et head-event');
+      game.world = emptyWorld; game.player = entity(6.5, 40.5); game.mobs = { mobs: [] };
+      game.applyPistonEvents();
+      assert(game.player.pos[0] === 7.5, 'entity i tom piston-front skal flyttes med hovedet');
     } finally { for (const k of keys) game[k] = saved[k]; }
   });
 

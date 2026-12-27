@@ -34,7 +34,7 @@ const HUNGER_PX = [
 // Splash-tekster til hovedmenuen (som Minecrafts gule roterede tekst)
 const SPLASHES = [
   'Nu med TNT!', '100% procedurel!', 'Ingen build-step!', 'WebGL2 power!',
-  'Også med redstone!', 'Free look!', '87 tests bestået!', 'Nu med Vibrant Visuals!', 'Nu med landbrug!', 'Nu med brygning!',
+  'Også med redstone!', 'Free look!', '94 tests bestået!', 'Nu med Vibrant Visuals!', 'Nu med landbrug!', 'Nu med brygning!', 'Nu med pistons!',
   'Nu med enchanting!', 'Ambolten virker!', 'Blokken er større!', 'Husk at spise!', 'Nether venter!', 'Crafting since 2025!',
   'Armen er 3D!', 'Lavet fra bunden!', 'Ingen eksterne assets!',
 ];
@@ -57,7 +57,7 @@ const CREATIVE_TABS = [
       B.QUARTZ_ORE, B.SEA_LANTERN, B.BOOKSHELF, B.NOTE_BLOCK, B.BEE_NEST,
     ],
   },
-  { name: 'Redstone', icon: B.REDSTONE_BLOCK, ids: [B.REDSTONE_ORE, B.REDSTONE_TORCH_ON, B.LEVER_OFF, B.BUTTON, B.REDSTONE_LAMP, B.REDSTONE_BLOCK, B.TNT, B.REPEATER, B.CRAFTER, B.HOPPER, I.REDSTONE_DUST] },
+  { name: 'Redstone', icon: B.REDSTONE_BLOCK, ids: [B.REDSTONE_ORE, B.REDSTONE_TORCH_ON, B.LEVER_OFF, B.BUTTON, B.REDSTONE_LAMP, B.REDSTONE_BLOCK, B.TNT, B.REPEATER, B.CRAFTER, B.HOPPER, B.COMPARATOR, B.OBSERVER, B.PISTON, B.STICKY_PISTON, I.REDSTONE_DUST] },
   { name: 'Dimensioner', icon: B.OBSIDIAN, ids: [B.OBSIDIAN, B.NETHERRACK, B.SOUL_SAND, B.LAVA, B.WATER, B.END_STONE, B.DRAGON_EGG, I.ENDER_PEARL, I.EYE_OF_ENDER] },
   { name: 'Værktøj', icon: I.DIAMOND_PICKAXE, ids: [I.WOOD_PICKAXE, I.STONE_PICKAXE, I.IRON_PICKAXE, I.DIAMOND_PICKAXE, I.WOOD_AXE, I.STONE_AXE, I.IRON_AXE, I.DIAMOND_AXE, I.WOOD_SHOVEL, I.STONE_SHOVEL, I.IRON_SHOVEL, I.DIAMOND_SHOVEL, I.WOOD_SWORD, I.STONE_SWORD, I.IRON_SWORD, I.DIAMOND_SWORD, I.FLINT_STEEL, I.SHEARS, I.BOW, I.ARROW, I.CLOCK, I.COMPASS] },
   { name: 'Mad', icon: I.COOKED_BEEF, ids: [I.RAW_BEEF, I.COOKED_BEEF, I.RAW_PORKCHOP, I.COOKED_PORKCHOP, I.RAW_CHICKEN, I.COOKED_CHICKEN, I.RAW_MUTTON, I.COOKED_MUTTON, I.APPLE, I.ROTTEN_FLESH, I.GOLDEN_APPLE] },

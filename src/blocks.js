@@ -33,6 +33,9 @@ export const B = {
   POTATO_CROP_4: 218, POTATO_CROP_5: 219, POTATO_CROP_6: 220, POTATO_CROP_7: 221,
   BREWING_STAND: 231, SUGAR_CANE: 232, MELON: 233, NETHER_WART: 234,
   ENCHANTING_TABLE: 235, ANVIL: 236, LAPIS_ORE: 237, LAPIS_BLOCK: 238, IRON_BLOCK: 239,
+  // Redstone-batch: retning og analog/dynamisk tilstand ligger i world.redstoneStates.
+  COMPARATOR: 240, COMPARATOR_SUB: 241, OBSERVER: 242, OBSERVER_ON: 243,
+  PISTON: 244, STICKY_PISTON: 245, PISTON_HEAD: 246,
 };
 
 // solid: kollision · opaque: culler nabo-flader & blokerer lys · liquid: væske-pass
@@ -380,6 +383,41 @@ def(B.IRON_BLOCK, 'Jernblok', {
   hardness: 5, toolKind: 'pickaxe', toolRequired: 'pickaxe', toolTier: 'stone',
 });
 
+// ---- Comparator, observer og pistons (ID 240–246) ----
+for (const id of [B.COMPARATOR, B.COMPARATOR_SUB]) {
+  const sub = id === B.COMPARATOR_SUB;
+  def(id, sub ? 'Comparator (subtraction)' : 'Comparator', {
+    tiles: { top: sub ? 'comparator_sub' : 'comparator', side: 'stone', bottom: 'stone' },
+    hardness: 2, toolKind: 'pickaxe', toolRequired: 'pickaxe', drop: B.COMPARATOR,
+    interactive: 'comparator', placeable: !sub,
+  });
+}
+for (const id of [B.OBSERVER, B.OBSERVER_ON]) {
+  const on = id === B.OBSERVER_ON;
+  def(id, on ? 'Observer (puls)' : 'Observer', {
+    tiles: { top: on ? 'observer_on' : 'observer', side: 'observer_side', bottom: 'observer_side' },
+    hardness: 3, toolKind: 'pickaxe', toolRequired: 'pickaxe', drop: B.OBSERVER,
+    placeable: !on, emissive: on, lightEmit: on ? 2 : 0,
+  });
+}
+for (const id of [B.PISTON, B.STICKY_PISTON]) {
+  const sticky = id === B.STICKY_PISTON;
+  def(id, sticky ? 'Sticky piston' : 'Piston', {
+    tiles: { top: sticky ? 'piston_sticky_top' : 'piston_top', side: 'piston_side', bottom: 'piston_bottom' },
+    hardness: 3, toolKind: 'pickaxe', toolRequired: 'pickaxe', drop: id,
+  });
+}
+def(B.PISTON_HEAD, 'Piston-hoved', {
+  tiles: { top: 'piston_head', side: 'piston_head', bottom: 'piston_head' },
+  hardness: Infinity, drop: 0, placeable: false, opaque: false, aoSolid: false,
+});
+
+export function isComparator(id) { return id === B.COMPARATOR || id === B.COMPARATOR_SUB; }
+export function isObserver(id) { return id === B.OBSERVER || id === B.OBSERVER_ON; }
+export function isPiston(id) { return id === B.PISTON || id === B.STICKY_PISTON; }
+export function comparatorId(subtract) { return subtract ? B.COMPARATOR_SUB : B.COMPARATOR; }
+export function observerId(on) { return on ? B.OBSERVER_ON : B.OBSERVER; }
+
 export const MAX_BLOCK_ID = BLOCKS.length - 1;
 
 // Alle blokke der kan ligge i kreativ-inventory
@@ -398,6 +436,7 @@ export const CREATIVE_BLOCKS = [
   B.BONE_BLOCK, B.HAY_BALE, B.SLIME_BLOCK, B.HONEY_BLOCK, B.NOTE_BLOCK, B.MAGMA_BLOCK, B.BEE_NEST,
   B.FARMLAND, B.BREWING_STAND, B.SUGAR_CANE, B.MELON,
   B.ENCHANTING_TABLE, B.ANVIL, B.LAPIS_ORE, B.LAPIS_BLOCK, B.IRON_BLOCK,
+  B.COMPARATOR, B.OBSERVER, B.PISTON, B.STICKY_PISTON,
 ];
 
 // Redstone-komponenter (registreres i world.redstoneComponents)
@@ -407,7 +446,8 @@ export const REDSTONE_IDS = new Set([
   B.REDSTONE_LAMP, B.REDSTONE_LAMP_LIT, B.REDSTONE_BLOCK,
   B.REPEATER_N_OFF, B.REPEATER_E_OFF, B.REPEATER_S_OFF, B.REPEATER_W_OFF,
   B.REPEATER_N_ON, B.REPEATER_E_ON, B.REPEATER_S_ON, B.REPEATER_W_ON,
-  B.CRAFTER,
+  B.CRAFTER, B.COMPARATOR, B.COMPARATOR_SUB, B.OBSERVER, B.OBSERVER_ON,
+  B.PISTON, B.STICKY_PISTON,
 ]);
 
 export function isOpaque(id) { return id !== 0 && BLOCKS[id].opaque; }

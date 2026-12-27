@@ -18,6 +18,7 @@ import { getItemDef, isPlaceableBlock, I, TIER_ORDER, CREATIVE_ITEMS, toolMaxDur
 import { matchRecipe, consumeGrid, patternCells, RECIPES } from './recipes.js';
 import { tickFurnace, createFurnaceState, isSmeltable, isFuel } from './furnace.js';
 import { detectPortalFrame } from './portal.js';
+import { directionFromLook, isDirectionalComponent, prepareComponent, toggleComparator } from './redstone.js';
 import {
   cropInfo, cropDrops, cropStageId, cropGrowthChance, zombieCropDrop,
   isFarmlandBlock, isHydratedFarmland, updateFarmlandHydration,
@@ -94,6 +95,7 @@ class Game {
     this.dimPositions = {};
     this.dragonDefeated = false; // Dragen respawner ikke efter nederlag
     this.pendingEdits = null;
+    this.pendingRedstoneStates = null;
     this.craft = { grid: new Array(9).fill(null), result: null };
     this.invCraft = { grid: new Array(4).fill(null), result: null };
     this.unlocked = new Set();   // oplåste opskrifter (recipe book)
@@ -169,6 +171,7 @@ class Game {
       if (this.pendingEdits && this.pendingEdits[dim]) w.loadEdits(this.pendingEdits[dim]);
       if (this.pendingFurnaces && this.pendingFurnaces[dim]) w.loadFurnaces(this.pendingFurnaces[dim]);
       if (this.pendingContainers && this.pendingContainers[dim]) w.loadContainers(this.pendingContainers[dim]);
+      if (this.pendingRedstoneStates && this.pendingRedstoneStates[dim]) w.loadRedstoneStates(this.pendingRedstoneStates[dim]);
       this.worlds[dim] = w;
     }
     return this.worlds[dim];
@@ -187,6 +190,7 @@ class Game {
     this.pendingEdits = (save && save.edits) || null;
     this.pendingFurnaces = (save && save.furnaces) || null;
     this.pendingContainers = (save && save.containers) || null;
+    this.pendingRedstoneStates = (save && save.redstoneStates) || null;
     this.projectiles = [];
     this.dim = (save && save.dim) || 'overworld';
     this.dimPositions = (save && save.dimPositions) || {};
@@ -773,7 +777,7 @@ class Game {
       const aboveId = this.world.getBlock(hit.x, hit.y + 1, hit.z);
       if (cropInfo(aboveId)) this.breakBlock({ x: hit.x, y: hit.y + 1, z: hit.z, id: aboveId });
     }
-    this.world.setBlock(hit.x, hit.y, hit.z, 0);
+    if (!this.world.setBlock(hit.x, hit.y, hit.z, 0)) return;
     if (this.renderer) this.renderer.spawnBreakParticles(hit.x, hit.y, hit.z, id, 16);
     this.sfx.breakBlock(materialOf(id, BLOCKS));
     if (this.player.mode === 'survival' && info.canDrop) {
@@ -1237,6 +1241,10 @@ class Game {
       case 'anvil':
         this.openContainerUI(hit, 'anvil');
         return true;
+      case 'comparator':
+        toggleComparator(this.world, hit.x, hit.y, hit.z);
+        this.sfx.click();
+        return true;
       case 'trapdoor': {
         const newId = hit.id === B.TRAPDOOR_CLOSED ? B.TRAPDOOR_OPEN : B.TRAPDOOR_CLOSED;
         this.world.setBlock(hit.x, hit.y, hit.z, newId);
@@ -1382,6 +1390,11 @@ class Game {
         ? [Math.sign(look[0]) || 1, 0] : [0, Math.sign(look[2]) || 1];
       placeId = repeaterId(dir, false);
     }
+    const directional = isDirectionalComponent(item.id);
+    if (directional) {
+      const dir = directionFromLook(this.player.getLookDir(), item.id === B.COMPARATOR);
+      prepareComponent(this.world, px, py, pz, item.id, dir);
+    }
     if (this.world.setBlock(px, py, pz, placeId)) {
       if (item.id === B.FURNACE) {
         this.world.furnaces.set(World.posKey(px, py, pz), createFurnaceState());
@@ -1393,6 +1406,8 @@ class Game {
       this.sfx.place();
       this.player.swing = 1;
       this.ui.refreshHotbar();
+    } else if (directional) {
+      this.world.redstoneStates.delete(World.posKey(px, py, pz));
     }
   }
 
@@ -1958,6 +1973,28 @@ class Game {
   }
 
   // Tik alle ovne nær spilleren (køring, brændsel, smelting)
+  applyPistonEvents() {
+    if (!this.world || !this.world.pistonEvents || !this.world.pistonEvents.length) return;
+    const events = this.world.pistonEvents.splice(0);
+    const moveEntity = (entity, e) => {
+      if (!entity || !entity.pos || entity.dead) return;
+      const a = typeof entity.aabb === 'function' ? entity.aabb() : {
+        min: [entity.pos[0] - 0.3, entity.pos[1], entity.pos[2] - 0.3],
+        max: [entity.pos[0] + 0.3, entity.pos[1] + 1.8, entity.pos[2] + 0.3],
+      };
+      const [x, y, z] = e.from;
+      const eps = 0.001; // fødder præcist ovenpå blokken skal også flyttes
+      if (a.max[0] <= x || a.min[0] >= x + 1 || a.max[1] <= y + eps || a.min[1] >= y + 1 + eps ||
+          a.max[2] <= z || a.min[2] >= z + 1) return;
+      entity.pos[0] += e.dir[0]; entity.pos[1] += e.dir[1]; entity.pos[2] += e.dir[2];
+      if (entity.vel) { entity.vel[0] = 0; entity.vel[1] = 0; entity.vel[2] = 0; }
+    };
+    for (const e of events) {
+      moveEntity(this.player, e);
+      if (this.mobs) for (const mob of this.mobs.mobs) moveEntity(mob, e);
+    }
+  }
+
   tickFurnaces(dt) {
     if (!this.world || !this.world.furnaces.size) return;
     const px = this.player.pos[0], pz = this.player.pos[2];
@@ -2601,6 +2638,8 @@ class Game {
       this.world.update(this.player.pos[0], this.player.pos[2], this.renderDist, 5, dt);
     }
 
+    // Piston-events flytter entities efter world/AI; kollision håndteres næste frame.
+    if (this.world && this.player) this.applyPistonEvents();
     // Ovne tikker i alle tilstande (også mens ovn-UI er åben)
     if (this.world && this.player) this.tickFurnaces(dt);
     if (this.world && this.player) this.tickBrews(dt);

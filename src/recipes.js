@@ -105,6 +105,10 @@ shaped(['.I', 'I.'], { I: I.IRON_INGOT }, I.SHEARS);
 shaped(['TDT', 'SSS'], { T: B.REDSTONE_TORCH_ON, D: I.REDSTONE_DUST, S: B.STONE }, B.REPEATER);
 shaped(['ISI', 'RCR', 'ISI'], { I: I.IRON_INGOT, S: B.STONE, R: I.REDSTONE_DUST, C: B.CRAFTING_TABLE }, B.CRAFTER);
 shaped(['I.I', 'ICI', '.I.'], { I: I.IRON_INGOT, C: B.CHEST }, B.HOPPER);
+shaped([' T ', 'TQT', 'SSS'], { T: B.REDSTONE_TORCH_ON, Q: I.QUARTZ, S: B.STONE }, B.COMPARATOR);
+shaped(['CCC', 'RQR', 'CCC'], { C: B.COBBLE, R: I.REDSTONE_DUST, Q: I.QUARTZ }, B.OBSERVER);
+shaped(['PPP', 'CIC', 'CRC'], { P: B.PLANKS, C: B.COBBLE, I: I.IRON_INGOT, R: I.REDSTONE_DUST }, B.PISTON);
+shapeless([B.PISTON, I.SLIMEBALL], B.STICKY_PISTON);
 
 // ---- Udvidede blokke og deres materialer ----
 shapeless([B.COBBLE, I.QUARTZ], B.DIORITE, 2);

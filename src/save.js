@@ -39,10 +39,12 @@ export function saveGame(game) {
     const edits = {};
     const furnaces = {};
     const containers = {};
+    const redstoneStates = {};
     for (const [dim, w] of Object.entries(game.worlds)) {
       edits[dim] = w.serializeEdits();
       furnaces[dim] = w.serializeFurnaces();
       containers[dim] = w.serializeContainers();
+      redstoneStates[dim] = w.serializeRedstoneStates();
     }
     const mobs = {};
     if (game.mobsByDim) {
@@ -78,6 +80,7 @@ export function saveGame(game) {
       edits,
       furnaces,
       containers,
+      redstoneStates,
       unlocked: [...(game.unlocked || [])],
       mobs,
       savedAt: Date.now(),

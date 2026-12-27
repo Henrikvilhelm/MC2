@@ -4,7 +4,7 @@
 import { Chunk, CHUNK, WORLD_H, generateMeshData } from './chunk.js';
 import { Generator, computeLight, computeLightColumn } from './generator.js';
 import { BLOCKS, B, isRedstoneComponent } from './blocks.js';
-import { recomputeRedstone } from './redstone.js';
+import { recomputeRedstone, tickRedstone, cleanupPistonBlock } from './redstone.js';
 import { createFurnaceState, serializeFurnace, deserializeFurnace } from './furnace.js';
 import { isCropBlock, isFarmlandBlock } from './farming.js';
 import { createBrewingState, brewingRecipeKey } from './brewing.js';
@@ -37,6 +37,9 @@ export class World {
     this.lightQueue = new Set();          // chunk-keys med brug for lys-genberegning
     this.redstoneComponents = new Map();  // "x,y,z" -> blok-id
     this.redstoneSignals = new Map();     // "x,y,z" -> signalniveau (wire)
+    this.redstoneStates = new Map();      // retning/analog/puls/piston pr. position
+    this.blockUpdates = [];               // observer-events fra setBlock/setBlockRaw
+    this.pistonEvents = [];               // entity-flyt der afvikles af Game
     this._inRedstone = false;
     this.redstoneTimer = 0;
     this.deferLight = false;   // batch-tilstand: udsæt lys-genberegning (bruges ved portal-byg m.m.)
@@ -213,9 +216,11 @@ export class World {
     const idx = Chunk.idx(lx, wy, lz);
     const oldId = chunk.blocks[idx];
     if (oldId === id) return false;
+    if (oldId !== id && !cleanupPistonBlock(this, wx, wy, wz, oldId)) return false;
 
     chunk.blocks[idx] = id;
     chunk.dirty = true;
+    this.queueBlockUpdate(wx, wy, wz, oldId, id);
     this.updateEmissiveReg(chunk, idx, lx, wy, lz, oldId, id);
     this.updateRedstoneReg(wx, wy, wz, oldId, id);
     this.updateFarmingReg(wx, wy, wz, oldId, id);
@@ -246,11 +251,13 @@ export class World {
     return true;
   }
 
-  // setBlockRaw: ingen redstone-trigger, ingen edit-registrering (bruges af redstone-motoren)
-  setBlockRaw(wx, wy, wz, id) {
+  // setBlockRaw: ingen redstone-trigger. record=true bruges ved piston-flyt,
+  // så både kilde og destination overlever save/reload.
+  setBlockRaw(wx, wy, wz, id, record = false) {
     if (wy < 0 || wy >= WORLD_H) return false;
     const cx = Math.floor(wx / CHUNK), cz = Math.floor(wz / CHUNK);
-    const chunk = this.chunks.get(World.key(cx, cz));
+    const key = World.key(cx, cz);
+    const chunk = this.chunks.get(key);
     if (!chunk || !chunk.generated) return false;
     const lx = wx - cx * CHUNK, lz = wz - cz * CHUNK;
     const idx = Chunk.idx(lx, wy, lz);
@@ -258,6 +265,7 @@ export class World {
     if (oldId === id) return false;
     chunk.blocks[idx] = id;
     chunk.dirty = true;
+    this.queueBlockUpdate(wx, wy, wz, oldId, id);
     this.updateEmissiveReg(chunk, idx, lx, wy, lz, oldId, id);
     this.updateRedstoneReg(wx, wy, wz, oldId, id);
     this.updateFarmingReg(wx, wy, wz, oldId, id);
@@ -268,7 +276,18 @@ export class World {
     if (lx === CHUNK - 1) this.markDirty(cx + 1, cz);
     if (lz === 0) this.markDirty(cx, cz - 1);
     if (lz === CHUNK - 1) this.markDirty(cx, cz + 1);
+    if (record) {
+      let ed = this.edits.get(key);
+      if (!ed) { ed = new Map(); this.edits.set(key, ed); }
+      ed.set(idx, id);
+    }
     return true;
+  }
+
+  queueBlockUpdate(wx, wy, wz, oldId, newId) {
+    this.blockUpdates.push({ x: wx, y: wy, z: wz, oldId, newId });
+    // En defekt/meget stor kæde må ikke give ubegrænset hukommelsesvækst.
+    if (this.blockUpdates.length > 4096) this.blockUpdates.splice(0, this.blockUpdates.length - 4096);
   }
 
   updateEmissiveReg(chunk, idx, lx, y, lz, oldId, newId) {
@@ -281,6 +300,7 @@ export class World {
     const k = World.posKey(wx, wy, wz);
     if (isRedstoneComponent(oldId)) this.redstoneComponents.delete(k);
     if (isRedstoneComponent(newId)) this.redstoneComponents.set(k, newId);
+    if (oldId !== newId && isRedstoneComponent(oldId) && !isRedstoneComponent(newId)) this.redstoneStates.delete(k);
   }
 
   updateFarmingReg(wx, wy, wz, oldId, newId) {
@@ -421,7 +441,9 @@ export class World {
       const c = this.getChunk(cx, cz);
       if (c && c.generated) { this.computeChunkBlockLight(c); lightDone++; }
     }
-    // Redstone-genberegning periodisk (holder tilstande konsistente)
+    // Observer-pulser, comparator-containeropdateringer og piston-tilstande.
+    tickRedstone(this, dt);
+    // Behold det gamle langsomme fallback-tick for eksisterende kredsløb.
     this.redstoneTimer -= dt;
     if (this.redstoneTimer <= 0) {
       this.redstoneTimer = 0.5;
@@ -453,6 +475,27 @@ export class World {
       if (ed.size) out[key] = [...ed.entries()];
     }
     return out;
+  }
+
+  serializeRedstoneStates() {
+    const out = {};
+    for (const [k, st] of this.redstoneStates) {
+      if (!st || !st.kind || !Array.isArray(st.dir)) continue;
+      // Kun JSON-enkle felter; ingen Map/event-objekter i save-filen.
+      out[k] = { ...st, dir: [...st.dir] };
+    }
+    return out;
+  }
+
+  loadRedstoneStates(obj) {
+    this.redstoneStates = new Map();
+    if (!obj) return;
+    for (const [k, o] of Object.entries(obj)) {
+      if (!o || !['comparator', 'observer', 'piston'].includes(o.kind) || !Array.isArray(o.dir) || o.dir.length < 3) continue;
+      const dir = o.dir.slice(0, 3).map(Number);
+      if (dir.some(n => !Number.isFinite(n))) continue;
+      this.redstoneStates.set(k, { ...o, dir });
+    }
   }
 
   serializeFurnaces() {
