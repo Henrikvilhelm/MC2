@@ -6,6 +6,9 @@ import { WORLD_H } from './chunk.js';
 import {
   EFFECT_DEFS, createEffect, speedMultiplier, serializeEffects, deserializeEffects,
 } from './effects.js';
+import { stackToSave, stackFromSave } from './save.js';
+import { xpForLevel, xpProgress, reduceIncomingDamage, rollDurability } from './enchanting.js';
+import { getItemDef } from './items.js';
 
 const GRAVITY = 28;
 const JUMP_VEL = 8.6;
@@ -44,6 +47,34 @@ export class Player {
     this.onSlime = false;
     this.didBounce = false;
     this.effects = new Map();           // type -> { type, time, duration, amplifier, timer }
+    this.xpTotal = 0;
+    this.xpLevel = 0;
+    this.xpProgress = 0;
+    this.xpNext = 7;
+    this.armor = { helmet: null, chestplate: null, leggings: null, boots: null };
+  }
+
+  recomputeXp() {
+    const p = xpProgress(this.xpTotal);
+    this.xpLevel = p.level;
+    this.xpProgress = p.progress;
+    this.xpNext = p.next;
+  }
+
+  addXp(points) {
+    if (this.mode !== 'survival' || !Number.isFinite(points) || points <= 0) return false;
+    this.xpTotal += points;
+    this.recomputeXp();
+    return true;
+  }
+
+  spendLevels(levels) {
+    const cost = Math.floor(levels);
+    if (this.mode !== 'survival' || cost <= 0) return true;
+    if (this.xpLevel < cost) return false;
+    this.xpTotal = xpForLevel(this.xpLevel - cost);
+    this.recomputeXp();
+    return true;
   }
 
   // Teleport med nulstilling af fald-sporing (undgår falsk faldskade)
@@ -239,9 +270,24 @@ export class Player {
 
   damage(amount, cause = '') {
     if (this.mode !== 'survival' || this.hurtCooldown > 0) return;
-    this.health = Math.max(0, this.health - amount);
+    let finalAmount = amount;
+    const bypassArmor = ['void', 'sult', 'starve', 'poison'].includes(cause);
+    if (!bypassArmor && amount > 0) {
+      finalAmount = reduceIncomingDamage(amount, this.armor);
+      // Armor slides kun når skaden rammer; Unbreaking kan springe tab over.
+      for (const slot of Object.keys(this.armor)) {
+        const stack = this.armor[slot];
+        if (!stack || stack.dur == null || stack.dur === Infinity || !rollDurability(stack)) continue;
+        stack.dur--;
+        if (stack.dur <= 0) {
+          this.armor[slot] = null;
+          if (this.onArmorBreak) this.onArmorBreak(getItemDef(stack.id).name);
+        }
+      }
+    }
+    this.health = Math.max(0, this.health - finalAmount);
     this.hurtCooldown = 0.6;
-    if (this.onHurt) this.onHurt(amount, cause);
+    if (this.onHurt) this.onHurt(finalAmount, cause);
     if (this.health <= 0 && this.onDeath) this.onDeath(cause);
   }
 
@@ -251,6 +297,8 @@ export class Player {
     this.health = this.maxHealth;
     this.hunger = this.maxHunger;
     this.effects.clear();
+    this.xpTotal = 0;
+    this.recomputeXp();
   }
 
   // Spis mad: genopret sult (0-20)
@@ -331,6 +379,8 @@ export class Player {
       yaw: this.yaw, pitch: this.pitch,
       mode: this.mode, flying: this.flying, health: this.health, hunger: this.hunger,
       effects: serializeEffects(this.effects),
+      xpTotal: this.xpTotal, xpLevel: this.xpLevel, xpProgress: this.xpProgress,
+      armor: Object.fromEntries(Object.entries(this.armor).map(([slot, stack]) => [slot, stackToSave(stack)])),
     };
   }
 
@@ -343,6 +393,10 @@ export class Player {
     this.health = o.health ?? this.maxHealth;
     this.hunger = o.hunger ?? this.maxHunger;
     this.effects = deserializeEffects(o.effects);
+    this.xpTotal = Number.isFinite(o.xpTotal) ? Math.max(0, o.xpTotal) : 0;
+    this.recomputeXp();
+    this.armor = { helmet: null, chestplate: null, leggings: null, boots: null };
+    if (o.armor) for (const slot of Object.keys(this.armor)) this.armor[slot] = stackFromSave(o.armor[slot]);
     this.fallPeak = this.pos[1];
   }
 }

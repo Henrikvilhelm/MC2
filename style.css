@@ -133,6 +133,43 @@ html, body {
 .brewing-status { margin: 8px 0; color: #3f3f3f; font: 12px monospace; }
 .brewing-progress > div { background: #b45ad8; }
 
+/* XP, armor og enchanting */
+#armor { display: flex; gap: 2px; height: 15px; filter: drop-shadow(1px 1px 0 rgba(0,0,0,.5)); }
+#armor.hidden, #xp.hidden { display: none; }
+.armor-point {
+  width: 12px; height: 14px; background: rgba(60,60,60,.65);
+  clip-path: polygon(50% 0, 100% 18%, 88% 72%, 50% 100%, 12% 72%, 0 18%);
+}
+.armor-point.full { background: #d8d8d8; }
+.armor-point.half { background: linear-gradient(90deg,#d8d8d8 50%,rgba(60,60,60,.65) 50%); }
+#xp {
+  width: 482px; max-width: 80vw; height: 10px; position: relative;
+  background: rgba(20,20,20,.75); border: 2px solid #111; outline: 1px solid rgba(255,255,255,.25);
+}
+#xp-fill { height: 100%; width: 0; background: #7ddf64; transition: width .2s; }
+#xp-level {
+  position: absolute; left: 0; right: 0; top: -23px; text-align: center;
+  color: #7ddf64; font: bold 16px monospace; text-shadow: 2px 2px 0 #1d3f1d;
+}
+.enchant-options { display: flex; justify-content: center; gap: 7px; margin: 12px 0; }
+.enchant-option {
+  min-width: 0; width: 158px; min-height: 62px; margin: 0; padding: 7px;
+  white-space: pre-line; font: 12px monospace;
+}
+.enchant-option:disabled { opacity: .45; cursor: default; }
+.enchant-books { min-width: 130px; white-space: pre; font: 12px monospace; text-align: left; }
+.enchant-input-row { justify-content: center; align-items: center; }
+.anvil-status { margin: 10px 0; color: #3f3f3f; font: 13px monospace; }
+.anvil-status.too-expensive { color: #a02020; font-weight: bold; }
+.armor-slot-row { grid-template-columns: repeat(4, 52px) !important; justify-content: center; }
+.slot.enchanted::after {
+  content: ''; position: absolute; inset: 0; pointer-events: none;
+  background: linear-gradient(125deg,transparent 25%,rgba(220,130,255,.48) 45%,rgba(120,220,255,.35) 55%,transparent 75%);
+  background-size: 250% 250%; animation: enchglint 2.2s linear infinite;
+  box-shadow: inset 0 0 5px rgba(190,80,255,.85);
+}
+@keyframes enchglint { from { background-position: 120% 0; } to { background-position: -120% 100%; } }
+
 /* ---------- Overlays / menuer ---------- */
 .overlay {
   position: fixed; inset: 0; z-index: 20; display: flex; align-items: center; justify-content: center;

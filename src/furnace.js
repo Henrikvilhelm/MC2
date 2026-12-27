@@ -2,6 +2,7 @@
 
 import { SMELTING, FUELS, COOK_TIME } from './recipes.js';
 import { getItemDef } from './items.js';
+import { stackToSave, stackFromSave } from './save.js';
 
 // Tilstand: { input, fuel, output } = stack ({id,count}) eller null
 //           burn = resterende brændetid (s) · burnMax = total · cook = fremskridt (s)
@@ -61,15 +62,13 @@ export function tickFurnace(st, dt) {
 }
 
 export function serializeFurnace(st) {
-  const s = (x) => x ? { id: x.id, count: x.count } : null;
-  return { input: s(st.input), fuel: s(st.fuel), output: s(st.output), burn: st.burn, burnMax: st.burnMax, cook: st.cook };
+  return { input: stackToSave(st.input), fuel: stackToSave(st.fuel), output: stackToSave(st.output), burn: st.burn, burnMax: st.burnMax, cook: st.cook };
 }
 
 export function deserializeFurnace(o) {
   const st = createFurnaceState();
   if (!o) return st;
-  const d = (x) => x ? { id: x.id, count: x.count } : null;
-  st.input = d(o.input); st.fuel = d(o.fuel); st.output = d(o.output);
+  st.input = stackFromSave(o.input); st.fuel = stackFromSave(o.fuel); st.output = stackFromSave(o.output);
   st.burn = o.burn || 0; st.burnMax = o.burnMax || 0; st.cook = o.cook || 0;
   return st;
 }

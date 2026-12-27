@@ -1,6 +1,7 @@
 // inventory.js — hotbar (9) + lager (27), stakke op til 64, kreativ = uendelig
 
 import { toolMaxDur, getItemDef } from './items.js';
+import { stackToSave, stackFromSave } from './save.js';
 
 export const HOTBAR_SIZE = 9;
 export const STORAGE_SIZE = 27;
@@ -39,13 +40,14 @@ export class Inventory {
   selectedItem() { return this.hotbar[this.selected]; }
 
   // Fælles additionslogik for rigtige og simulerede inventories.
-  _addItemToArrays(arrays, id, count, dur = null) {
+  _addItemToArrays(arrays, id, count, dur = null, meta = null) {
     let remaining = count;
     const maxStack = getItemDef(id).stack || MAX_STACK;
     for (const arr of arrays) {
       for (let i = 0; i < arr.length && remaining > 0; i++) {
         const s = arr[i];
-        if (s && s.id === id && s.count < maxStack) {
+        // Fortryllede stacks må aldrig merges med almindelige stakke.
+        if (s && s.id === id && s.count < maxStack && !s.ench && !(meta && meta.ench)) {
           const add = Math.min(maxStack - s.count, remaining);
           s.count += add; remaining -= add;
         }
@@ -59,6 +61,9 @@ export class Inventory {
           const maxDur = toolMaxDur(id);
           if (dur != null) arr[i].dur = dur;
           else if (maxDur > 0) arr[i].dur = maxDur;
+          if (meta && meta.ench) arr[i].ench = { ...meta.ench };
+          if (meta && Number.isFinite(meta.priorWork)) arr[i].priorWork = meta.priorWork;
+          if (meta && Number.isFinite(meta._survivalCount)) arr[i]._survivalCount = meta._survivalCount;
           remaining -= add;
         }
       }
@@ -69,9 +74,9 @@ export class Inventory {
   // Læg en stak et vilkårligt sted; returnerer rest (0 hvis alt passede).
   // Creative-drops er normalt no-op; force bruges kun ved reel tilbagelevering.
   // dur bevares for værktøj i stedet for at nulstille det til fuld holdbarhed.
-  addItem(id, count = 1, force = false, dur = null) {
+  addItem(id, count = 1, force = false, dur = null, meta = null) {
     if (this.mode === 'creative' && !force) return 0;
-    return this._addItemToArrays([this.hotbar, this.storage], id, count, dur);
+    return this._addItemToArrays([this.hotbar, this.storage], id, count, dur, meta);
   }
 
   // Simuler hele overførslen på klonede arrays. Det tæller korrekt med delte
@@ -82,7 +87,7 @@ export class Inventory {
     for (const s of stacks) {
       if (!s || s.count <= 0) continue;
       const count = s.count === Infinity ? 1 : s.count;
-      if (this._addItemToArrays(arrays, s.id, count, s.dur ?? null) > 0) return false;
+      if (this._addItemToArrays(arrays, s.id, count, s.dur ?? null, s) > 0) return false;
     }
     return true;
   }
@@ -120,30 +125,20 @@ export class Inventory {
   }
 
   serialize() {
-    const ser = (s) => s ? {
-      id: s.id, count: s.count === Infinity ? -1 : s.count,
-      ...(s.dur != null ? { dur: s.dur } : {}),
-      ...(Number.isFinite(s._survivalCount) ? { sv: s._survivalCount } : {}),
-    } : null;
     return {
       mode: this.mode,
       selected: this.selected,
-      hotbar: this.hotbar.map(ser),
-      storage: this.storage.map(ser),
+      hotbar: this.hotbar.map(stackToSave),
+      storage: this.storage.map(stackToSave),
     };
   }
 
   deserialize(o) {
     if (!o) return;
-    const de = (s) => s ? {
-      id: s.id, count: s.count === -1 ? Infinity : s.count,
-      ...(s.dur != null ? { dur: s.dur } : {}),
-      ...(Number.isFinite(s.sv) ? { _survivalCount: s.sv } : {}),
-    } : null;
     this.mode = o.mode || this.mode;
     this.selected = o.selected || 0;
-    if (o.hotbar) this.hotbar = o.hotbar.map(de);
-    if (o.storage) this.storage = o.storage.map(de);
+    if (o.hotbar) this.hotbar = o.hotbar.map(stackFromSave);
+    if (o.storage) this.storage = o.storage.map(stackFromSave);
     while (this.hotbar.length < HOTBAR_SIZE) this.hotbar.push(null);
     while (this.storage.length < STORAGE_SIZE) this.storage.push(null);
   }

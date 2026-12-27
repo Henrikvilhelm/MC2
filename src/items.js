@@ -2,7 +2,7 @@
 // Blokke og items deler ID-namespace; getItemDef slår begge registre op.
 // Samt procedurelle item-ikoner til inventory/hotbar.
 
-import { BLOCKS } from './blocks.js';
+import { B, BLOCKS } from './blocks.js';
 
 export const I = {
   STICK: 100, COAL: 101, IRON_INGOT: 102, GOLD_INGOT: 103, DIAMOND: 104,
@@ -26,6 +26,8 @@ export const I = {
   AWKWARD_POTION: 260, POTION_HEALING: 261, POTION_SWIFTNESS: 262,
   POTION_FIRE_RESISTANCE: 263, POTION_POISON: 264, POTION_REGENERATION: 265,
   SUGAR: 266, MELON_SLICE: 267, GLISTERING_MELON: 268, SPIDER_EYE: 269,
+  LAPIS_LAZULI: 270, ENCHANTED_BOOK: 271,
+  LEATHER_HELMET: 272, LEATHER_CHESTPLATE: 273, LEATHER_LEGGINGS: 274, LEATHER_BOOTS: 275,
 };
 
 export const TIERS = {
@@ -49,7 +51,7 @@ def(I.DIAMOND, 'Diamant', { icon: 'diamond' });
 def(I.FLINT, 'Flint', { icon: 'flint' });
 def(I.ENDER_PEARL, 'Ender-perle', { icon: 'pearl' });
 def(I.EYE_OF_ENDER, 'Eye of Ender', { icon: 'eye' });
-def(I.FLINT_STEEL, 'Flint & stål', { icon: 'flintsteel', stack: 1 });
+def(I.FLINT_STEEL, 'Flint & stål', { icon: 'flintsteel', stack: 1, repairItem: I.IRON_INGOT });
 def(I.REDSTONE_DUST, 'Redstone-støv', { icon: 'dust' });
 
 // ---- Mad (food.hunger = hvor meget sult der genoprettes, 0-20) ----
@@ -70,12 +72,12 @@ def(I.STRING, 'Snor', { icon: 'string' });
 def(I.FEATHER, 'Fjer', { icon: 'feather' });
 def(I.LEATHER, 'Læder', { icon: 'leather' });
 def(I.ARROW, 'Pil', { icon: 'arrow' });
-def(I.BOW, 'Bue', { icon: 'bow', stack: 1, tool: { kind: 'bow', durability: 384 } });
+def(I.BOW, 'Bue', { icon: 'bow', stack: 1, repairItem: B.PLANKS, tool: { kind: 'bow', durability: 384 } });
 def(I.GOLDEN_APPLE, 'Gyldent æble', { icon: 'apple', color: '#f5d040', food: { hunger: 6, heal: 4 } });
 def(I.SNOWBALL, 'Snebold', { icon: 'snowball', stack: 16 });
 def(I.CLOCK, 'Ur', { icon: 'clock' });
 def(I.COMPASS, 'Kompas', { icon: 'compass' });
-def(I.SHEARS, 'Saks', { icon: 'shears', stack: 1, tool: { kind: 'shears', durability: 238 } });
+def(I.SHEARS, 'Saks', { icon: 'shears', stack: 1, repairItem: I.IRON_INGOT, tool: { kind: 'shears', durability: 238 } });
 def(I.BONE, 'Ben', { icon: 'bone' });
 def(I.SLIMEBALL, 'Slimeball', { icon: 'slimeball' });
 // ---- Nether-materialer ----
@@ -124,11 +126,28 @@ def(I.SUGAR, 'Sukker', { icon: 'sugar' });
 def(I.MELON_SLICE, 'Melonskive', { icon: 'melon_slice', food: { hunger: 2 } });
 def(I.GLISTERING_MELON, 'Glimrende melon', { icon: 'glistering_melon' });
 def(I.SPIDER_EYE, 'Edderkoppeøje', { icon: 'spider_eye' });
+// ---- Enchanting og armor ----
+def(I.LAPIS_LAZULI, 'Lapis lazuli', { icon: 'lapis' });
+def(I.ENCHANTED_BOOK, 'Fortryllet bog', { icon: 'book', stack: 1 });
+const LEATHER_ARMOR = [
+  [I.LEATHER_HELMET, 'Læderhue', 'helmet', 1, 55],
+  [I.LEATHER_CHESTPLATE, 'Læderrustning', 'chestplate', 3, 80],
+  [I.LEATHER_LEGGINGS, 'Læderbukser', 'leggings', 2, 75],
+  [I.LEATHER_BOOTS, 'Læderstøvler', 'boots', 1, 65],
+];
+for (const [id, name, slot, points, durability] of LEATHER_ARMOR) {
+  def(id, name, {
+    icon: 'armor', color: '#a86a3a', stack: 1, repairItem: I.LEATHER,
+    armor: { slot, points, durability },
+  });
+}
 
-// Maks-holdbarhed for et værktøjs-item (0 hvis ikke værktøj)
+// Maks-holdbarhed for et værktøjs- eller armor-item (0 hvis ingen holdbarhed)
 export function toolMaxDur(id) {
   const d = ITEMS[id];
-  return d && d.tool && d.tool.durability ? d.tool.durability : 0;
+  if (!d) return 0;
+  if (d.tool && d.tool.durability) return d.tool.durability;
+  return d.armor && d.armor.durability ? d.armor.durability : 0;
 }
 
 // Værktøj: kind = pickaxe|axe|shovel|sword|hoe
@@ -145,6 +164,7 @@ for (const [tier, t] of Object.entries(TIERS)) {
         durability: t.durability,
       },
       color: t.color, stack: 1,
+      repairItem: { wood: B.PLANKS, stone: B.COBBLE, iron: I.IRON_INGOT, diamond: I.DIAMOND }[tier],
     });
   }
 }
@@ -417,6 +437,23 @@ export function drawItemIcon(canvas, itemDef) {
       R(4, 3, 8, 10, '#f0f0e8'); R(5, 4, 6, 1, '#d8d8d0'); R(5, 7, 6, 1, '#d8d8d0');
       R(5, 10, 6, 1, '#d8d8d0'); R(11, 3, 1, 10, '#c8c8c0');
       break;
+    case 'lapis':
+      R(6, 3, 4, 2, '#70a0ff'); R(4, 5, 8, 3, '#3a6fd8'); R(5, 8, 6, 3, '#284fa8');
+      R(6, 11, 4, 2, '#1d3c80'); R(6, 5, 2, 2, '#b8d0ff'); R(10, 8, 1, 1, '#80b0ff');
+      break;
+    case 'armor': {
+      const col = d.color || '#a86a3a', dark = shade(col, -35), slot = d.armor ? d.armor.slot : 'chestplate';
+      if (slot === 'helmet') {
+        R(4, 4, 8, 3, col); R(3, 6, 10, 4, col); R(5, 10, 2, 3, dark); R(9, 10, 2, 3, dark); R(5, 5, 6, 1, shade(col, 35));
+      } else if (slot === 'chestplate') {
+        R(3, 4, 3, 5, col); R(10, 4, 3, 5, col); R(6, 4, 4, 9, col); R(4, 7, 8, 6, col); R(6, 5, 4, 1, shade(col, 35));
+      } else if (slot === 'leggings') {
+        R(4, 3, 8, 4, col); R(4, 7, 3, 7, col); R(9, 7, 3, 7, col); R(5, 4, 6, 1, shade(col, 35));
+      } else {
+        R(3, 7, 5, 5, col); R(8, 7, 5, 5, col); R(2, 11, 6, 2, dark); R(8, 11, 6, 2, dark);
+      }
+      break;
+    }
     case 'book':
       R(3, 3, 10, 10, '#805028'); R(4, 4, 8, 8, '#f0e8d0'); R(3, 3, 2, 10, '#a86838');
       R(6, 5, 5, 1, '#c8b898'); R(6, 8, 5, 1, '#c8b898'); R(11, 4, 2, 8, '#603818');

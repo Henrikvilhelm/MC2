@@ -32,6 +32,7 @@ export const B = {
   POTATO_CROP_0: 214, POTATO_CROP_1: 215, POTATO_CROP_2: 216, POTATO_CROP_3: 217,
   POTATO_CROP_4: 218, POTATO_CROP_5: 219, POTATO_CROP_6: 220, POTATO_CROP_7: 221,
   BREWING_STAND: 231, SUGAR_CANE: 232, MELON: 233, NETHER_WART: 234,
+  ENCHANTING_TABLE: 235, ANVIL: 236, LAPIS_ORE: 237, LAPIS_BLOCK: 238, IRON_BLOCK: 239,
 };
 
 // solid: kollision · opaque: culler nabo-flader & blokerer lys · liquid: væske-pass
@@ -356,6 +357,29 @@ def(B.NETHER_WART, 'Nether vorte', {
   drop: 259, dropMin: 1, dropMax: 4, // nether wart item
 });
 
+// ---- Enchanting, anvil og lapis (ID 235-239) ----
+def(B.ENCHANTING_TABLE, 'Fortryllelsesbord', {
+  tiles: { top: 'enchanting_table_top', side: 'enchanting_table_side', bottom: 'obsidian' },
+  hardness: 5, toolKind: 'pickaxe', toolRequired: 'pickaxe', interactive: 'enchanting',
+});
+def(B.ANVIL, 'Ambolt', {
+  tiles: { top: 'anvil_top', side: 'anvil_side', bottom: 'anvil_top' },
+  hardness: 5, toolKind: 'pickaxe', toolRequired: 'pickaxe', interactive: 'anvil',
+});
+def(B.LAPIS_ORE, 'Lapis-malm', {
+  tiles: { top: 'lapis_ore', side: 'lapis_ore', bottom: 'lapis_ore' },
+  hardness: 3, toolKind: 'pickaxe', toolRequired: 'pickaxe', toolTier: 'stone',
+  drop: 270, dropMin: 4, dropMax: 8,
+});
+def(B.LAPIS_BLOCK, 'Lapis-blok', {
+  tiles: { top: 'lapis_block', side: 'lapis_block', bottom: 'lapis_block' },
+  hardness: 3, toolKind: 'pickaxe', toolRequired: 'pickaxe', toolTier: 'stone',
+});
+def(B.IRON_BLOCK, 'Jernblok', {
+  tiles: { top: 'iron_block', side: 'iron_block', bottom: 'iron_block' },
+  hardness: 5, toolKind: 'pickaxe', toolRequired: 'pickaxe', toolTier: 'stone',
+});
+
 export const MAX_BLOCK_ID = BLOCKS.length - 1;
 
 // Alle blokke der kan ligge i kreativ-inventory
@@ -373,6 +397,7 @@ export const CREATIVE_BLOCKS = [
   B.RED_NETHER_BRICKS, B.PURPUR_BLOCK, B.PRISMARINE, B.SEA_LANTERN, B.BOOKSHELF,
   B.BONE_BLOCK, B.HAY_BALE, B.SLIME_BLOCK, B.HONEY_BLOCK, B.NOTE_BLOCK, B.MAGMA_BLOCK, B.BEE_NEST,
   B.FARMLAND, B.BREWING_STAND, B.SUGAR_CANE, B.MELON,
+  B.ENCHANTING_TABLE, B.ANVIL, B.LAPIS_ORE, B.LAPIS_BLOCK, B.IRON_BLOCK,
 ];
 
 // Redstone-komponenter (registreres i world.redstoneComponents)

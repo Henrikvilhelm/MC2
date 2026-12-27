@@ -140,6 +140,7 @@ export class Generator {
     vein(B.GOLD_ORE, 3, 2, 20, 5);
     vein(B.DIAMOND_ORE, 2, 2, 13, 4);
     vein(B.REDSTONE_ORE, 6, 2, 16, 5);
+    vein(B.LAPIS_ORE, 4, 2, 30, 6);
     vein(B.OBSIDIAN, 2, 2, 14, 3);
     vein(B.GRAVEL, 4, 4, 40, 6);
     vein(B.ANDESITE, 10, 4, 52, 8);

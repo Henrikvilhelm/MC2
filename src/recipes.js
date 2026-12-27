@@ -58,6 +58,18 @@ shapeless([B.SUGAR_CANE], I.SUGAR, 1);
 shaped(['NNN', 'NMN', 'NNN'], { N: I.GOLD_NUGGET, M: I.MELON_SLICE }, I.GLISTERING_MELON);
 shaped(['MMM', 'MMM', 'MMM'], { M: I.MELON_SLICE }, B.MELON);
 
+// ---- Enchanting, anvil og armor ----
+shaped(['LLL', 'LLL', 'LLL'], { L: I.LAPIS_LAZULI }, B.LAPIS_BLOCK);
+shapeless([B.LAPIS_BLOCK], I.LAPIS_LAZULI, 9);
+shaped(['III', 'III', 'III'], { I: I.IRON_INGOT }, B.IRON_BLOCK);
+shapeless([B.IRON_BLOCK], I.IRON_INGOT, 9);
+shaped(['.B.', 'DOD', 'OOO'], { B: I.BOOK, D: I.DIAMOND, O: B.OBSIDIAN }, B.ENCHANTING_TABLE);
+shaped(['BBB', '.I.', 'III'], { B: B.IRON_BLOCK, I: I.IRON_INGOT }, B.ANVIL);
+shaped(['LLL', 'L.L'], { L: I.LEATHER }, I.LEATHER_HELMET);
+shaped(['L.L', 'LLL', 'LLL'], { L: I.LEATHER }, I.LEATHER_CHESTPLATE);
+shaped(['LLL', 'L.L', 'L.L'], { L: I.LEATHER }, I.LEATHER_LEGGINGS);
+shaped(['L.L', 'L.L'], { L: I.LEATHER }, I.LEATHER_BOOTS);
+
 // ---- Redstone ----
 shaped(['D', 'S'], { D: I.REDSTONE_DUST, S: I.STICK }, B.REDSTONE_TORCH_ON);
 shaped(['S', 'C'], { S: I.STICK, C: B.COBBLE }, B.LEVER_OFF);

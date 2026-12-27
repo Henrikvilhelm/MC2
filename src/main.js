@@ -26,6 +26,11 @@ import {
   tickBrewing, isBrewingIngredient, isBrewingFuel, isBrewingBottle,
   BREW_TIME, BREWING_SLOTS,
 } from './brewing.js';
+import {
+  xpProgress, getEnchantOffers, countBookshelves, sharpnessBonus, efficiencyMultiplier,
+  rollDurability, mobExperience, oreExperience, anvilQuote, cloneStack, withEnchantment,
+  ENCHANTMENTS, enchLevel,
+} from './enchanting.js';
 
 function parseSeed(str) {
   if (!str || !str.trim()) return (Math.random() * 0x7fffffff) | 0;
@@ -65,7 +70,12 @@ class Game {
     this.cursor = { x: window.innerWidth / 2, y: window.innerHeight / 2 }; // musens position (free look)
     this._hintShown = false;
     this._lockErrToasted = false;
-    this._lastLockAttempt = 0;
+    this._lockGeneration = 0;
+    this._lockQueue = Promise.resolve();
+    this._lockSyncPending = 0;
+    this._lockEventResolve = null;
+    this._lockExitInProgress = false;
+    this._lockWanted = false;
     this.lastBreakTime = 0;
     this.lastPlaceTime = 0;
     this.sprinting = false;
@@ -182,11 +192,20 @@ class Game {
     this.dimPositions = (save && save.dimPositions) || {};
     this.world = this.getOrCreateWorld(this.dim);
     this.player = new Player(this.world);
-    this.player.onHurt = () => { this.sfx.hurt(); this.ui.refreshHearts(); };
+    this.player.onHurt = () => {
+      this.sfx.hurt(); this.ui.refreshHearts();
+      if (this.ui.refreshArmor) this.ui.refreshArmor();
+    };
+    this.player.onArmorBreak = (name) => {
+      this.ui.toastMsg(name + ' gik i stykker!');
+      if (this.ui.refreshArmor) this.ui.refreshArmor();
+    };
     this.player.onDeath = () => {
       this.player.respawn();
       this.ui.refreshHearts();
       this.ui.refreshHunger();
+      if (this.ui.refreshXp) this.ui.refreshXp();
+      if (this.ui.refreshArmor) this.ui.refreshArmor();
       this.ui.toastMsg('Du døde! Genoplivet ved spawn.');
     };
     this.mobs = this.getMobs(this.dim);
@@ -295,6 +314,8 @@ class Game {
     this.ui.showHud(true);
     this.ui.refreshHotbar();
     this.ui.refreshHearts();
+    if (this.ui.refreshXp) this.ui.refreshXp();
+    if (this.ui.refreshArmor) this.ui.refreshArmor();
     this.requestLock();
     this.lastNow = performance.now();
   }
@@ -457,17 +478,96 @@ class Game {
   }
 
   // ---- Input ----
+  // Pointer lock køres som én serialiseret async operation. Overlay-lukning
+  // efterlader bevidst free look uden auto-relock, så gamle events ikke kan
+  // overskrive en nyere brugerintention. Free look kræver ingen lock.
   requestLock() {
-    if (this.params.has('play') || this.params.has('test')) return;
-    const now = performance.now();
-    if (now - this._lastLockAttempt < 2000) return; // undgå spam hvis lock er blokeret
-    this._lastLockAttempt = now;
-    try {
-      const p = this.canvas.requestPointerLock();
-      // Fejl håndteres via 'pointerlockerror' + den vedvarende #lockhint —
-      // free look (mus + kant-styring) virker uden lock.
-      if (p && p.catch) p.catch(() => {});
-    } catch (e) { /* free look overtager */ }
+    if (this.params.has('play') || this.params.has('test') || this.state !== 'playing') return;
+    // Lock er et eksplicit klik-valg. Ignorér klik mens en ældre operation
+    // stadig er under afvikling; ellers kunne dens event genstarte lock.
+    if (this._lockSyncPending > 0) return;
+    this.setLockWanted(true);
+  }
+
+  exitPointerLockForOverlay() {
+    this.setLockWanted(false);
+  }
+
+  setLockWanted(wanted) {
+    if (this._lockWanted !== wanted) {
+      this._lockWanted = wanted;
+      this._lockGeneration++;
+    }
+    this.queueLockSync();
+  }
+
+  queueLockSync() {
+    this._lockSyncPending++;
+    this._lockQueue = this._lockQueue.then(() => this.syncLock()).catch(() => {}).finally(() => {
+      this._lockSyncPending--;
+    });
+  }
+
+  async syncLock() {
+    while (true) {
+      const wanted = this._lockWanted && this.state === 'playing';
+      const locked = document.pointerLockElement === this.canvas;
+      if (wanted === locked) return;
+      const generation = this._lockGeneration;
+      await this.waitForLockOperation(wanted);
+      // Kun en ændret intention/state under operationen berettiger en ny
+      // iteration. Et afvist request giver bare free look og stopper her.
+      if (generation === this._lockGeneration) return;
+    }
+  }
+
+  waitForLockOperation(wanted) {
+    return new Promise((resolve) => {
+      let timer = null;
+      const done = () => {
+        if (this._lockEventResolve !== done) return;
+        this._lockEventResolve = null;
+        if (timer) clearTimeout(timer);
+        resolve();
+      };
+      this._lockEventResolve = done;
+      // Request kan afvises uden change-event. Exit har altid et change-event
+      // i browseren, så der venter vi ubetinget og undgår gamle exit-events.
+      if (wanted) timer = setTimeout(done, 1500);
+      try {
+        if (wanted) {
+          const p = this.canvas.requestPointerLock();
+          if (p && p.catch) p.catch(done);
+        } else {
+          this._lockExitInProgress = true;
+          document.exitPointerLock();
+        }
+      } catch (e) { done(); }
+    });
+  }
+
+  handlePointerLockChange() {
+    const wasLocked = this.locked;
+    const intentionalExit = this._lockExitInProgress;
+    this.locked = document.pointerLockElement === this.canvas;
+    this._lockExitInProgress = false;
+    if (this._lockEventResolve) this._lockEventResolve();
+    if (this.locked && (!this._lockWanted || this.state !== 'playing')) {
+      // Et request kan være startet før overlay/menu åbnede. Køen slipper den
+      // igen, før en eventuel senere resume får lov at request'e på ny.
+      this.queueLockSync();
+      return;
+    }
+    if (!this.locked && wasLocked && !intentionalExit && this._lockWanted &&
+        this.state === 'playing' && !this.params.has('play')) this.pause();
+  }
+
+  resumeFromOverlay() {
+    this.state = 'playing';
+    // Bevidst ingen auto-relock: native pointerlockchange-events kan ikke
+    // skelne et gammelt programmatisk exit fra et nyt bruger-Esc. Free look er
+    // aktiv med det samme; et nyt eksplicit canvas-klik kan vælge lock senere.
+    this.setLockWanted(false);
   }
 
   bindInput() {
@@ -479,12 +579,12 @@ class Game {
       else if (e.code === 'KeyE') {
         if (this.state === 'crafting') this.closeCrafting();
         else if (this.state === 'furnace') this.closeFurnace();
-        else if (this.state === 'chest' || this.state === 'crafter' || this.state === 'hopper' || this.state === 'brewing') this.closeContainerUI();
+        else if (this.state === 'chest' || this.state === 'crafter' || this.state === 'hopper' || this.state === 'brewing' || this.state === 'enchanting' || this.state === 'anvil') this.closeContainerUI();
         else this.toggleInventory();
       }
       else if (e.code === 'Escape' && this.state === 'crafting') { this.closeCrafting(); }
       else if (e.code === 'Escape' && this.state === 'furnace') { this.closeFurnace(); }
-      else if (e.code === 'Escape' && (this.state === 'chest' || this.state === 'crafter' || this.state === 'hopper' || this.state === 'brewing')) { this.closeContainerUI(); }
+      else if (e.code === 'Escape' && (this.state === 'chest' || this.state === 'crafter' || this.state === 'hopper' || this.state === 'brewing' || this.state === 'enchanting' || this.state === 'anvil')) { this.closeContainerUI(); }
       else if (e.code === 'KeyF' && this.state === 'playing' && this.player && this.player.mode === 'creative') {
         this.player.flying = !this.player.flying;
         this.player.vel[1] = 0;
@@ -493,7 +593,11 @@ class Game {
       else if (e.code === 'KeyV') { if (this.renderer) this.renderer.thirdPerson = !this.renderer.thirdPerson; }
       else if (e.code === 'KeyG') { this.setVibrant(!this.vibrant); }
       else if (e.code === 'Escape' && this.state === 'inventory') { this.toggleInventory(); }
-      else if (e.code === 'Escape' && this.state === 'playing' && !this.locked) { this.pause(); }
+      else if (e.code === 'Escape' && this.state === 'playing') {
+        // Tastaturet er den eksplicitte brugerintention og har altid prioritet
+        // over en eventuel igangværende lock-overgang.
+        this.pause();
+      }
       else if (/^Digit[1-9]$/.test(e.code) && this.inventory) {
         this.inventory.selected = parseInt(e.code.slice(5), 10) - 1;
         this.ui.refreshHotbar();
@@ -506,7 +610,6 @@ class Game {
 
     this.canvas.addEventListener('mousedown', (e) => {
       if (this.state !== 'playing') return;
-      if (!this.locked) this.requestLock();
       if (e.button === 0) {
         this.mouseLeft = true;
         if (this.targetMob && this.elapsed - this.lastMobAttack > 0.35) {
@@ -529,6 +632,9 @@ class Game {
           this.ui.showSelName(getItemDef(pickId).name);
         }
       }
+      // Request først efter interaktionen: højreklik kan have åbnet et
+      // overlay, og så må vi ikke efterlade et pending lock-request.
+      if (this.state === 'playing' && !this.locked) this.requestLock();
     });
     window.addEventListener('mouseup', (e) => {
       if (e.button === 0) this.mouseLeft = false;
@@ -560,14 +666,12 @@ class Game {
       if (it) this.ui.showSelName(getItemDef(it.id).name);
     }, { passive: false });
 
-    document.addEventListener('pointerlockchange', () => {
-      this.locked = document.pointerLockElement === this.canvas;
-      if (!this.locked && this.state === 'playing' && !this.params.has('play')) this.pause();
-    });
+    document.addEventListener('pointerlockchange', () => this.handlePointerLockChange());
     document.addEventListener('pointerlockerror', () => {
+      if (this._lockEventResolve) this._lockEventResolve();
       if (!this._lockErrToasted) {
         this._lockErrToasted = true;
-        this.ui.toastMsg('Musen kan ikke fanges her — træk med musen eller brug piletasterne for at se rundt');
+        this.ui.toastMsg('Musen kan ikke fanges her — free look virker stadig');
       }
     });
   }
@@ -575,6 +679,7 @@ class Game {
   pause() {
     if (this.state !== 'playing') return;
     this.state = 'menu';
+    this.setLockWanted(false);
     this.keys = {};
     this.mouseLeft = false;
     this.mouseRight = false;
@@ -590,7 +695,7 @@ class Game {
       this.state = 'inventory';
       this.keys = {};
       this.mouseLeft = false;
-      if (document.pointerLockElement) document.exitPointerLock();
+      this.exitPointerLockForOverlay();
       this.ui.openInventory();
     } else if (this.state === 'inventory') {
       const gridOk = this.returnCraftGrid(this.invCraft.grid);
@@ -601,9 +706,8 @@ class Game {
         return;
       }
       this.ui.closeInventory();
-      this.state = 'playing';
       this.ui.showHud(true);
-      this.requestLock();
+      this.resumeFromOverlay();
     }
   }
 
@@ -631,9 +735,9 @@ class Game {
       const hasTool = tool && tool.kind === def.toolRequired &&
         TIER_ORDER[tool.tier] >= TIER_ORDER[def.toolTier || 'wood'];
       if (!hasTool) { canDrop = false; time = def.hardness * 5; }
-      else time = def.hardness / tool.speed;
+      else time = def.hardness / (tool.speed * efficiencyMultiplier(held));
     } else if (tool && def.toolKind && tool.kind === def.toolKind) {
-      time = def.hardness / tool.speed;
+      time = def.hardness / (tool.speed * efficiencyMultiplier(held));
     }
     return { time: Math.max(0.05, time), canDrop };
   }
@@ -706,6 +810,8 @@ class Game {
         this.useToolDurability(false);
         if (usedShears) this.slideDur(heldStack);
       }
+      const xp = oreExperience(id);
+      if (xp > 0 && this.player.addXp(xp) && this.ui.refreshXp) this.ui.refreshXp();
       this.ui.refreshHotbar();
     }
     this.player.swing = 1;
@@ -726,7 +832,7 @@ class Game {
     }
     const before = this.inventory.serialize();
     for (const s of contents) {
-      const rest = this.inventory.addItem(s.id, s.count === Infinity ? 1 : s.count, true, s.dur ?? null);
+      const rest = this.inventory.addItem(s.id, s.count === Infinity ? 1 : s.count, true, s.dur ?? null, s);
       if (rest > 0) {
         this.inventory.deserialize(before);
         this.ui.toastMsg('Inventory fuld — intet indhold blev tabt');
@@ -760,7 +866,7 @@ class Game {
 
   // Slide holdbarhed på et vilkårligt stack (bruges af saks m.m.)
   slideDur(stack) {
-    if (!stack || stack.dur == null || stack.dur === Infinity) return;
+    if (!stack || stack.dur == null || stack.dur === Infinity || !rollDurability(stack)) return;
     stack.dur--;
     if (stack.dur <= 0) {
       this.inventory.hotbar[this.inventory.selected] = null;
@@ -769,8 +875,10 @@ class Game {
     this.ui.refreshHotbar();
   }
 
-  // Eksplosion: fjern blokke i radius, skad entiteter, kædereaktion på TNT
-  explode(x, y, z, radius, cause = 'explosion') {
+  // Eksplosion: fjern blokke i radius, skad entiteter, kædereaktion på TNT.
+  // playerCredit markerer eksplosioner spilleren har antændt/affyret; miljø-
+  // eksplosioner (creepers, drager m.m.) må ikke give spiller-XP.
+  explode(x, y, z, radius, cause = 'explosion', playerCredit = false) {
     x = Math.floor(x); y = Math.floor(y); z = Math.floor(z); // mobs kalder med float-positioner
     const R = radius || 4;
     const w = this.world;
@@ -798,7 +906,7 @@ class Game {
               w.setBlock(wx, wy, wz, 0);
               this.pendingTasks.push({
                 time: 0.25 + Math.random() * 0.5,
-                fn: () => this.explode(wx, wy, wz),
+                fn: () => this.explode(wx, wy, wz, R, cause, playerCredit),
               });
             } else {
               w.setBlock(wx, wy, wz, 0);
@@ -820,7 +928,10 @@ class Game {
     if (this.mobs) {
       for (const m of this.mobs.mobs) {
         const md = Math.hypot(m.pos[0] - x, m.pos[1] - y, m.pos[2] - z);
-        if (md < R * 1.6) m.damage(20 * (1 - md / (R * 1.6)), this, [0, 1, 0]);
+        if (md < R * 1.6) {
+          if (playerCredit) m.lastPlayerHitTime = this.elapsed;
+          m.damage(20 * (1 - md / (R * 1.6)), this, [0, 1, 0]);
+        }
       }
     }
     // Partikler og lyd
@@ -840,7 +951,8 @@ class Game {
     if (!def.tool) return;
     const kind = def.tool.kind;
     const mining = kind === 'pickaxe' || kind === 'axe' || kind === 'shovel';
-    if (isSword ? kind !== 'sword' : !mining) return;
+    if (isSword ? !['sword', 'axe'].includes(kind) : !mining) return;
+    if (!rollDurability(stack)) { this.ui.refreshHotbar(); return; }
     stack.dur--;
     if (stack.dur <= 0) {
       this.inventory.hotbar[this.inventory.selected] = null;
@@ -881,6 +993,48 @@ class Game {
     this.player.swing = 1;
     this.ui.refreshHotbar();
     return true;
+  }
+
+  equipArmor(held) {
+    const def = held && getItemDef(held.id);
+    if (!def || !def.armor) return false;
+    const slot = def.armor.slot;
+    if (this.player.mode === 'survival' && held.count !== 1) return false;
+    if (this.player.mode === 'survival' && held.dur == null) held.dur = toolMaxDur(held.id);
+    const previous = this.player.armor[slot] || null;
+    this.player.armor[slot] = held;
+    this.inventory.hotbar[this.inventory.selected] = previous;
+    this.sfx.click();
+    this.player.swing = 1;
+    this.ui.refreshHotbar();
+    if (this.ui.refreshArmor) this.ui.refreshArmor();
+    return true;
+  }
+
+  armorSlotClick(slot) {
+    if (!Object.hasOwn(this.player.armor, slot)) return;
+    const current = this.player.armor[slot];
+    const cur = this.ui.cursorStack;
+    if (cur) {
+      const def = getItemDef(cur.id);
+      if (!def.armor || def.armor.slot !== slot || cur.count !== 1) {
+        this.ui.toastMsg('Forkert armor-slot');
+        return;
+      }
+    }
+    if (!cur && !current) return;
+    if (!cur) {
+      this.ui.cursorStack = current;
+      this.player.armor[slot] = null;
+    } else {
+      this.player.armor[slot] = cur;
+      this.ui.cursorStack = current || null;
+    }
+    this.sfx.click();
+    this.ui.buildInventory();
+    this.ui.refreshHotbar();
+    if (this.ui.refreshArmor) this.ui.refreshArmor();
+    this.ui.updateCursorEl();
   }
 
   // Forbrug én selected item og giv én erstatning uden at slette noget ved
@@ -1003,6 +1157,8 @@ class Game {
       this.ui.refreshHotbar();
       return;
     }
+    // Armor udrustes med højreklik; det gamle stykke byttes direkte til hotbar.
+    if (!this.targetMob && heldDef && heldDef.armor && this.equipArmor(held)) return;
     // Landbrug har prioritet over almindelig blokplacering.
     if (hit && !this.targetMob && held && heldDef) {
       if (heldDef.tool && heldDef.tool.kind === 'hoe' && this.tillSoil(hit, held)) return;
@@ -1075,6 +1231,12 @@ class Game {
       case 'brewing':
         this.openContainerUI(hit, 'brewing');
         return true;
+      case 'enchanting':
+        this.openContainerUI(hit, 'enchanting');
+        return true;
+      case 'anvil':
+        this.openContainerUI(hit, 'anvil');
+        return true;
       case 'trapdoor': {
         const newId = hit.id === B.TRAPDOOR_CLOSED ? B.TRAPDOOR_OPEN : B.TRAPDOOR_CLOSED;
         this.world.setBlock(hit.x, hit.y, hit.z, newId);
@@ -1125,7 +1287,7 @@ class Game {
         this.ui.toastMsg('TNT antændt — løb!');
         this.pendingTasks.push({
           time: 3.0,
-          fn: () => this.explode(hit.x, hit.y, hit.z),
+          fn: () => this.explode(hit.x, hit.y, hit.z, 4, 'explosion', true),
         });
         return true;
       }
@@ -1239,8 +1401,10 @@ class Game {
     const heldDef = held ? getItemDef(held.id) : null;
     let dmg = 2;
     if (this.player.mode === 'creative') dmg = 10;
-    else if (heldDef && heldDef.tool && heldDef.tool.kind === 'sword') dmg = heldDef.tool.damage;
+    else if (heldDef && heldDef.tool && ['sword', 'axe'].includes(heldDef.tool.kind)) dmg = heldDef.tool.damage;
     else if (heldDef && heldDef.tool) dmg = 2.5;
+    if (this.player.mode !== 'creative') dmg += sharpnessBonus(held);
+    mob.lastPlayerHitTime = this.elapsed;
     mob.damage(dmg, this, dir);
     this.useToolDurability(true);
     this.player.swing = 1;
@@ -1300,6 +1464,14 @@ class Game {
     if (this.player.mode === 'survival' && mob.type === 'slime' && mob.scale <= 0.4) {
       this.inventory.addItem(I.SLIMEBALL, 1);
       this.ui.toastMsg('+ Slimeball');
+    }
+    const playerKill = mob.lastPlayerHitTime != null && this.elapsed - mob.lastPlayerHitTime <= 5;
+    if (this.player.mode === 'survival' && playerKill) {
+      const xp = mobExperience(mob.type);
+      if (this.player.addXp(xp)) {
+        if (this.ui.refreshXp) this.ui.refreshXp();
+        this.ui.toastMsg('+' + xp + ' XP');
+      }
     }
   }
 
@@ -1372,7 +1544,7 @@ class Game {
     this.keys = {};
     this.mouseLeft = false;
     this.mouseRight = false;
-    if (document.pointerLockElement) document.exitPointerLock();
+    this.exitPointerLockForOverlay();
     this.updateCraftResults();
     this.ui.openCrafting();
   }
@@ -1386,10 +1558,9 @@ class Game {
       this.ui.buildCrafting(); this.ui.refreshHotbar(); this.ui.updateCursorEl();
       return;
     }
-    this.state = 'playing';
     this.ui.closeCrafting();
     this.ui.showHud(true);
-    this.requestLock();
+    this.resumeFromOverlay();
   }
 
   returnCraftGrid(grid) {
@@ -1398,7 +1569,7 @@ class Game {
       const s = grid[i];
       if (!s) continue;
       if (s.count === Infinity && this.inventory.mode === 'creative') { grid[i] = null; continue; }
-      const rest = this.inventory.addItem(s.id, s.count === Infinity ? 1 : s.count, true, s.dur ?? null);
+      const rest = this.inventory.addItem(s.id, s.count === Infinity ? 1 : s.count, true, s.dur ?? null, s);
       if (rest > 0) { s.count = rest; ok = false; }
       else grid[i] = null;
     }
@@ -1416,7 +1587,7 @@ class Game {
       if (this.ui.updateCursorEl) this.ui.updateCursorEl();
       return true;
     }
-    const rest = this.inventory.addItem(cur.id, cur.count === Infinity ? 1 : cur.count, true, cur.dur ?? null);
+    const rest = this.inventory.addItem(cur.id, cur.count === Infinity ? 1 : cur.count, true, cur.dur ?? null, cur);
     if (rest > 0) {
       cur.count = rest;
       this.ui.toastMsg('Inventory fuld — frigør plads til cursor-item');
@@ -1527,7 +1698,7 @@ class Game {
     this.keys = {};
     this.mouseLeft = false;
     this.mouseRight = false;
-    if (document.pointerLockElement) document.exitPointerLock();
+    this.exitPointerLockForOverlay();
     this.ui.openFurnace();
   }
 
@@ -1535,25 +1706,32 @@ class Game {
     if (this.state !== 'furnace') return;
     if (!this.returnCursorStack()) return;
     this.furnaceOpen = null;
-    this.state = 'playing';
     this.ui.closeFurnace();
     this.ui.showHud(true);
-    this.requestLock();
+    this.resumeFromOverlay();
   }
 
   openChest(hit) { this.openContainerUI(hit, 'chest'); }
 
   openContainerUI(hit, kind) {
     if (this.state !== 'playing') return;
-    this.state = kind; // 'chest' | 'crafter' | 'hopper' | 'brewing'
-    this.chestOpen = World.posKey(hit.x, hit.y, hit.z);
+    const key = World.posKey(hit.x, hit.y, hit.z);
+    const container = this.world.containers.get(key);
+    if (!container || container.kind !== kind) {
+      this.ui.toastMsg('Containeren mangler eller passer ikke til blokken');
+      return;
+    }
+    this.state = kind; // 'chest' | 'crafter' | 'hopper' | 'brewing' | 'enchanting' | 'anvil'
+    this.chestOpen = key;
     this.keys = {};
     this.mouseLeft = false;
     this.mouseRight = false;
-    if (document.pointerLockElement) document.exitPointerLock();
+    this.exitPointerLockForOverlay();
     if (kind === 'crafter') this.ui.openCrafter();
     else if (kind === 'hopper') this.ui.openHopper();
     else if (kind === 'brewing') this.ui.openBrewing();
+    else if (kind === 'enchanting') this.ui.openEnchanting();
+    else if (kind === 'anvil') this.ui.openAnvil();
     else this.ui.openChest();
   }
 
@@ -1565,16 +1743,17 @@ class Game {
 
   closeContainerUI() {
     const st = this.state;
-    if (st !== 'chest' && st !== 'crafter' && st !== 'hopper' && st !== 'brewing') return;
+    if (!['chest', 'crafter', 'hopper', 'brewing', 'enchanting', 'anvil'].includes(st)) return;
     if (!this.returnCursorStack()) return;
     this.chestOpen = null;
-    this.state = 'playing';
     if (st === 'crafter') this.ui.closeCrafter();
     else if (st === 'hopper') this.ui.closeHopper();
     else if (st === 'brewing') this.ui.closeBrewing();
+    else if (st === 'enchanting') this.ui.closeEnchanting();
+    else if (st === 'anvil') this.ui.closeAnvil();
     else this.ui.closeChest();
     this.ui.showHud(true);
-    this.requestLock();
+    this.resumeFromOverlay();
   }
 
   furnaceState() {
@@ -1652,6 +1831,110 @@ class Game {
     this.ui.updateCursorEl();
   }
 
+  enchantingState() {
+    const st = this.chestState();
+    return st && st.kind === 'enchanting' ? st : null;
+  }
+
+  enchantingSlotClick(index) {
+    const st = this.enchantingState();
+    if (!st || index < 0 || index > 1) return;
+    const cur = this.ui.cursorStack;
+    if (cur && index === 0 && !getEnchantOffers(cur, 0).length) {
+      this.ui.toastMsg('Dette item kan ikke fortrylles');
+      return;
+    }
+    if (cur && index === 1 && cur.id !== I.LAPIS_LAZULI) {
+      this.ui.toastMsg('Kun lapis lazuli kan bruges');
+      return;
+    }
+    this.ui.slotClick(st.slots, index, () => this.ui.buildEnchanting());
+    this.ui.refreshHotbar();
+  }
+
+  enchantingOffers() {
+    const st = this.enchantingState();
+    if (!st || !this.chestOpen) return { books: 0, offers: [] };
+    const [x, y, z] = this.chestOpen.split(',').map(Number);
+    const books = countBookshelves(this.world, x, y, z);
+    return { books, offers: getEnchantOffers(st.slots[0], books) };
+  }
+
+  applyEnchantOption(index) {
+    const st = this.enchantingState();
+    const { offers } = this.enchantingOffers();
+    const offer = offers[index];
+    const input = st && st.slots[0], lapis = st && st.slots[1];
+    if (!st || !input || !offer) { this.ui.toastMsg('Læg et kompatibelt item i bordet'); return false; }
+    if (this.ui.cursorStack) { this.ui.toastMsg('Læg cursor-itemet før du fortryller'); return false; }
+    const survival = this.player.mode === 'survival';
+    if (survival && this.player.xpLevel < offer.costLevels) {
+      this.ui.toastMsg('Du har ikke nok levels'); return false;
+    }
+    if (survival && (!lapis || lapis.id !== I.LAPIS_LAZULI || lapis.count < offer.lapis)) {
+      this.ui.toastMsg('Du har ikke nok lapis lazuli'); return false;
+    }
+    const result = withEnchantment(cloneStack(input), offer.ench, offer.level);
+    result.id = input.id === I.BOOK ? I.ENCHANTED_BOOK : input.id;
+    result.count = 1;
+    if (survival && !this.player.spendLevels(offer.costLevels)) return false;
+    if (survival) {
+      lapis.count -= offer.lapis;
+      if (lapis.count <= 0) st.slots[1] = null;
+    }
+    input.count--;
+    if (input.count <= 0) st.slots[0] = null;
+    this.ui.cursorStack = result;
+    this.sfx.pickup();
+    if (this.ui.refreshXp) this.ui.refreshXp();
+    this.ui.refreshHotbar();
+    this.ui.buildEnchanting();
+    this.ui.updateCursorEl();
+    return true;
+  }
+
+  anvilState() {
+    const st = this.chestState();
+    return st && st.kind === 'anvil' ? st : null;
+  }
+
+  currentAnvilQuote() {
+    const st = this.anvilState();
+    return st ? anvilQuote(st.slots[0], st.slots[1]) : { valid: false, reason: 'Åbn en ambolt', cost: 0, result: null };
+  }
+
+  anvilSlotClick(index) {
+    const st = this.anvilState();
+    if (!st) return;
+    if (index === 2) { this.takeAnvilResult(); return; }
+    if (index !== 0 && index !== 1) return;
+    this.ui.slotClick(st.slots, index, () => this.ui.buildAnvil());
+    this.ui.refreshHotbar();
+  }
+
+  takeAnvilResult() {
+    const st = this.anvilState(), quote = this.currentAnvilQuote();
+    if (!st || !quote.valid) { this.ui.toastMsg(quote.reason || 'Ingen gyldig anvil-operation'); return false; }
+    if (this.ui.cursorStack) { this.ui.toastMsg('Læg cursor-itemet før du tager resultatet'); return false; }
+    const survival = this.player.mode === 'survival';
+    if (survival && this.player.xpLevel < quote.cost) { this.ui.toastMsg('Du har ikke nok levels'); return false; }
+    if (survival && !this.player.spendLevels(quote.cost)) return false;
+    st.slots[0] = null;
+    if (quote.kind === 'repair') {
+      st.slots[1].count -= quote.units;
+      if (st.slots[1].count <= 0) st.slots[1] = null;
+    } else st.slots[1] = null;
+    st.slots[2] = null;
+    this.ui.cursorStack = cloneStack(quote.result);
+    this.ui.cursorStack.count = 1;
+    this.sfx.pickup();
+    if (this.ui.refreshXp) this.ui.refreshXp();
+    this.ui.refreshHotbar();
+    this.ui.buildAnvil();
+    this.ui.updateCursorEl();
+    return true;
+  }
+
   tickBrews(dt) {
     if (!this.world || !this.player) return;
     const px = this.player.pos[0], pz = this.player.pos[2];
@@ -1702,23 +1985,34 @@ class Game {
     }
   }
 
+  // Kun stacks med samme item-metadata må lægges sammen. Det forhindrer
+  // bl.a. at en fortryllet/brugt tool arver en almindelig staks metadata.
+  canMergeStacks(a, b) {
+    if (!a || !b || a.id !== b.id) return false;
+    // Enchantede items er altid individuelle, også når deres metadata er ens.
+    if (a.ench || b.ench) return false;
+    if ((a.dur ?? null) !== (b.dur ?? null)) return false;
+    if ((a.priorWork ?? 0) !== (b.priorWork ?? 0)) return false;
+    return true;
+  }
+
   // Indsæt stack i slots [from, to); returnerer rest (0 = alt passede)
   insertIntoSlots(slots, stack, from, to) {
     let remaining = stack.count;
     const maxStack = getItemDef(stack.id).stack || 64;
-    if (stack.dur == null) {
-      for (let i = from; i < to && remaining > 0; i++) {
-        const s = slots[i];
-        if (s && s.id === stack.id && s.count < maxStack && s.dur == null) {
-          const add = Math.min(maxStack - s.count, remaining);
-          s.count += add; remaining -= add;
-        }
+    for (let i = from; i < to && remaining > 0; i++) {
+      const s = slots[i];
+      if (s && s.count < maxStack && this.canMergeStacks(s, stack)) {
+        const add = Math.min(maxStack - s.count, remaining);
+        s.count += add; remaining -= add;
       }
     }
     for (let i = from; i < to && remaining > 0; i++) {
       if (!slots[i]) {
         const add = Math.min(maxStack, remaining);
-        slots[i] = { id: stack.id, count: add, ...(stack.dur != null ? { dur: stack.dur } : {}) };
+        const inserted = cloneStack(stack);
+        inserted.count = add;
+        slots[i] = inserted;
         remaining -= add;
       }
     }
@@ -1744,19 +2038,19 @@ class Game {
       // 1) Træk fra ovenover. Brewing blokerer kun denne side, ikke et gyldigt
       // push nedad. Kilden forbruges først når hele item-et er indsat.
       let pulled = null, pullContainer = null, pullIndex = -1, pullFurnace = false;
-      if (above && above.kind !== 'brewing') {
+      if (above && !['brewing', 'enchanting', 'anvil'].includes(above.kind)) {
         const order = above.kind === 'crafter' ? [9, 0, 1, 2, 3, 4, 5, 6, 7, 8] : above.slots.map((_, i) => i);
         for (const i of order) {
           const s = above.slots[i];
           if (s && s.count > 0) {
-            pulled = { id: s.id, count: 1, ...(s.dur != null ? { dur: s.dur } : {}) };
+            pulled = cloneStack(s); pulled.count = 1;
             pullContainer = above; pullIndex = i;
             break;
           }
         }
       } else if (!above && aboveFurnace && aboveFurnace.output && aboveFurnace.output.count > 0) {
         const s = aboveFurnace.output;
-        pulled = { id: s.id, count: 1, ...(s.dur != null ? { dur: s.dur } : {}) };
+        pulled = cloneStack(s); pulled.count = 1;
         pullFurnace = true;
       }
       if (pulled && this.insertIntoSlots(c.slots, pulled, 0, c.slots.length) === 0) {
@@ -1772,7 +2066,7 @@ class Game {
 
       // 2) Skub ét item nedad. En brewing stand under hopperen stopper kun
       // pushet; træk fra en almindelig container ovenover virker stadig.
-      if (!below || below.kind !== 'brewing') {
+      if (!below || !['brewing', 'enchanting', 'anvil'].includes(below.kind)) {
         const belowId = w.getBlock(x, y - 1, z);
         const belowFurnace = w.furnaces.get(belowKey);
         for (let i = 0; i < c.slots.length; i++) {
@@ -1781,15 +2075,19 @@ class Game {
           let moved = false;
           if (below) {
             const to = below.kind === 'crafter' ? 9 : below.slots.length;
-            moved = this.insertIntoSlots(below.slots, { id: s.id, count: 1, ...(s.dur != null ? { dur: s.dur } : {}) }, 0, to) === 0;
+            const transfer = cloneStack(s); transfer.count = 1;
+            moved = this.insertIntoSlots(below.slots, transfer, 0, to) === 0;
           } else if (belowFurnace && (belowId === B.FURNACE || belowId === B.FURNACE_LIT)) {
             const maxStack = getItemDef(s.id).stack || 64;
-            if (isSmeltable(s.id) && (!belowFurnace.input || (belowFurnace.input.id === s.id && belowFurnace.input.count < maxStack))) {
-              if (!belowFurnace.input) belowFurnace.input = { id: s.id, count: 1 };
+            const transfer = cloneStack(s); transfer.count = 1;
+            const canInsert = (current) => !current ||
+              (current.id === s.id && current.count < maxStack && this.canMergeStacks(current, transfer));
+            if (isSmeltable(s.id) && canInsert(belowFurnace.input)) {
+              if (!belowFurnace.input) belowFurnace.input = transfer;
               else belowFurnace.input.count++;
               moved = true;
-            } else if (isFuel(s.id) && (!belowFurnace.fuel || (belowFurnace.fuel.id === s.id && belowFurnace.fuel.count < maxStack))) {
-              if (!belowFurnace.fuel) belowFurnace.fuel = { id: s.id, count: 1 };
+            } else if (isFuel(s.id) && canInsert(belowFurnace.fuel)) {
+              if (!belowFurnace.fuel) belowFurnace.fuel = transfer;
               else belowFurnace.fuel.count++;
               moved = true;
             }
@@ -1838,7 +2136,7 @@ class Game {
         const bx = Math.floor(p.pos[0]), by = Math.floor(p.pos[1]), bz = Math.floor(p.pos[2]);
         const bid = w.getBlock(bx, by, bz);
         if (bid && BLOCKS[bid].solid) {
-          if (p.kind === 'fireball') this.explode(bx, by, bz, 2, 'fireball');
+          if (p.kind === 'fireball') this.explode(bx, by, bz, 2, 'fireball', p.fromPlayer);
           else if (this.renderer) this.renderer.spawnBreakParticles(p.pos[0], p.pos[1], p.pos[2], p.kind === 'small_fireball' ? B.GLOWSTONE : B.STONE, 4);
           this.projectiles.splice(i, 1); removed = true; break;
         }
@@ -1849,6 +2147,7 @@ class Game {
             if (p.pos[0] > a.min[0] && p.pos[0] < a.max[0] &&
                 p.pos[1] > a.min[1] && p.pos[1] < a.max[1] &&
                 p.pos[2] > a.min[2] && p.pos[2] < a.max[2]) {
+              m.lastPlayerHitTime = this.elapsed;
               m.damage(p.damage, this, [p.vel[0] * 0.1, 0, p.vel[2] * 0.1]);
               this.projectiles.splice(i, 1); removed = true; break;
             }
@@ -1862,7 +2161,7 @@ class Game {
             const fireImmune = this.player.hasEffect('fire_resistance') &&
               (p.kind === 'fireball' || p.kind === 'small_fireball');
             if (!fireImmune) pl.damage(p.damage, p.kind);
-            if (p.kind === 'fireball') this.explode(p.pos[0], p.pos[1], p.pos[2], 2, 'fireball');
+            if (p.kind === 'fireball') this.explode(p.pos[0], p.pos[1], p.pos[2], 2, 'fireball', p.fromPlayer);
             this.projectiles.splice(i, 1); removed = true; break;
           }
         }

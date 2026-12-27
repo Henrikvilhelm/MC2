@@ -22,8 +22,10 @@
   <div id="effects"></div>
   <div id="breakbar" class="hidden"><div id="breakbar-fill"></div></div>
   <div id="bottom">
+    <div id="armor" class="hidden"></div>
     <div id="hearts"></div>
     <div id="hunger"></div>
+    <div id="xp" class="hidden"><div id="xp-fill"></div><span id="xp-level"></span></div>
     <div id="hotbar"></div>
     <div id="selname"></div>
   </div>
@@ -35,7 +37,7 @@
   <div class="panel">
     <div id="logo-wrap">
       <h1>MC2</h1>
-      <div id="splash">Nu med TNT!</div>
+      <div id="splash">Nu med enchanting!</div>
     </div>
     <p class="subtitle">JavaScript Edition</p>
     <div id="menu-main">
@@ -89,6 +91,8 @@
         <tr><td>Højre klik med glasflaske</td><td>Fyld ved vand</td></tr>
         <tr><td>Højre klik med potion</td><td>Drik og aktivér effekt</td></tr>
         <tr><td>Højre klik på brewing stand</td><td>Åbn brygge-UI</td></tr>
+        <tr><td>Højre klik på fortryllelsesbord / ambolt</td><td>Åbn enchanting / anvil-UI</td></tr>
+        <tr><td>Højre klik med rustning</td><td>Udrust eller byt rustning</td></tr>
         <tr><td>1–9 / musehjul</td><td>Vælg blok i hotbar</td></tr>
         <tr><td>E</td><td>Inventory</td></tr>
         <tr><td>F3</td><td>Debug-info</td></tr>
@@ -171,6 +175,24 @@
     <h2>Brewing Stand</h2>
     <div id="brewing-body"></div>
     <p class="fine">Ingrediens øverst, blaze powder som fuel og op til tre flasker nederst. Esc/E lukker.</p>
+  </div>
+</div>
+
+<!-- Enchanting table -->
+<div id="enchanting" class="overlay hidden">
+  <div class="panel">
+    <h2>Enchanting Table</h2>
+    <div id="enchanting-body"></div>
+    <p class="fine">Vælg ét tilbud. Prisen er levels + lapis. Esc/E lukker.</p>
+  </div>
+</div>
+
+<!-- Anvil -->
+<div id="anvil" class="overlay hidden">
+  <div class="panel">
+    <h2>Anvil</h2>
+    <div id="anvil-body"></div>
+    <p class="fine">Kombinér items/enchanted books eller reparér med materialer. Esc/E lukker.</p>
   </div>
 </div>
 

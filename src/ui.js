@@ -7,6 +7,7 @@ import { getItemDef, drawItemIcon, I, ITEMS, toolMaxDur } from './items.js';
 import { COOK_TIME, RECIPES } from './recipes.js';
 import { EFFECT_DEFS } from './effects.js';
 import { BREW_TIME, BREWING_SLOTS } from './brewing.js';
+import { ENCHANTMENTS, armorStats } from './enchanting.js';
 
 const HEART_PX = [
   ' XX XX ',
@@ -33,8 +34,8 @@ const HUNGER_PX = [
 // Splash-tekster til hovedmenuen (som Minecrafts gule roterede tekst)
 const SPLASHES = [
   'Nu med TNT!', '100% procedurel!', 'Ingen build-step!', 'WebGL2 power!',
-  'Også med redstone!', 'Free look!', '78 tests bestået!', 'Nu med Vibrant Visuals!', 'Nu med landbrug!', 'Nu med brygning!',
-  'Blokken er større!', 'Husk at spise!', 'Nether venter!', 'Crafting since 2025!',
+  'Også med redstone!', 'Free look!', '87 tests bestået!', 'Nu med Vibrant Visuals!', 'Nu med landbrug!', 'Nu med brygning!',
+  'Nu med enchanting!', 'Ambolten virker!', 'Blokken er større!', 'Husk at spise!', 'Nether venter!', 'Crafting since 2025!',
   'Armen er 3D!', 'Lavet fra bunden!', 'Ingen eksterne assets!',
 ];
 
@@ -84,6 +85,11 @@ const CREATIVE_TABS = [
     ],
   },
   { name: 'Mobs', icon: I.SPAWN_EGG_PIG, ids: Object.keys(ITEMS).map(Number).filter(id => ITEMS[id] && ITEMS[id].spawnMob) },
+  { name: 'Enchanting', icon: B.ENCHANTING_TABLE, ids: [
+    B.ENCHANTING_TABLE, B.ANVIL, B.LAPIS_ORE, B.LAPIS_BLOCK, B.IRON_BLOCK, B.BOOKSHELF,
+    I.LAPIS_LAZULI, I.BOOK, I.ENCHANTED_BOOK,
+    I.LEATHER_HELMET, I.LEATHER_CHESTPLATE, I.LEATHER_LEGGINGS, I.LEATHER_BOOTS,
+  ] },
 ];
 
 export class UI {
@@ -251,8 +257,37 @@ export class UI {
       // Holdbarheds-bjælke på værktøj
       this.updateDurBar(s.dur, stack);
       s.div.classList.toggle('selected', i === inv.selected);
+      s.div.classList.toggle('enchanted', !!(stack && stack.ench && Object.keys(stack.ench).length));
     }
     this.updateHand();
+    this.refreshXp();
+    this.refreshArmor();
+  }
+
+  refreshXp() {
+    const p = this.game.player, root = document.getElementById('xp');
+    if (!p || !root) return;
+    root.classList.toggle('hidden', p.mode !== 'survival');
+    const pct = p.xpNext > 0 ? Math.max(0, Math.min(1, p.xpProgress / p.xpNext)) : 0;
+    const fill = document.getElementById('xp-fill');
+    const level = document.getElementById('xp-level');
+    if (fill) fill.style.width = (pct * 100).toFixed(1) + '%';
+    if (level) level.textContent = p.xpLevel > 0 ? String(p.xpLevel) : '';
+  }
+
+  refreshArmor() {
+    const p = this.game.player, root = document.getElementById('armor');
+    if (!p || !root) return;
+    const stats = armorStats(p.armor);
+    root.classList.toggle('hidden', p.mode !== 'survival' || stats.points <= 0);
+    root.innerHTML = '';
+    root.title = `Armor: ${stats.points} · Protection: ${stats.protection}`;
+    for (let i = 0; i < 10; i++) {
+      const icon = document.createElement('span');
+      const value = stats.points - i * 2;
+      icon.className = 'armor-point' + (value >= 2 ? ' full' : value === 1 ? ' half' : '');
+      root.appendChild(icon);
+    }
   }
 
   // Opdatér holdbarheds-bjælke under et slot-ikon
@@ -515,6 +550,11 @@ export class UI {
     d.appendChild(count);
     if (stack) {
       this.drawStackIcon(cv, stack);
+      const def = getItemDef(stack.id);
+      const enchantLines = Object.entries(stack.ench || {}).map(([id, level]) =>
+        `${ENCHANTMENTS[id] ? ENCHANTMENTS[id].name : id} ${['', 'I', 'II', 'III', 'IV', 'V'][level] || level}`);
+      d.title = def.name + (enchantLines.length ? '\n' + enchantLines.join('\n') : '');
+      if (enchantLines.length) d.classList.add('enchanted');
       if (stack.count !== Infinity && stack.count > 1) count.textContent = stack.count;
       // Holdbarheds-bjælke
       const max = toolMaxDur(stack.id);
@@ -730,6 +770,7 @@ export class UI {
       rbBtn.textContent = `Opskrifter (${this.game.unlocked ? this.game.unlocked.size : 0}/${RECIPES.length})`;
       rbBtn.addEventListener('click', () => { this.rbOpen = !this.rbOpen; this.game.sfx.click(); this.buildInventory(); });
       body.appendChild(rbBtn);
+      this.buildArmorSlots(body);
       // Lager
       const st = document.createElement('div');
       st.className = 'inv-section';
@@ -1042,6 +1083,130 @@ export class UI {
     this.updateCursorEl();
   }
 
+  // ---- Enchanting table ----
+  openEnchanting() {
+    this.cursorEl.style.display = 'none';
+    this.buildEnchanting();
+    document.getElementById('enchanting').classList.remove('hidden');
+    this.showHud(false);
+  }
+
+  closeEnchanting() {
+    this.cursorEl.style.display = 'none';
+    document.getElementById('enchanting').classList.add('hidden');
+    this.showHud(true);
+    this.refreshHotbar();
+  }
+
+  buildEnchanting() {
+    const game = this.game, st = game.enchantingState();
+    const body = document.getElementById('enchanting-body');
+    if (!st || !body) return;
+    body.innerHTML = '';
+    const { books, offers } = game.enchantingOffers();
+    const row = document.createElement('div');
+    row.className = 'craft-row enchant-input-row';
+    for (const [index, label] of [[0, 'Item / bog'], [1, 'Lapis']]) {
+      const wrap = document.createElement('div');
+      const lbl = document.createElement('div');
+      lbl.className = 'inv-label'; lbl.textContent = label;
+      wrap.appendChild(lbl);
+      wrap.appendChild(this.makeSlotEl(st.slots[index], () => game.enchantingSlotClick(index)));
+      row.appendChild(wrap);
+    }
+    const info = document.createElement('div');
+    info.className = 'enchant-books';
+    info.textContent = `Bookshelves: ${books}/15\nLevel: ${game.player.xpLevel}`;
+    row.appendChild(info);
+    body.appendChild(row);
+    const options = document.createElement('div');
+    options.className = 'enchant-options';
+    for (let i = 0; i < 3; i++) {
+      const offer = offers[i];
+      const btn = document.createElement('button');
+      btn.className = 'enchant-option';
+      btn.disabled = !offer;
+      if (offer) {
+        const def = ENCHANTMENTS[offer.ench];
+        const roman = ['', 'I', 'II', 'III', 'IV', 'V'][offer.level] || offer.level;
+        btn.textContent = `${def.name} ${roman}\n${offer.costLevels} level + ${offer.lapis} lapis`;
+        btn.addEventListener('click', () => game.applyEnchantOption(i));
+      } else btn.textContent = '—';
+      options.appendChild(btn);
+    }
+    body.appendChild(options);
+    const hint = document.createElement('div');
+    hint.className = 'brewing-status';
+    hint.textContent = 'Placér op til 15 bookshelves i 5×5-ringen med luft imellem for bedre tilbud.';
+    body.appendChild(hint);
+    this.buildPlayerInv(body, () => this.buildEnchanting());
+    this.updateCursorEl();
+  }
+
+  // ---- Anvil ----
+  openAnvil() {
+    this.cursorEl.style.display = 'none';
+    this.buildAnvil();
+    document.getElementById('anvil').classList.remove('hidden');
+    this.showHud(false);
+  }
+
+  closeAnvil() {
+    this.cursorEl.style.display = 'none';
+    document.getElementById('anvil').classList.add('hidden');
+    this.showHud(true);
+    this.refreshHotbar();
+  }
+
+  buildAnvil() {
+    const game = this.game, st = game.anvilState(), quote = game.currentAnvilQuote();
+    const body = document.getElementById('anvil-body');
+    if (!st || !body) return;
+    body.innerHTML = '';
+    const row = document.createElement('div');
+    row.className = 'craft-row';
+    for (const [index, label] of [[0, 'Target'], [1, 'Offer / materiale']]) {
+      const wrap = document.createElement('div');
+      const lbl = document.createElement('div');
+      lbl.className = 'inv-label'; lbl.textContent = label;
+      wrap.appendChild(lbl);
+      wrap.appendChild(this.makeSlotEl(st.slots[index], () => game.anvilSlotClick(index)));
+      row.appendChild(wrap);
+    }
+    const arrow = document.createElement('div');
+    arrow.className = 'craft-arrow'; arrow.textContent = '→'; row.appendChild(arrow);
+    const out = this.makeSlotEl(quote.result, () => game.anvilSlotClick(2));
+    if (quote.valid) out.style.borderColor = '#7ddf64';
+    if (quote.tooExpensive) out.style.borderColor = '#e05050';
+    row.appendChild(out);
+    body.appendChild(row);
+    const status = document.createElement('div');
+    status.className = 'anvil-status' + (quote.tooExpensive ? ' too-expensive' : '');
+    status.textContent = quote.valid ? `Cost: ${quote.cost} levels · Level: ${game.player.xpLevel}` : quote.reason;
+    body.appendChild(status);
+    this.buildPlayerInv(body, () => this.buildAnvil());
+    this.updateCursorEl();
+  }
+
+  buildArmorSlots(body) {
+    const game = this.game;
+    const section = document.createElement('div');
+    section.className = 'inv-section armor-slots';
+    const label = document.createElement('div');
+    label.className = 'inv-label'; label.textContent = 'Armor';
+    section.appendChild(label);
+    const row = document.createElement('div');
+    row.className = 'inv-grid armor-slot-row';
+    const names = { helmet: 'Hjelm', chestplate: 'Rustning', leggings: 'Bukser', boots: 'Støvler' };
+    for (const slot of Object.keys(game.player.armor)) {
+      const el = this.makeSlotEl(game.player.armor[slot], () => game.armorSlotClick(slot));
+      if (!game.player.armor[slot]) el.title = names[slot];
+      row.appendChild(el);
+    }
+    section.appendChild(row);
+    body.appendChild(section);
+  }
+
   // Fælles spiller-inventory sektion til container-overlays
   buildPlayerInv(body, refreshFn) {
     const inv = this.game.inventory;
@@ -1156,6 +1321,8 @@ export class UI {
     else if (st === 'chest') this.buildChest();
     else if (st === 'furnace') this.buildFurnace();
     else if (st === 'brewing') this.buildBrewing();
+    else if (st === 'enchanting') this.buildEnchanting();
+    else if (st === 'anvil') this.buildAnvil();
   }
 
   buildFurnace() {

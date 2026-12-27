@@ -8,6 +8,8 @@ export function stackToSave(s) {
   return s ? {
     id: s.id, count: s.count === Infinity ? -1 : s.count,
     ...(s.dur != null ? { dur: s.dur } : {}),
+    ...(s.ench && Object.keys(s.ench).length ? { ench: { ...s.ench } } : {}),
+    ...(Number.isFinite(s.priorWork) ? { pw: s.priorWork } : {}),
     ...(Number.isFinite(s._survivalCount) ? { sv: s._survivalCount } : {}),
   } : null;
 }
@@ -16,6 +18,8 @@ export function stackFromSave(s) {
   return s ? {
     id: s.id, count: s.count === -1 ? Infinity : s.count,
     ...(s.dur != null ? { dur: s.dur } : {}),
+    ...(s.ench && Object.keys(s.ench).length ? { ench: { ...s.ench } } : {}),
+    ...(Number.isFinite(s.pw) ? { priorWork: s.pw } : {}),
     ...(Number.isFinite(s.sv) ? { _survivalCount: s.sv } : {}),
   } : null;
 }

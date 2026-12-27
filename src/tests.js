@@ -22,6 +22,11 @@ import { saveGame, loadGame, weatherFromSave, stackToSave, stackFromSave } from 
 import {
   BREW_TIME, BREWING_SLOTS, brewedPotion, brewingRecipeKey, createBrewingState, tickBrewing,
 } from './brewing.js';
+import {
+  xpForLevel, xpProgress, getEnchantOffers, countBookshelves, sharpnessBonus,
+  efficiencyMultiplier, rollDurability, armorStats, reduceIncomingDamage, anvilQuote,
+  withEnchantment, enchLevel, mobExperience, canEnchant, MAX_ANVIL_COST,
+} from './enchanting.js';
 
 export function runTests(game) {
   const results = [];
@@ -718,6 +723,10 @@ export function runTests(game) {
     const rest3 = game.insertIntoSlots(limited, { id: I.SNOWBALL, count: 20 }, 0, 2);
     assert(rest3 === 0 && limited[0].count === 16 && limited[1].count === 4,
       'tomme slots skal også respektere maxStack: ' + JSON.stringify(limited));
+    const enchantedSlots = [{ id: I.COAL, count: 1, ench: { efficiency: 1 } }, null];
+    const enchantedRest = game.insertIntoSlots(enchantedSlots, { id: I.COAL, count: 1, ench: { efficiency: 1 } }, 0, 2);
+    assert(enchantedRest === 0 && enchantedSlots[0].count === 1 && enchantedSlots[1].count === 1,
+      'fortryllede stacks må aldrig merges, heller ikke ved identisk metadata');
   });
 
   test('Recipe book: unlockRecipesFor låser opskrifter op', () => {
@@ -1275,6 +1284,36 @@ export function runTests(game) {
       game.tickHoppers(0.4);
       assert(!h.slots[0] && b.slots.some(s => s && s.id === I.DIAMOND) && a.slots[2].id === I.WATER_BOTTLE,
         'brewing ovenover må kun stoppe træk, ikke gyldigt push nedad');
+
+      ({ h, a, b } = setup(B.ENCHANTING_TABLE, B.CHEST));
+      a.slots[0] = { id: I.DIAMOND, count: 1 }; game.tickHoppers(0.4);
+      assert(a.slots[0] && a.slots[0].count === 1 && !h.slots.some(s => s && s.id === I.DIAMOND),
+        'hopper må ikke trække fra enchanting table');
+      ({ h, a, b } = setup(null, B.ANVIL));
+      h.slots[0] = { id: I.DIAMOND, count: 1 }; game.tickHoppers(0.4);
+      assert(h.slots[0] && h.slots[0].count === 1 && b.slots.every(s => !s),
+        'hopper må ikke skubbe items ind i anvil');
+
+      ({ h, a, b } = setup(B.CHEST, null));
+      a.slots[0] = { id: I.WOOD_PICKAXE, count: 1, dur: 40, ench: { efficiency: 4 }, priorWork: 3 };
+      game.tickHoppers(0.4);
+      const inHopper = h.slots.find(s => s && s.id === I.WOOD_PICKAXE);
+      assert(inHopper && inHopper.dur === 40 && inHopper.ench.efficiency === 4 && inHopper.priorWork === 3,
+        'hopper-træk skal bevare enchant og priorWork');
+      b = createContainer(B.CHEST); game.world.containers.set('5,39,5', b);
+      game.tickHoppers(0.4);
+      const inChest = b.slots.find(s => s && s.id === I.WOOD_PICKAXE);
+      assert(inChest && inChest.dur === 40 && inChest.ench.efficiency === 4 && inChest.priorWork === 3 && !h.slots.some(s => s && s.id === I.WOOD_PICKAXE),
+        'hopper-push skal bevare enchant og priorWork');
+
+      ({ h, a, b } = setup(null, null));
+      const furnace = createFurnaceState();
+      game.world.setBlockRaw(5, 39, 5, B.FURNACE);
+      game.world.furnaces.set('5,39,5', furnace);
+      h.slots[0] = { id: I.WOOD_PICKAXE, count: 1, dur: 40, ench: { efficiency: 4 }, priorWork: 3 };
+      game.tickHoppers(0.4);
+      assert(furnace.fuel && furnace.fuel.dur === 40 && furnace.fuel.ench.efficiency === 4 && furnace.fuel.priorWork === 3 && !h.slots[0],
+        'hopper → ovn skal bevare brændslets enchant, dur og priorWork');
     } finally { for (const k of keys) game[k] = saved[k]; }
   });
 
@@ -1627,6 +1666,258 @@ export function runTests(game) {
     } finally {
       for (const k of keys) game[k] = saved[k];
     }
+  });
+
+  // ---- XP, enchanting, anvil og armor ----
+  test('XP: vanilla-tærskler, level-køb og save-roundtrip', () => {
+    assert(xpForLevel(0) === 0 && xpForLevel(15) === 315 && xpForLevel(30) === 1395, 'XP-formler og level 30');
+    assert(xpProgress(1395).level === 30 && xpProgress(1395).progress === 0, 'levelFromXp ved præcis tærskel');
+    const p = new Player(flatMobWorld(8000)); p.mode = 'survival';
+    assert(p.addXp(1395) && p.xpLevel === 30, 'addXp skal nå level 30');
+    assert(p.spendLevels(3) && p.xpLevel === 27 && p.xpTotal === xpForLevel(27), 'spendLevels skal trække hele levels');
+    assert(!p.spendLevels(99), 'man må ikke købe levels man ikke har');
+    const restored = new Player(p.world);
+    restored.deserialize(JSON.parse(JSON.stringify(p.serialize())));
+    assert(restored.xpLevel === 27 && restored.xpTotal === p.xpTotal, 'XP skal overleve save');
+    const old = new Player(p.world); old.deserialize({ mode: 'survival' });
+    assert(old.xpLevel === 0 && old.xpTotal === 0 && !old.armor.helmet, 'gamle saves skal defaulte XP/armor');
+  });
+
+  test('Enchanting: registry, opskrifter, tilbud og 15-bookshelf-cap', () => {
+    assert(B.ENCHANTING_TABLE === 235 && B.IRON_BLOCK === 239 && I.LAPIS_LAZULI === 270 && I.LEATHER_BOOTS === 275, 'nye ID-er');
+    assert(RECIPES.length === 99, '89 gamle + 10 nye opskrifter: ' + RECIPES.length);
+    for (const id of [B.ENCHANTING_TABLE, B.ANVIL, B.LAPIS_ORE, B.LAPIS_BLOCK, B.IRON_BLOCK])
+      assert(BLOCKS[id] && tileIndex[BLOCKS[id].tiles.top] !== undefined, 'mangler tekstur: ' + id);
+    const P = id => ({ id, count: 1 });
+    const table = [null, P(I.BOOK), null, P(I.DIAMOND), P(B.OBSIDIAN), P(I.DIAMOND), P(B.OBSIDIAN), P(B.OBSIDIAN), P(B.OBSIDIAN)];
+    assert(matchRecipe(table, 3)?.result === B.ENCHANTING_TABLE, 'enchanting table-opskrift');
+    const anvil = [P(B.IRON_BLOCK), P(B.IRON_BLOCK), P(B.IRON_BLOCK), null, P(I.IRON_INGOT), null, P(I.IRON_INGOT), P(I.IRON_INGOT), P(I.IRON_INGOT)];
+    assert(matchRecipe(anvil, 3)?.result === B.ANVIL, 'anvil-opskrift');
+    const helmet = [P(I.LEATHER), P(I.LEATHER), P(I.LEATHER), P(I.LEATHER), null, P(I.LEATHER), null, null, null];
+    assert(matchRecipe(helmet, 3)?.result === I.LEATHER_HELMET, 'leather helmet-opskrift');
+    const pick = { id: I.WOOD_PICKAXE, count: 1, dur: 60 };
+    const low = getEnchantOffers(pick, 0), high = getEnchantOffers(pick, 15);
+    assert(low.length === 3 && low.every((o, i) => o.costLevels === i + 1 && o.lapis === i + 1), '1/2/3 level og lapis');
+    assert(high[2].ench === 'efficiency' && high[2].level === 5 && high[1].level === 3, 'bookshelves skal give højere niveauer');
+    assert(getEnchantOffers({ id: I.BOOK, count: 1 }, 15)[2].ench === 'protection',
+      'almindelige bøger skal kunne give Protection i survival');
+    assert(getEnchantOffers(withEnchantment(pick, 'efficiency', 2), 15).length === 0,
+      'allerede fortryllede items må ikke overskrives i bordet');
+    const w = flatMobWorld(8001); w.setBlockRaw(5, 40, 5, B.ENCHANTING_TABLE);
+    for (let dx = -2; dx <= 2; dx++) for (let dz = -2; dz <= 2; dz++)
+      if (Math.max(Math.abs(dx), Math.abs(dz)) === 2) w.setBlockRaw(5 + dx, 40, 5 + dz, B.BOOKSHELF);
+    assert(countBookshelves(w, 5, 40, 5) === 15, '16 mulige reoler skal cappes til 15');
+    w.setBlockRaw(4, 40, 5, B.STONE); w.setBlockRaw(6, 40, 5, B.STONE);
+    assert(countBookshelves(w, 5, 40, 5) < 15, 'blokeret luft skal reducere bookshelf-bonus');
+    w.setBlockRaw(4, 40, 5, 0); w.setBlockRaw(6, 40, 5, 0);
+    w.setBlockRaw(4, 41, 5, B.STONE); w.setBlockRaw(6, 41, 5, B.STONE);
+    assert(countBookshelves(w, 5, 40, 5) < 15, 'også det øverste luftgap skal være frit');
+    let lapisOres = 0;
+    for (let x = -16; x < 16; x++) for (let z = -16; z < 16; z++) for (let y = 1; y < 40; y++)
+      if (world.getBlock(x, y, z) === B.LAPIS_ORE) lapisOres++;
+    assert(lapisOres > 0 && BLOCKS[B.LAPIS_ORE].dropMin === 4 && BLOCKS[B.LAPIS_ORE].dropMax === 8,
+      'lapis skal genereres naturligt og droppe 4–8: ' + lapisOres);
+  });
+
+  test('Enchantments: Sharpness, Efficiency, Unbreaking og Protection', () => {
+    const sword = withEnchantment({ id: I.WOOD_SWORD, count: 1 }, 'sharpness', 5);
+    approx(sharpnessBonus(sword), 3, 1e-9, 'Sharpness V bonus');
+    const pick = withEnchantment({ id: I.WOOD_PICKAXE, count: 1 }, 'efficiency', 5);
+    assert(efficiencyMultiplier(pick) === 26, 'Efficiency V skal give 26x');
+    assert(!canEnchant(I.WOOD_HOE, 'efficiency') && !canEnchant(I.SHEARS, 'efficiency'),
+      'Efficiency må ikke sælges til værktøj uden mining-effekt');
+    const unbreaking = withEnchantment({ id: I.WOOD_PICKAXE, count: 1 }, 'unbreaking', 3);
+    assert(!rollDurability(unbreaking, () => 0.5) && rollDurability(unbreaking, () => 0.99), 'Unbreaking III roll');
+    const armor = {
+      helmet: withEnchantment({ id: I.LEATHER_HELMET, count: 1 }, 'protection', 4),
+      chestplate: withEnchantment({ id: I.LEATHER_CHESTPLATE, count: 1 }, 'protection', 4),
+      leggings: withEnchantment({ id: I.LEATHER_LEGGINGS, count: 1 }, 'protection', 4),
+      boots: withEnchantment({ id: I.LEATHER_BOOTS, count: 1 }, 'protection', 4),
+    };
+    const stats = armorStats(armor);
+    assert(stats.points === 7 && stats.protection === 16, 'full leather + Protection IV på alle dele');
+    approx(reduceIncomingDamage(10, armor), 2.592, 1e-9, 'armor + protection multiplikatorer');
+    assert(mobExperience('zombie') === 5 && mobExperience('dragon') === 500, 'mob-XP rewards');
+  });
+
+  test('Enchanting table: transaktion, lapis/levels og metadata-bevarelse', () => {
+    const keys = ['world', 'player', 'inventory', 'ui', 'state', 'chestOpen', 'sfx'];
+    const saved = {}; for (const k of keys) saved[k] = game[k];
+    try {
+      const w = flatMobWorld(8002), p = new Player(w), inv = new Inventory('survival');
+      p.mode = 'survival'; p.addXp(100); game.world = w; game.player = p; game.inventory = inv;
+      game.ui = { cursorStack: null, toastMsg() {}, refreshHotbar() {}, refreshXp() {}, buildEnchanting() {}, updateCursorEl() {} };
+      game.sfx = { pickup() {} };
+      const st = createContainer(B.ENCHANTING_TABLE), key = World.posKey(5, 40, 5);
+      game.state = 'playing'; game.openContainerUI({ x: 1, y: 1, z: 1 }, 'anvil');
+      assert(game.state === 'playing', 'manglende container må ikke åbne et tomt overlay');
+      w.containers.set(key, st); game.chestOpen = key; game.state = 'enchanting';
+      st.slots[0] = { id: I.WOOD_PICKAXE, count: 1, dur: 60 }; st.slots[1] = { id: I.LAPIS_LAZULI, count: 3 };
+      const beforeLevel = p.xpLevel;
+      assert(game.applyEnchantOption(2), 'tredje tilbud skal kunne købes');
+      assert(game.ui.cursorStack.ench.efficiency === 1 && game.ui.cursorStack.dur === 60, 'output skal have enchant og dur');
+      assert(!st.slots[0] && !st.slots[1] && p.xpLevel === beforeLevel - 3, 'input, lapis og 3 levels skal forbruges');
+      assert(game.returnCursorStack(), 'output skal kunne returneres');
+      const returned = inv.hotbar.concat(inv.storage).find(s => s && s.id === I.WOOD_PICKAXE);
+      assert(returned && returned.ench.efficiency === 1 && returned.dur === 60, 'addItem må ikke tabe ench/dur');
+
+      game.ui.cursorStack = null; st.slots[0] = { id: I.BOOK, count: 2 }; st.slots[1] = { id: I.LAPIS_LAZULI, count: 3 };
+      p.addXp(100);
+      assert(game.applyEnchantOption(0) && game.ui.cursorStack.id === I.ENCHANTED_BOOK && st.slots[0].count === 1,
+        'almindelig bog skal blive til én enchanted book');
+      assert(game.ui.cursorStack.ench.sharpness === 1, 'bog skal have det valgte enchant');
+
+      game.ui.cursorStack = null; st.slots[0] = { id: I.WOOD_PICKAXE, count: 1, dur: 60 }; st.slots[1] = null;
+      p.xpTotal = 0; p.recomputeXp();
+      const input = st.slots[0];
+      assert(!game.applyEnchantOption(0) && st.slots[0] === input && !game.ui.cursorStack,
+        'manglende levels/lapis må ikke forbruge input');
+    } finally { for (const k of keys) game[k] = saved[k]; }
+  });
+
+  test('Anvil: repair, merge, book, cost-cap og transaktion', () => {
+    const repair = anvilQuote({ id: I.WOOD_PICKAXE, count: 1, dur: 20 }, { id: B.PLANKS, count: 4 });
+    assert(repair.valid && repair.kind === 'repair' && repair.units === 3 && repair.result.dur === 60 && repair.cost === 3 && repair.result.priorWork === 1,
+      'materiale-reparation: ' + JSON.stringify(repair));
+    const merge = anvilQuote(
+      { id: I.WOOD_PICKAXE, count: 1, dur: 50, ench: { efficiency: 2 } },
+      { id: I.WOOD_PICKAXE, count: 1, dur: 40, ench: { efficiency: 2 } });
+    assert(merge.valid && merge.result.ench.efficiency === 3 && merge.result.dur === 60 && merge.result.priorWork === 1,
+      'samme enchant/niveau skal opgraderes og dur kombineres');
+    const noop = anvilQuote(
+      { id: I.WOOD_PICKAXE, count: 1, dur: 60 },
+      { id: I.WOOD_PICKAXE, count: 1, dur: 60 });
+    assert(!noop.valid && noop.cost === 0 && noop.result === null,
+      'fulde ufortryllede items må ikke forbruge levels eller priorWork');
+    const book = anvilQuote({ id: I.LEATHER_CHESTPLATE, count: 1, dur: 80 }, { id: I.ENCHANTED_BOOK, count: 1, ench: { protection: 4 } });
+    assert(book.valid && book.result.ench.protection === 4, 'enchanted book skal kunne påføre Protection');
+    const incompatible = anvilQuote({ id: I.WOOD_PICKAXE, count: 1, dur: 60 }, { id: I.ENCHANTED_BOOK, count: 1, ench: { sharpness: 1 } });
+    assert(!incompatible.valid, 'Sharpness må ikke påføres en hakke');
+    const expensive = anvilQuote(
+      { id: I.WOOD_PICKAXE, count: 1, dur: 50, priorWork: MAX_ANVIL_COST, ench: { efficiency: 4 } },
+      { id: I.WOOD_PICKAXE, count: 1, dur: 50, ench: { efficiency: 5 } });
+    assert(!expensive.valid && expensive.tooExpensive, 'over 39 levels skal afvises');
+
+    const keys = ['world', 'player', 'inventory', 'ui', 'state', 'chestOpen', 'sfx'];
+    const saved = {}; for (const k of keys) saved[k] = game[k];
+    try {
+      const w = flatMobWorld(8003), p = new Player(w), inv = new Inventory('survival');
+      p.mode = 'survival'; p.addXp(100); game.world = w; game.player = p; game.inventory = inv;
+      game.ui = { cursorStack: null, toastMsg() {}, refreshHotbar() {}, refreshXp() {}, buildAnvil() {}, updateCursorEl() {} };
+      game.sfx = { pickup() {} };
+      const st = createContainer(B.ANVIL), key = World.posKey(5, 40, 5);
+      w.containers.set(key, st); game.chestOpen = key; game.state = 'anvil';
+      st.slots[0] = { id: I.WOOD_PICKAXE, count: 1, dur: 20, ench: { efficiency: 2 } }; st.slots[1] = { id: B.PLANKS, count: 4 };
+      const beforeLevel = p.xpLevel;
+      assert(game.takeAnvilResult() && game.ui.cursorStack.dur === 60 && game.ui.cursorStack.ench.efficiency === 2 && game.ui.cursorStack.priorWork === 1,
+        'anvil-output skal bevare enchant, priorWork og reparere');
+      assert(st.slots[1].count === 1 && p.xpLevel === beforeLevel - 3, 'tre planks og tre levels skal forbruges');
+      assert(game.returnCursorStack(), 'anvil-resultat skal kunne returneres');
+      const returned = inv.hotbar.concat(inv.storage).find(s => s && s.id === I.WOOD_PICKAXE);
+      assert(returned && returned.ench.efficiency === 2 && returned.dur === 60 && returned.priorWork === 1,
+        'anvil-metadata skal overleve inventory-insert');
+    } finally { for (const k of keys) game[k] = saved[k]; }
+  });
+
+  test('Armor: equip/swap, Protection-skade, slots og save', () => {
+    const keys = ['player', 'inventory', 'ui', 'sfx'];
+    const saved = {}; for (const k of keys) saved[k] = game[k];
+    try {
+      const p = new Player(flatMobWorld(8004)), inv = new Inventory('survival');
+      p.mode = 'survival'; p.health = 20; inv.selected = 0;
+      game.player = p; game.inventory = inv;
+      game.ui = { cursorStack: null, toastMsg() {}, refreshHotbar() {}, refreshArmor() {}, buildInventory() {}, updateCursorEl() {} };
+      game.sfx = { click() {} };
+      inv.hotbar[0] = { id: I.LEATHER_CHESTPLATE, count: 1, dur: 80, ench: { protection: 4 } };
+      assert(game.equipArmor(inv.selectedItem()) && p.armor.chestplate.ench.protection === 4 && !inv.hotbar[0], 'højreklik skal equippe');
+      p.hurtCooldown = 0; p.damage(10, 'test');
+      approx(20 - p.health, 7.392, 1e-9, 'equipped Protection skal reducere skade');
+      assert(p.armor.chestplate.dur === 79, 'armor skal miste durability ved hit');
+      inv.hotbar[0] = { id: I.LEATHER_CHESTPLATE, count: 1, dur: 70, ench: { protection: 2 } };
+      assert(game.equipArmor(inv.selectedItem()) && inv.hotbar[0].ench.protection === 4 && p.armor.chestplate.ench.protection === 2,
+        'equip skal swappe det gamle stykke til hotbar uden tab');
+      game.ui.cursorStack = null; game.armorSlotClick('chestplate');
+      assert(!p.armor.chestplate && game.ui.cursorStack.ench.protection === 2, 'armor-slot skal kunne tømmes til cursor');
+      game.armorSlotClick('chestplate');
+      assert(p.armor.chestplate.ench.protection === 2 && !game.ui.cursorStack, 'armor-slot skal kunne genudrustes');
+      p.addXp(50);
+      const restored = new Player(p.world); restored.deserialize(JSON.parse(JSON.stringify(p.serialize())));
+      assert(restored.armor.chestplate.ench.protection === 2 && restored.xpTotal === p.xpTotal, 'armor/ench/XP save-roundtrip');
+    } finally { for (const k of keys) game[k] = saved[k]; }
+  });
+
+  test('Enchanting: stack-serialisering og kreative faner', () => {
+    const stack = { id: I.DIAMOND_PICKAXE, count: 1, dur: 99, ench: { efficiency: 4, unbreaking: 2 }, priorWork: 3 };
+    const inv = new Inventory('survival');
+    inv.addItem(stack.id, 1, true, stack.dur, stack);
+    const inserted = inv.hotbar[0];
+    assert(inserted.ench.efficiency === 4 && inserted.priorWork === 3 && inserted.dur === 99, 'addItem skal bevare hele stacken');
+    const inv2 = new Inventory('survival'); inv2.deserialize(JSON.parse(JSON.stringify(inv.serialize())));
+    assert(inv2.hotbar[0].ench.unbreaking === 2 && inv2.hotbar[0].priorWork === 3, 'inventory save skal bevare ench/pw');
+    const w = new World(8005), w2 = new World(8005), c = createContainer(B.CHEST);
+    c.slots[0] = stack; w.containers.set('1,2,3', c); w2.loadContainers(JSON.parse(JSON.stringify(w.serializeContainers())));
+    assert(w2.containers.get('1,2,3').slots[0].ench.efficiency === 4, 'container save skal bevare ench');
+    const ui = game.ui, tab = ui.ccTab, search = ui.ccSearch;
+    try {
+      ui.ccTab = 7; ui.ccSearch = '';
+      assert(ui.ccIds().includes(B.BREWING_STAND), 'Brygning skal forblive fane 7');
+      ui.ccTab = 10;
+      const ids = ui.ccIds();
+      for (const id of [B.ENCHANTING_TABLE, B.ANVIL, I.LAPIS_LAZULI, I.ENCHANTED_BOOK, I.LEATHER_CHESTPLATE])
+        assert(ids.includes(id), 'Enchanting-fanen mangler ' + id);
+    } finally { ui.ccTab = tab; ui.ccSearch = search; }
+  });
+
+  test('Explosion: spiller-TNT giver XP, miljøeksplosion gør ikke', () => {
+    const keys = ['world', 'player', 'inventory', 'mobs', 'ui', 'sfx', 'renderer', 'pendingTasks', 'elapsed'];
+    const saved = {}; for (const k of keys) saved[k] = game[k];
+    try {
+      const w = flatMobWorld(8007), p = new Player(w), inv = new Inventory('survival');
+      p.mode = 'survival'; p.teleport(5.5, 40.02, 5.5); p.xpTotal = 0; p.recomputeXp();
+      game.world = w; game.player = p; game.inventory = inv; game.renderer = null;
+      game.mobs = { mobs: [] }; game.pendingTasks = []; game.elapsed = 10;
+      game.ui = { refreshHotbar() {}, refreshXp() {}, toastMsg() {} };
+      game.sfx = { explosion() {}, breakBlock() {}, mobSound() {}, pickup() {}, hiss() {} };
+      const makeMob = () => ({
+        type: 'zombie', pos: [5.5, 40.5, 5.5], scale: 1, health: 1, dead: false,
+        def: { parts: [{ tile: 'zombie' }], height: 1, width: 0.6, drop: null, drop2: null, passive: false },
+        damage(amount, g) { if (this.dead) return; this.health -= amount; if (this.health <= 0) { this.dead = true; g.onMobDeath(this); } },
+      });
+      const environmental = makeMob(); game.mobs.mobs.push(environmental);
+      game.explode(5, 40, 5, 2);
+      assert(environmental.dead && p.xpTotal === 0, 'miljøeksplosion må ikke give spiller-XP');
+
+      const tntMob = makeMob(); game.mobs.mobs.push(tntMob);
+      game.explode(5, 40, 5, 2, 'explosion', true);
+      assert(tntMob.dead && p.xpTotal === 5, 'spiller-antændt TNT skal give XP for drabet');
+    } finally { for (const k of keys) game[k] = saved[k]; }
+  });
+
+  test('Enchantments: faktisk kamp, mining og mob-XP', () => {
+    const keys = ['player', 'inventory', 'ui', 'sfx', 'renderer'];
+    const saved = {}; for (const k of keys) saved[k] = game[k];
+    try {
+      const p = new Player(flatMobWorld(8006)), inv = new Inventory('survival');
+      p.mode = 'survival'; game.player = p; game.inventory = inv; game.renderer = null;
+      game.ui = { refreshHotbar() {}, refreshXp() {}, toastMsg() {} };
+      game.sfx = { dig() {}, breakBlock() {}, mobSound() {}, pickup() {} };
+      inv.hotbar[0] = { id: I.WOOD_SWORD, count: 1, dur: null, ench: { sharpness: 5 } };
+      const mob = { amount: 0, damage(amount) { this.amount = amount; } };
+      game.attackMob(mob, null);
+      approx(mob.amount, getItemDef(I.WOOD_SWORD).tool.damage + 3, 1e-9, 'Sharpness skal lægges til reel skade');
+      inv.hotbar[0] = { id: I.WOOD_PICKAXE, count: 1, dur: null, ench: { efficiency: 5 } };
+      const fast = game.breakInfo(BLOCKS[B.STONE]).time;
+      inv.hotbar[0] = { id: I.WOOD_PICKAXE, count: 1, dur: null };
+      const normal = game.breakInfo(BLOCKS[B.STONE]).time;
+      assert(fast < normal, `Efficiency skal forkorte reel break-tid: ${fast} vs ${normal}`);
+      p.xpTotal = 0; p.recomputeXp();
+      const deadMob = { type: 'zombie', pos: [5.5, 40, 5.5], scale: 1, def: { parts: [{ tile: 'zombie' }], height: 1, width: 0.6, drop: null, drop2: null } };
+      game.onMobDeath(deadMob);
+      assert(p.xpTotal === 0, 'miljø-død uden spiller-kredit skal ikke give XP');
+      deadMob.lastPlayerHitTime = game.elapsed;
+      game.onMobDeath(deadMob);
+      assert(p.xpTotal === 5, 'zombie-død med spiller-kredit skal give 5 XP direkte');
+    } finally { for (const k of keys) game[k] = saved[k]; }
   });
 
   return results;
