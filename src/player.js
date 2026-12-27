@@ -246,6 +246,7 @@ export class Player {
     } else if (!this.onGround) {
       if (this.pos[1] > this.fallPeak) this.fallPeak = this.pos[1];
     } else {
+      if (!wasGround && this.onLanded) this.onLanded(Math.max(0, this.fallPeak - this.pos[1]), !!input.sneak);
       if (!wasGround && this.fallPeak - this.pos[1] > 3.5 && this.mode === 'survival' && !this.onHoney && !this.onSlime) {
         const dmg = Math.floor(this.fallPeak - this.pos[1] - 3);
         if (dmg > 0) this.damage(dmg, 'fald');

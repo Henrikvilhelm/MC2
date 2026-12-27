@@ -48,7 +48,7 @@ export class World {
     this.containers = new Map();       // "x,y,z" -> { kind, blockId, slots: [...] } (kiste m.m.)
     this.crops = new Map();            // "x,y,z" -> crop-blok-id (vækststadie)
     this.sugarCane = new Map();
-    this.farmland = new Map();         // "x,y,z" -> tør/våd farmland
+    this.farmland = new Map();         // "x,y,z" -> farmland med fugtighed 0–7
     this.endCrystals = new Map();      // "x,y,z" -> END_CRYSTAL (genopbygges fra chunks)
   }
 

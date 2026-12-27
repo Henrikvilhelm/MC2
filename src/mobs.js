@@ -331,6 +331,7 @@ export class Mob {
     this.yaw = Math.random() * Math.PI * 2;
     this.health = this.def.health;
     this.onGround = false;
+    this.fallPeak = this.pos[1];
     this.walkPhase = Math.random() * 10;
     this.moveAmount = 0;
     this.wanderTimer = 1 + Math.random() * 3;
@@ -871,6 +872,14 @@ export class Mob {
     this.moveAxis(world, dt, 0);
     this.moveAxis(world, dt, 1);
     this.moveAxis(world, dt, 2);
+
+    if (this.def.flying) this.fallPeak = this.pos[1];
+    else if (!this.onGround) {
+      if (this.pos[1] > this.fallPeak) this.fallPeak = this.pos[1];
+    } else {
+      if (!wasGround && game.onEntityLanded) game.onEntityLanded(this, Math.max(0, this.fallPeak - this.pos[1]));
+      this.fallPeak = this.pos[1];
+    }
 
     // Hop over forhindringer (1-blok trin) — cooldown så mobs ikke hopper i ét væk ved høje mure
     this.obstacleHopCd = (this.obstacleHopCd || 0) - dt;

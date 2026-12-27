@@ -19,7 +19,8 @@ import { detectPortalFrame, detectEndPortalFrame } from './portal.js';
 import { createFurnaceState, tickFurnace } from './furnace.js';
 import {
   CROP_TYPES, cropInfo, cropDrops, cropGrowthChance, zombieCropDrop, cropStageId,
-  hasWaterNearby, updateFarmlandHydration, cropSoilMatches,
+  hasWaterNearby, updateFarmlandHydration, cropSoilMatches, FARMLAND_BLOCK_IDS,
+  farmlandMoisture, farmlandBlockForMoisture, tickFarmlandMoisture, farmlandTrampleChance, isHydratedFarmland,
   sugarCaneBaseY, sugarCaneHeight, sugarCaneHasWater,
 } from './farming.js';
 import { saveGame, loadGame, weatherFromSave, stackToSave, stackFromSave } from './save.js';
@@ -1643,9 +1644,9 @@ export function runTests(game) {
     assert(I.WHEAT_SEEDS === 222 && I.BAKED_POTATO === 230, 'nye item-ID-er skal være kollisionsfrie');
     assert(getItemDef(I.DIAMOND).name === 'Diamant' && !getItemDef(I.DIAMOND).isBlock, 'eksisterende item-ID skal bevares');
     assert(getItemDef(B.WHEAT_CROP_7).isBlock && getItemDef(B.WHEAT_CROP_7).blockId === B.WHEAT_CROP_7, 'højt blok-ID skal slås op som blok');
-    const ids = [B.FARMLAND, B.FARMLAND_WET];
+    const ids = [...FARMLAND_BLOCK_IDS];
     for (const def of Object.values(CROP_TYPES)) ids.push(...def.stages);
-    assert(ids.length === 50, '50 farmland/crop-blokke: ' + ids.length);
+    assert(ids.length === 56, '56 farmland/crop-blokke: ' + ids.length);
     for (const id of ids) {
       const def = BLOCKS[id];
       assert(def && def.name, 'mangler blok-definition: ' + id);
@@ -1686,8 +1687,9 @@ export function runTests(game) {
     assert(updateFarmlandHydration(w, 5, 40, 5), 'tør farmland skal blive våd');
     assert(w.getBlock(5, 40, 5) === B.FARMLAND_WET, 'farmland skal være våd');
     w.setBlockRaw(9, 40, 5, 0);
-    assert(updateFarmlandHydration(w, 5, 40, 5), 'våd farmland skal tørre uden vand');
-    assert(w.getBlock(5, 40, 5) === B.FARMLAND, 'farmland skal være tør');
+    assert(!updateFarmlandHydration(w, 5, 40, 5), 'hydration-tjek må ikke nulstille fugtighed uden vand');
+    assert(w.getBlock(5, 40, 5) === B.FARMLAND_WET, 'udtørring skal ske gradvist via tick');
+    w.setBlockRaw(5, 40, 5, B.FARMLAND);
     w.setBlockRaw(5, 44, 5, B.GLASS);
     assert(!updateFarmlandHydration(w, 5, 40, 5, true), 'regn må ikke hydrere gennem et glastag');
     assert(w.getBlock(5, 40, 5) === B.FARMLAND, 'farmland under glas skal forblive tør');
@@ -1696,6 +1698,113 @@ export function runTests(game) {
     assert(w.getBlock(5, 40, 5) === B.FARMLAND_WET, 'regn skal gøre farmland våd');
     const info = cropInfo(B.WHEAT_CROP_0);
     assert(cropGrowthChance(info, true) > cropGrowthChance(info, false), 'våd jord skal give hurtigere vækst');
+  });
+
+  test('Landbrug: fugtighed 0–7 tørrer gradvist og overlever save', () => {
+    for (let level = 0; level <= 7; level++) {
+      const id = farmlandBlockForMoisture(level);
+      assert(FARMLAND_BLOCK_IDS[level] === id && farmlandMoisture(id) === level, 'forkert fugtighedsniveau: ' + level);
+      assert(BLOCKS[id].drop === B.DIRT && tileIndex[BLOCKS[id].tiles.top] !== undefined, 'mangler farmland-registry/tekstur: ' + level);
+      assert(level === 0 || !BLOCKS[id].placeable, 'fugtighedstilstande må ikke være separate place-items');
+      assert(isHydratedFarmland(id) === (level > 0), 'forkert hydrated-status: ' + level);
+    }
+    const w = flatMobWorld(2028);
+    w.setBlock(5, 40, 5, B.FARMLAND);
+    w.setBlockRaw(9, 40, 5, B.WATER);
+    assert(tickFarmlandMoisture(w, 5, 40, 5, false, () => 0.99), 'vand skal hydrere farmland');
+    assert(w.getBlock(5, 40, 5) === B.FARMLAND_WET, 'ny hydrering skal springe direkte til 7');
+    w.setBlockRaw(9, 40, 5, 0);
+    for (let expected = 6; expected >= 0; expected--) {
+      assert(tickFarmlandMoisture(w, 5, 40, 5, false, () => 0), 'fugtighed skal kunne falde til ' + expected);
+      assert(w.getBlock(5, 40, 5) === farmlandBlockForMoisture(expected), 'forkert bloc efter udtørring: ' + expected);
+    }
+    assert(!tickFarmlandMoisture(w, 5, 40, 5, false, () => 0), 'niveau 0 kan ikke tørre yderligere');
+    w.setBlockRaw(9, 40, 5, B.WATER);
+    assert(tickFarmlandMoisture(w, 5, 40, 5), 'vand skal rehydrere tør farmland');
+    assert(w.getBlock(5, 40, 5) === B.FARMLAND_WET, 'rehydrering skal også springe fra 0 til 7');
+    w.setBlockRaw(9, 40, 5, 0);
+    w.setBlock(5, 40, 5, B.FARMLAND_MOISTURE_3);
+    const restored = new World(w.seed);
+    restored.tileIndex = tileIndex;
+    restored.loadEdits(JSON.parse(JSON.stringify(w.serializeEdits())));
+    restored.ensureChunk(0, 0);
+    assert(restored.getBlock(5, 40, 5) === B.FARMLAND_MOISTURE_3, 'mellemliggende fugtighed skal overleve save');
+    assert(restored.farmland.get('5,40,5') === B.FARMLAND_MOISTURE_3, 'fugtighedsregistry skal genopbygges');
+  });
+
+  test('Landbrug: decay og trampling følger fald, størrelse og crop-regler', () => {
+    const keys = ['world', 'player', 'inventory', 'ui', 'sfx', 'renderer'], saved = {};
+    for (const k of keys) saved[k] = game[k];
+    try {
+      const w = flatMobWorld(2029);
+      game.world = w;
+      game.player = new Player(w);
+      game.player.mode = 'survival';
+      game.inventory = new Inventory('survival');
+      game.ui = { toastMsg() {}, refreshHotbar() {} };
+      game.sfx = { breakBlock() {}, pickup() {} };
+      game.renderer = null;
+      w.setBlock(5, 40, 5, B.FARMLAND);
+      w.setBlock(5, 41, 5, B.WHEAT_CROP_0);
+      assert(game.decayFarmland(5, 40, 5), 'farmland skal kunne decaye til dirt');
+      assert(w.getBlock(5, 40, 5) === B.DIRT && w.getBlock(5, 41, 5) === 0, 'decay skal fjerne farmland og crop');
+      assert(game.inventory.countItem(I.WHEAT_SEEDS) === 1 && game.inventory.countItem(B.DIRT) === 0,
+        'decay skal droppe crop men ikke ekstra dirt');
+
+      w.setBlock(6, 40, 5, B.FARMLAND);
+      assert(game.tickFarmlandBlock(6, 40, 5, false, 1, () => 0), 'tør unplanted farmland skal kunne decaye');
+      assert(w.getBlock(6, 40, 5) === B.DIRT, 'unplanted decay skal efterlade dirt');
+      w.setBlock(7, 40, 5, B.FARMLAND);
+      w.setBlock(7, 41, 5, B.WHEAT_CROP_0);
+      assert(!game.tickFarmlandBlock(7, 40, 5, false, 1, () => 0), 'planted farmland må ikke decaye som unplanted');
+      assert(w.getBlock(7, 40, 5) === B.FARMLAND && w.getBlock(7, 41, 5) === B.WHEAT_CROP_0,
+        'crop og farmland skal bevares');
+      w.setBlock(8, 40, 5, B.FARMLAND_WET);
+      w.setBlock(8, 41, 5, B.STONE);
+      assert(game.tickFarmlandBlock(8, 40, 5, false, 1, () => 0.99), 'solidt bloktag skal decaye selv våd farmland');
+      assert(w.getBlock(8, 40, 5) === B.DIRT && w.getBlock(8, 41, 5) === B.STONE, 'decay må ikke fjerne dækkblokken');
+
+      assert(farmlandTrampleChance(0.5) === 0 && farmlandTrampleChance(1) === 0.5 && farmlandTrampleChance(1.5) === 1,
+        'trampling-chance skal være fallHeight - 0.5 med cap');
+      w.setBlock(9, 40, 5, B.FARMLAND_WET);
+      w.setBlock(9, 41, 5, B.WHEAT_CROP_0);
+      const entity = { pos: [9.5, 41.02, 5.5], width: 0.6, height: 1.8, scale: 1 };
+      assert(game.tryTrampleFarmland(entity, 1, false, () => 0), 'landing med tilstrækkelig fallHeight skal trample');
+      assert(w.getBlock(9, 40, 5) === B.DIRT && w.getBlock(9, 41, 5) === 0, 'trampling skal høste crop og efterlade dirt');
+      w.setBlock(10, 40, 5, B.FARMLAND);
+      entity.pos[0] = 10.5;
+      assert(!game.tryTrampleFarmland(entity, 2, true, () => 0) && w.getBlock(10, 40, 5) === B.FARMLAND,
+        'sneaking skal forhindre spiller-trampling');
+      w.setBlock(11, 40, 5, B.FARMLAND);
+      const small = { pos: [11.5, 41.02, 5.5], width: 0.7, height: 0.85, scale: 1, def: {} };
+      assert(!game.tryTrampleFarmland(small, 2, false, () => 0) && w.getBlock(11, 40, 5) === B.FARMLAND,
+        'mobs under 0.512 cubic blocks må ikke trample');
+      w.setBlock(12, 40, 5, B.FARMLAND);
+      entity.pos[0] = 12.5;
+      assert(!game.tryTrampleFarmland(entity, 0.5, false, () => 0) && w.getBlock(12, 40, 5) === B.FARMLAND,
+        'fallHeight 0.5 eller lavere må ikke trample');
+
+      let playerLanding = null;
+      game.player.onLanded = (height, sneaking) => { playerLanding = { height, sneaking }; };
+      game.player.teleport(5.5, 41.1, 5.5);
+      game.player.fallPeak = 43;
+      game.player.vel[1] = -10;
+      game.player.update(0.05, { sneak: true });
+      assert(playerLanding && playerLanding.height > 0 && playerLanding.sneaking, 'spillerens landing-hook skal rapportere fald og sneak');
+
+      let mobLanding = null;
+      const mob = new Mob('pig', 6.5, 41.1, 5.5);
+      mob.fallPeak = 43;
+      mob.vel[1] = -10;
+      game.player.pos[0] = 100; game.player.pos[2] = 100;
+      mob.update(0.05, {
+        world: w, player: game.player, sky: { day: 1 }, sfx: null,
+        onEntityLanded: (landed, height) => { mobLanding = { landed, height }; },
+      });
+      assert(mobLanding && mobLanding.landed === mob && mobLanding.height > 0, 'mob-landing-hook skal rapportere fald');
+    } finally {
+      for (const k of keys) game[k] = saved[k];
+    }
   });
 
   test('Landbrug: umodne og modne crops giver korrekte drops', () => {

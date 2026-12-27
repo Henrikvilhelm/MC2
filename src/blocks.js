@@ -50,6 +50,8 @@ export const B = {
   PUMPKIN_STEM_CROP_4: 312, PUMPKIN_STEM_CROP_5: 313, PUMPKIN_STEM_CROP_6: 314, PUMPKIN_STEM_CROP_7: 315,
   PUMPKIN: 316,
   EMERALD_ORE: 250, EMERALD_BLOCK: 251,
+  FARMLAND_MOISTURE_1: 351, FARMLAND_MOISTURE_2: 352, FARMLAND_MOISTURE_3: 353,
+  FARMLAND_MOISTURE_4: 354, FARMLAND_MOISTURE_5: 355, FARMLAND_MOISTURE_6: 356,
 };
 
 // solid: kollision · opaque: culler nabo-flader & blokerer lys · liquid: væske-pass
@@ -353,17 +355,23 @@ export const BIOME_BLOCK_IDS = [
   B.ORANGE_TERRACOTTA, B.RED_TERRACOTTA, B.YELLOW_TERRACOTTA,
 ];
 
-// ---- Landbrug (ID 196-221) ----
-// Farmland er en fuld kollisionsblok i MC2; våd/tør tilstand er separate ID'er,
+// ---- Landbrug (ID 196-221 samt fugtighed 351-356) ----
+// Farmland er en fuld kollisionsblok i MC2; fugtighed 0–7 er separate ID'er,
 // så både hydration og crop-stadier overlever almindelig save/load af edits.
 def(B.FARMLAND, 'Agerjord', {
   tiles: { top: 'farmland', side: 'dirt', bottom: 'dirt' },
-  hardness: 0.6, toolKind: 'shovel', drop: B.DIRT, farmland: true,
+  hardness: 0.6, toolKind: 'shovel', drop: B.DIRT, farmland: true, moisture: 0,
 });
 def(B.FARMLAND_WET, 'Agerjord (våd)', {
   tiles: { top: 'farmland_wet', side: 'dirt', bottom: 'dirt' },
-  hardness: 0.6, toolKind: 'shovel', drop: B.DIRT, farmland: true, placeable: false,
+  hardness: 0.6, toolKind: 'shovel', drop: B.DIRT, farmland: true, placeable: false, moisture: 7,
 });
+for (let level = 1; level <= 6; level++) {
+  def(B[`FARMLAND_MOISTURE_${level}`], `Agerjord (fugtighed ${level})`, {
+    tiles: { top: 'farmland', side: 'dirt', bottom: 'dirt' },
+    hardness: 0.6, toolKind: 'shovel', drop: B.DIRT, farmland: true, placeable: false, moisture: level,
+  });
+}
 
 const CROP_BLOCK_TYPES = [
   ['WHEAT', 'wheat', 'Hvede', 8],

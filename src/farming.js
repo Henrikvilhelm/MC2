@@ -62,8 +62,16 @@ for (const [type, def] of Object.entries(CROP_TYPES)) {
 
 export function cropInfo(id) { return CROP_BY_ID.get(id) || null; }
 export function isCropBlock(id) { return CROP_BY_ID.has(id); }
-export function isFarmlandBlock(id) { return id === B.FARMLAND || id === B.FARMLAND_WET; }
-export function isHydratedFarmland(id) { return id === B.FARMLAND_WET; }
+export function isFarmlandBlock(id) { return !!BLOCKS[id]?.farmland; }
+export function farmlandMoisture(id) { return isFarmlandBlock(id) ? BLOCKS[id].moisture : -1; }
+export function farmlandBlockForMoisture(level) {
+  const moisture = Number.isFinite(level) ? Math.max(0, Math.min(7, Math.floor(level))) : 0;
+  if (moisture === 0) return B.FARMLAND;
+  if (moisture === 7) return B.FARMLAND_WET;
+  return B[`FARMLAND_MOISTURE_${moisture}`];
+}
+export const FARMLAND_BLOCK_IDS = Array.from({ length: 8 }, (_, level) => farmlandBlockForMoisture(level));
+export function isHydratedFarmland(id) { return farmlandMoisture(id) > 0; }
 export function cropSoilMatches(info, id) {
   return info && (info.soil === 'soul_sand' ? id === B.SOUL_SAND : isFarmlandBlock(id));
 }
@@ -144,16 +152,31 @@ export function hasSkyAccess(world, x, y, z) {
   return true;
 }
 
-// Returnerer true kun når blokken faktisk skiftede tilstand.
+function hasFarmlandHydration(world, x, y, z, raining) {
+  return (raining && hasSkyAccess(world, x, y, z)) || hasWaterNearby(world, x, y, z);
+}
+
+// Ny hydrering springer direkte til niveau 7. Udtørring håndteres separat,
+// så et enkelt hydration-tjek ikke nulstiller fugtigheden uden vand.
 export function updateFarmlandHydration(world, x, y, z, raining = false) {
   const id = world.getBlock(x, y, z);
+  if (!isFarmlandBlock(id) || !hasFarmlandHydration(world, x, y, z, raining) || id === B.FARMLAND_WET) return false;
+  return world.setBlock(x, y, z, B.FARMLAND_WET);
+}
+
+export function tickFarmlandMoisture(world, x, y, z, raining = false, rng = Math.random, step = 1) {
+  const id = world.getBlock(x, y, z);
   if (!isFarmlandBlock(id)) return false;
-  const exposedRain = raining && hasSkyAccess(world, x, y, z);
-  const wet = exposedRain || hasWaterNearby(world, x, y, z);
-  const target = wet ? B.FARMLAND_WET : B.FARMLAND;
-  if (id === target) return false;
-  world.setBlock(x, y, z, target);
-  return true;
+  if (hasFarmlandHydration(world, x, y, z, raining)) return updateFarmlandHydration(world, x, y, z, raining);
+  const moisture = farmlandMoisture(id);
+  const chance = Math.min(1, Math.max(0, 0.08 * step));
+  if (moisture <= 0 || chance <= 0 || rng() >= chance) return false;
+  return world.setBlock(x, y, z, farmlandBlockForMoisture(moisture - 1));
+}
+
+export function farmlandTrampleChance(fallHeight) {
+  if (!Number.isFinite(fallHeight) || fallHeight <= 0.5) return 0;
+  return Math.min(1, fallHeight - 0.5);
 }
 
 // Hydreret agerjord vokser 2,5x hurtigere. Chancen er pr. sekund.

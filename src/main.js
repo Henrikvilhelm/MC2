@@ -22,8 +22,8 @@ import { randomFishingDelay, rollFishingLoot, canFishAt } from './fishing.js';
 import { directionFromLook, isDirectionalComponent, prepareComponent, toggleComparator } from './redstone.js';
 import {
   cropInfo, cropDrops, cropStageId, cropGrowthChance, zombieCropDrop,
-  isFarmlandBlock, isHydratedFarmland, updateFarmlandHydration, cropSoilMatches,
-  sugarCaneBaseY, sugarCaneHeight, sugarCaneHasWater,
+  isFarmlandBlock, isHydratedFarmland, cropSoilMatches, farmlandMoisture,
+  tickFarmlandMoisture, farmlandTrampleChance, sugarCaneBaseY, sugarCaneHeight, sugarCaneHasWater,
 } from './farming.js';
 import {
   tickBrewing, isBrewingIngredient, isBrewingFuel, isBrewingBottle,
@@ -219,6 +219,9 @@ class Game {
       if (this.ui.refreshXp) this.ui.refreshXp();
       if (this.ui.refreshArmor) this.ui.refreshArmor();
       this.ui.toastMsg('Du døde! Genoplivet ved spawn.');
+    };
+    this.player.onLanded = (fallHeight, sneaking) => {
+      this.tryTrampleFarmland(this.player, fallHeight, sneaking);
     };
     this.mobs = this.getMobs(this.dim);
     this.target = null;
@@ -759,7 +762,7 @@ class Game {
     const crop = cropInfo(id);
     if (crop) return crop.seed;
     if (id === B.NETHER_WART) return I.NETHER_WART;
-    if (id === B.FARMLAND_WET) return B.FARMLAND;
+    if (isFarmlandBlock(id)) return B.FARMLAND;
     return id;
   }
 
@@ -2507,10 +2510,58 @@ class Game {
       const fx = x + dx, fz = z + dz;
       if (this.world.getBlock(fx, y, fz) !== 0) continue;
       const soil = this.world.getBlock(fx, y - 1, fz);
-      if (![B.GRASS, B.DIRT, B.FARMLAND, B.FARMLAND_WET, B.PODZOL, B.COARSE_DIRT].includes(soil)) continue;
+      if (![B.GRASS, B.DIRT, B.PODZOL, B.COARSE_DIRT].includes(soil) && !isFarmlandBlock(soil)) continue;
       return this.world.setBlock(fx, y, fz, info.fruit);
     }
     return false;
+  }
+
+  decayFarmland(x, y, z) {
+    const id = this.world.getBlock(x, y, z);
+    if (!isFarmlandBlock(id)) return false;
+    const aboveId = this.world.getBlock(x, y + 1, z);
+    if (cropInfo(aboveId)) this.breakBlock({ x, y: y + 1, z, id: aboveId });
+    if (!this.world.setBlock(x, y, z, B.DIRT)) return false;
+    if (this.renderer) this.renderer.spawnBreakParticles(x, y, z, id, 8);
+    this.sfx.breakBlock(materialOf(id, BLOCKS));
+    return true;
+  }
+
+  tickFarmlandBlock(x, y, z, raining, step, rng = Math.random) {
+    const id = this.world.getBlock(x, y, z);
+    if (!isFarmlandBlock(id)) return false;
+    const aboveId = this.world.getBlock(x, y + 1, z);
+    if (BLOCKS[aboveId]?.solid) return this.decayFarmland(x, y, z);
+    tickFarmlandMoisture(this.world, x, y, z, raining, rng, step);
+    const currentId = this.world.getBlock(x, y, z);
+    const decayChance = Math.min(1, Math.max(0, 0.005 * step));
+    if (farmlandMoisture(currentId) === 0 && aboveId === 0 && decayChance > 0 && rng() < decayChance) {
+      return this.decayFarmland(x, y, z);
+    }
+    return false;
+  }
+
+  tryTrampleFarmland(entity, fallHeight, sneaking = false, rng = Math.random) {
+    if (!entity || sneaking || entity.flying || entity.def?.flying) return false;
+    const scale = entity.scale ?? 1;
+    const width = (entity.width ?? 0.6) * scale;
+    const height = (entity.height ?? 1.8) * scale;
+    if (width * width * height < 0.512) return false;
+    const chance = farmlandTrampleChance(fallHeight);
+    if (chance <= 0) return false;
+    const y = Math.floor(entity.pos[1] - 0.2);
+    const minX = Math.floor(entity.pos[0] - width / 2), maxX = Math.floor(entity.pos[0] + width / 2);
+    const minZ = Math.floor(entity.pos[2] - width / 2), maxZ = Math.floor(entity.pos[2] + width / 2);
+    let changed = false;
+    for (let x = minX; x <= maxX; x++) for (let z = minZ; z <= maxZ; z++) {
+      if (!isFarmlandBlock(this.world.getBlock(x, y, z)) || rng() >= chance) continue;
+      changed = this.decayFarmland(x, y, z) || changed;
+    }
+    return changed;
+  }
+
+  onEntityLanded(entity, fallHeight) {
+    return this.tryTrampleFarmland(entity, fallHeight);
   }
 
   tickFarming(dt) {
@@ -2523,14 +2574,14 @@ class Game {
     const raining = this.dim === 'overworld' && this.weather &&
       this.weather.mode === 'rain' && this.weather.intensity > 0.4;
 
-    for (const [key] of this.world.farmland) {
+    for (const [key] of [...this.world.farmland]) {
       const [x, y, z] = key.split(',').map(Number);
       if (Math.abs(x - px) > 64 || Math.abs(z - pz) > 64) continue;
       if (!isFarmlandBlock(this.world.getBlock(x, y, z))) {
         this.world.farmland.delete(key);
         continue;
       }
-      updateFarmlandHydration(this.world, x, y, z, raining);
+      this.tickFarmlandBlock(x, y, z, raining, step);
     }
 
     for (const [key] of this.world.crops) {
