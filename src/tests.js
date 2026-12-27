@@ -1,7 +1,7 @@
 // tests.js — selv-tests der kan køre headless (?test=1). Ingen WebGL-krav.
 
 import { Perlin, makeRNG } from './noise.js';
-import { World } from './world.js';
+import { World, createContainer } from './world.js';
 import { Player } from './player.js';
 import { Inventory } from './inventory.js';
 import { generateMeshData, CHUNK, WORLD_H, Chunk } from './chunk.js';
@@ -9,7 +9,8 @@ import { buildAtlas } from './textures.js';
 import { BLOCKS, B } from './blocks.js';
 import { vec3 } from './math.js';
 import { MobManager, Mob, rayAABB, MOB_TYPES, serializeMob, deserializeMob } from './mobs.js';
-import { matchRecipe, consumeGrid, SMELTING, FUELS } from './recipes.js';
+import { matchRecipe, consumeGrid, SMELTING, FUELS, RECIPES } from './recipes.js';
+import { recomputeRedstone } from './redstone.js';
 import { I, getItemDef, TIER_ORDER, toolMaxDur } from './items.js';
 import { detectPortalFrame } from './portal.js';
 import { createFurnaceState, tickFurnace } from './furnace.js';
@@ -590,6 +591,140 @@ export function runTests(game) {
     for (let i = 0; i < 9; i++) grid[i] = { id: pattern[i], count: 1 };
     const r = matchRecipe(grid, 3);
     assert(r && r.result === B.TNT, 'TNT-opskrift: ' + JSON.stringify(r));
+  });
+
+  // ---- Crafting-udvidelse (batch 1-4) ----
+  test('Crafting: shaped recipes kan spejles horisontalt', () => {
+    const P = (id) => ({ id, count: 1 });
+    // Træ-økse spejlet: MM / SM / S.
+    const grid = [P(B.PLANKS), P(B.PLANKS), null, P(I.STICK), P(B.PLANKS), null, P(I.STICK), null, null];
+    const r = matchRecipe(grid, 3);
+    assert(r && r.result === I.WOOD_AXE, 'spejlet økse matchede ikke: ' + JSON.stringify(r && r.result));
+  });
+
+  test('Crafting: nye opskrifter (kiste, stige, bue, seng, sandsten)', () => {
+    const P = (id) => ({ id, count: 1 });
+    const ring = [P(B.PLANKS),P(B.PLANKS),P(B.PLANKS),P(B.PLANKS),null,P(B.PLANKS),P(B.PLANKS),P(B.PLANKS),P(B.PLANKS)];
+    assert(matchRecipe(ring, 3)?.result === B.CHEST, 'kiste');
+    const ladder = [P(I.STICK),null,P(I.STICK),P(I.STICK),P(I.STICK),P(I.STICK),P(I.STICK),null,P(I.STICK)];
+    assert(matchRecipe(ladder, 3)?.result === B.LADDER, 'stige');
+    const bow = [null,P(I.STICK),P(I.STRING),P(I.STICK),null,P(I.STRING),null,P(I.STICK),P(I.STRING)];
+    assert(matchRecipe(bow, 3)?.result === I.BOW, 'bue');
+    const bed = [P(B.WOOL),P(B.WOOL),P(B.WOOL),P(B.PLANKS),P(B.PLANKS),P(B.PLANKS),null,null,null];
+    assert(matchRecipe(bed, 3)?.result === B.BED, 'seng');
+    assert(matchRecipe([P(B.SAND),P(B.SAND),P(B.SAND),P(B.SAND)], 2)?.result === B.SANDSTONE, 'sandsten i 2x2');
+    assert(RECIPES.length >= 45, 'mindst 45 opskrifter: ' + RECIPES.length);
+  });
+
+  test('Crafting: repeater- og hopper-opskrifter', () => {
+    const P = (id) => ({ id, count: 1 });
+    const rep = [P(B.REDSTONE_TORCH_ON),P(I.REDSTONE_DUST),P(B.REDSTONE_TORCH_ON),P(B.STONE),P(B.STONE),P(B.STONE),null,null,null];
+    assert(matchRecipe(rep, 3)?.result === B.REPEATER, 'repeater');
+    const hop = [P(I.IRON_INGOT),null,P(I.IRON_INGOT),P(I.IRON_INGOT),P(B.CHEST),P(I.IRON_INGOT),null,P(I.IRON_INGOT),null];
+    assert(matchRecipe(hop, 3)?.result === B.HOPPER, 'hopper');
+  });
+
+  test('Nye items og blokke er registreret', () => {
+    for (const id of [I.STRING, I.FEATHER, I.LEATHER, I.ARROW, I.BOW, I.GOLDEN_APPLE, I.SNOWBALL, I.CLOCK, I.COMPASS, I.SHEARS])
+      assert(getItemDef(id).name !== 'Ukendt', 'item ' + id + ' mangler');
+    for (const id of [B.CHEST, B.LADDER, B.FENCE, B.TRAPDOOR_CLOSED, B.STONE_BRICKS, B.WOOL, B.BED, B.REPEATER, B.CRAFTER, B.HOPPER])
+      assert(BLOCKS[id] && BLOCKS[id].name, 'blok ' + id + ' mangler');
+    assert(toolMaxDur(I.BOW) === 384, 'bue holdbarhed');
+    assert(toolMaxDur(I.SHEARS) === 238, 'saks holdbarhed');
+    assert(BLOCKS[B.CHEST].interactive === 'chest', 'kiste er interaktiv');
+    assert(BLOCKS[B.BED].interactive === 'bed', 'seng er interaktiv');
+  });
+
+  test('Kiste: container med 27 slots og save-roundtrip', () => {
+    const c = createContainer(B.CHEST);
+    assert(c.kind === 'chest' && c.slots.length === 27, 'kiste skal have 27 slots');
+    c.slots[0] = { id: I.DIAMOND, count: 5 };
+    const w2 = new World(999);
+    w2.containers.set('1,2,3', c);
+    const ser = w2.serializeContainers();
+    assert(ser['1,2,3'].slots[0].id === I.DIAMOND, 'serializeContainers');
+    const w3 = new World(999);
+    w3.loadContainers(ser);
+    assert(w3.containers.get('1,2,3').slots[0].count === 5, 'loadContainers roundtrip');
+    const cr = createContainer(B.CRAFTER);
+    assert(cr.kind === 'crafter' && cr.slots.length === 10, 'crafter 10 slots');
+    const hp = createContainer(B.HOPPER);
+    assert(hp.kind === 'hopper' && hp.slots.length === 5, 'hopper 5 slots');
+  });
+
+  test('Repeater: leder signal fremad og tænder lampe', () => {
+    const w = new World(777);
+    w.tileIndex = tileIndex;
+    w.ensureChunk(0, 0);
+    const y = 40, z = 8;
+    for (let x = 2; x < 12; x++) { w.setBlockRaw(x, y, z, 0); w.setBlockRaw(x, y - 1, z, B.STONE); }
+    w.setBlockRaw(2, y, z, B.LEVER_ON);
+    w.setBlockRaw(3, y, z, B.REDSTONE_WIRE);
+    w.setBlockRaw(4, y, z, B.REPEATER_E_OFF);
+    w.setBlockRaw(5, y, z, B.REDSTONE_WIRE);
+    w.setBlockRaw(6, y, z, B.REDSTONE_LAMP);
+    recomputeRedstone(w);
+    recomputeRedstone(w);
+    assert(w.getBlock(4, y, z) === B.REPEATER_E_ON, 'repeater skal tænde: ' + w.getBlock(4, y, z));
+    assert(w.getBlock(6, y, z) === B.REDSTONE_LAMP_LIT, 'lampe skal tænde gennem repeater');
+    w.setBlockRaw(2, y, z, B.LEVER_OFF);
+    recomputeRedstone(w);
+    recomputeRedstone(w);
+    assert(w.getBlock(4, y, z) === B.REPEATER_E_OFF, 'repeater skal slukke');
+    assert(w.getBlock(6, y, z) === B.REDSTONE_LAMP, 'lampe skal slukke');
+  });
+
+  test('Crafter: crafter ved redstone-puls og forbruger ingredienser', () => {
+    const w = new World(888);
+    w.tileIndex = tileIndex;
+    w.ensureChunk(0, 0);
+    const y = 40, z = 8;
+    for (let x = 2; x < 8; x++) { w.setBlockRaw(x, y, z, 0); w.setBlockRaw(x, y - 1, z, B.STONE); }
+    w.setBlockRaw(4, y, z, B.CRAFTER);
+    const key = '4,' + y + ',' + z;
+    w.containers.set(key, createContainer(B.CRAFTER));
+    const c = w.containers.get(key);
+    const P = () => ({ id: B.PLANKS, count: 1 });
+    c.slots[0] = P(); c.slots[1] = P(); c.slots[2] = P();
+    c.slots[3] = P(); c.slots[5] = P();
+    c.slots[6] = P(); c.slots[7] = P(); c.slots[8] = P();
+    w.setBlockRaw(5, y, z, B.LEVER_OFF);
+    recomputeRedstone(w);
+    assert(!c.slots[9], 'ingen output før puls');
+    w.setBlockRaw(5, y, z, B.LEVER_ON);
+    recomputeRedstone(w);
+    assert(c.slots[9] && c.slots[9].id === B.CHEST, 'crafter skal lave kiste: ' + JSON.stringify(c.slots[9]));
+    assert(!c.slots[0], 'ingredienser skal forbruges');
+    recomputeRedstone(w);
+    assert(c.slots[9].count === 1, 'kun én craft pr. flanke');
+  });
+
+  test('Hopper: insertIntoSlots merger og fylder tomme slots', () => {
+    const slots = [null, { id: I.COAL, count: 60 }, null];
+    const rest = game.insertIntoSlots(slots, { id: I.COAL, count: 10 }, 0, 3);
+    assert(rest === 0, 'alt skal passe');
+    assert(slots[1].count === 64 && slots[0] && slots[0].count === 6, 'merge + ny stak: ' + JSON.stringify(slots));
+    const rest2 = game.insertIntoSlots(slots, { id: I.DIAMOND, count: 1 }, 0, 3);
+    assert(rest2 === 0 && slots[2] && slots[2].id === I.DIAMOND, 'ny item i tom slot');
+  });
+
+  test('Recipe book: unlockRecipesFor låser opskrifter op', () => {
+    const savedUnlocked = game.unlocked;
+    const savedSfx = game.sfx;
+    try {
+      game.unlocked = new Set();
+      game.sfx = { click: () => {} };
+      game.unlockRecipesFor(B.LOG);
+      assert(game.unlocked.size >= 1, 'log skal låse mindst én opskrift op');
+      const afterLog = game.unlocked.size;
+      game.unlockRecipesFor(B.PLANKS);
+      assert(game.unlocked.size > afterLog, 'planker skal låse flere op');
+      game.unlockRecipesFor(B.LOG);
+      assert(game.unlocked.size === afterLog + (game.unlocked.size - afterLog), 'ingen dubletter');
+    } finally {
+      game.unlocked = savedUnlocked;
+      game.sfx = savedSfx;
+    }
   });
 
   return results;

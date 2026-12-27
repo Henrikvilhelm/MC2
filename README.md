@@ -64,7 +64,7 @@ Det kan også hosts gratis på GitHub Pages, Netlify, Cloudflare Pages osv. — 
 - **Inventory**: hotbar (9), lager (27), stakke op til 64, kreativ-palette
 - **Partikler** når blokke ødelægges, crack-overlay mens man graver, blok-highlight
 - **Procedurel lyd**: grave-, placer-, skridt-, splash-, skades-, spise-, dør-, torden- og eksplosionslyde
-- **Gem/load** til localStorage (seed, spiller, inventory, dimension, blok-ændringer, ovne og mobs pr. dimension) + autosave
+- **Gem/load** til localStorage (seed, spiller, inventory, dimension, blok-ændringer, ovne, containere (kister/craftere/hoppere), oplåste opskrifter og mobs pr. dimension) + autosave — format v5
 - **Førstepersons-arm**: 3D-arm med ærme og hånd når du holder ingenting eller items; holder du en blok, vises blokken i stedet (større, som i MC)
 
 ### Menu og UI (Minecraft-udseende)
@@ -74,7 +74,9 @@ Det kan også hosts gratis på GitHub Pages, Netlify, Cloudflare Pages osv. — 
 - **Pause-menu** med "Tilbage til spil" over den rigtige verden
 
 ### Crafting, ovn og items
-- **Crafting**: 2×2-gitters i inventory, 3×3 ved crafting-bord (højre klik). Både shaped (mønstre) og shapeless opskrifter
+- **Crafting**: 2×2-gitters i inventory, 3×3 ved crafting-bord (højre klik). Både shaped (mønstre) og shapeless opskrifter — shaped må **spejles horisontalt** som i MC
+- **Recipe book**: knap i inventory og crafting-bord åbner et sidepanel med oplåste opskrifter i kategorifaner. Opskrifter **låses op løbende** når du samler ingredienser (MC Java-stil). Klik på en opskrift for at **auto-placere ingredienserne** i gitteret (hvis du har materialerne)
+- **51 opskrifter** på tværs af kategorier: byggeblokke, decoration, redstone, transportation, mad, værktøj, utilities, combat og materialer
 - **Ovn**: smelt malm til barrer, steg kød, lav glas af sand. Brændsel: kul (80 s), planker, stammer, pinde. Tændt ovn lyser op
 - **Items**: pinde, kul, jern/guld-barrer, diamanter, flint, flint-og-stål, redstone-støv, ender-perler, eye of ender, magma-creme
 - **Mad**: råt og stegt okse-/svine-/fårekød og kylling, æbler (fra blade), rådnende kød (fra zombier)
@@ -83,10 +85,15 @@ Det kan også hosts gratis på GitHub Pages, Netlify, Cloudflare Pages osv. — 
 
 ### Redstone og mekanik
 - **Redstone-wire** der forbinder til naboer og transporterer signal op til 15 blokke
+- **Repeater**: retningsbestemt signalforstærker (frisker signal op til 15, 1 tick delay). Placeres med output rettet væk fra spilleren
+- **Crafter**: 3×3 crafting-blok med 9 input-slots + output. **Crafter automatisk ved redstone-puls** (stigende flanke) — byg automatiske crafting-fabrikker
+- **Hopper**: 5 slots. Trækker items fra container/ovn **ovenover** og skubber dem ned i container/ovn **nedenunder** — kæd kiste → hopper → ovn for auto-smelting
 - **Redstone-fakkel** (inverter), **håndtag** (lever), **knap** (button), **redstone-lampe**, **redstone-blok**
 - **Redstone-malm** der dropper 4× redstone-støv (kræver jern-hakke)
 - **Dør** der åbner/lukker med højreklik (6 planker → 3 døre)
 - **TNT** der antændes med flint-og-stål, eksploderer efter 3 sekunder, ødelægger blokke, skader entiteter og kædereagerer
+- **Kiste** med 27 slots (højre klik) — indhold gemmes i save-filen og spildes ud ved ødelæggelse
+- **Stige** (klatr med space), **hegn**, **lemm** (åbn/luk), **seng** (sov til morgen om natten), **uld** og **sten-mursten**
 
 ### Dimensioner
 - **Nether**: byg en obsidian-ramme og aktivér med flint-og-stål. Rød himmel, netherrack, soul sand, lavahav, glowstone — og **magma-kuber** der hopper efter dig
@@ -148,9 +155,9 @@ Andre nyttige URL-parametre:
 ## Ikke implementeret (endnu)
 
 Dette er en selvstændig klon, ikke en komplet Minecraft-genimplementering. Mangler bl.a.:
-- **Redstone**: repeaters, comparators, pistons; døre/TNT aktiveres ikke af redstone-signal
+- **Redstone**: comparators, pistons; døre/TNT aktiveres ikke af redstone-signal (repeaters, crafter og hoppere er implementeret)
 - **Landbrug**: hvede, avl og tæmning af dyr, honning
-- **Bue/pile og projektiler**, fiskning, både
+- **Bue/pile som våben og projektiler** (bue og pil kan craftes, men ikke affyres endnu), fiskning, både
 - **Enchanting, brewing og potions** (magma-creme har endnu ingen brug)
 - **End-dragen** og strongholds med rigtige end-portal-rammer (End-portalen aktiveres på en obsidian-ramme med eye of ender — en forenkling)
 - **Ghasts og andre Nether-mobs** (kun magma-kuber)
