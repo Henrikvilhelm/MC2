@@ -8,7 +8,7 @@ import { generateMeshData, CHUNK, WORLD_H } from './chunk.js';
 import { buildAtlas } from './textures.js';
 import { BLOCKS, B, CREATIVE_BLOCKS } from './blocks.js';
 import { vec3 } from './math.js';
-import { MobManager, Mob, rayAABB, MOB_TYPES, serializeMob, deserializeMob } from './mobs.js';
+import { MobManager, Mob, rayAABB, MOB_TYPES, serializeMob, deserializeMob, mobDropCount } from './mobs.js';
 import { matchRecipe, consumeGrid, SMELTING, FUELS, RECIPES } from './recipes.js';
 import {
   recomputeRedstone, tickRedstone, containerSignal, prepareComponent,
@@ -603,7 +603,7 @@ export function runTests(game) {
     assert(BLOCKS[B.TNT].interactive === 'tnt', 'TNT er interaktiv');
     assert(BLOCKS[B.TNT_LIT].placeable === false, 'antændt TNT kan ikke placeres');
     const grid = new Array(9).fill(null);
-    const pattern = [I.COAL, B.SAND, I.COAL, B.SAND, I.COAL, B.SAND, I.COAL, B.SAND, I.COAL];
+    const pattern = [I.GUNPOWDER, B.SAND, I.GUNPOWDER, B.SAND, I.GUNPOWDER, B.SAND, I.GUNPOWDER, B.SAND, I.GUNPOWDER];
     for (let i = 0; i < 9; i++) grid[i] = { id: pattern[i], count: 1 };
     const r = matchRecipe(grid, 3);
     assert(r && r.result === B.TNT, 'TNT-opskrift: ' + JSON.stringify(r));
@@ -1688,7 +1688,7 @@ export function runTests(game) {
 
   test('Enchanting: registry, opskrifter, tilbud og 15-bookshelf-cap', () => {
     assert(B.ENCHANTING_TABLE === 235 && B.IRON_BLOCK === 239 && I.LAPIS_LAZULI === 270 && I.LEATHER_BOOTS === 275, 'nye ID-er');
-    assert(RECIPES.length === 104, '103 gamle + 1 end-crystal-opskrift: ' + RECIPES.length);
+    assert(RECIPES.length === 116, '104 gamle + 12 armor-opskrifter: ' + RECIPES.length);
     for (const id of [B.ENCHANTING_TABLE, B.ANVIL, B.LAPIS_ORE, B.LAPIS_BLOCK, B.IRON_BLOCK])
       assert(BLOCKS[id] && tileIndex[BLOCKS[id].tiles.top] !== undefined, 'mangler tekstur: ' + id);
     const P = id => ({ id, count: 1 });
@@ -1741,6 +1741,33 @@ export function runTests(game) {
     assert(stats.points === 7 && stats.protection === 16, 'full leather + Protection IV på alle dele');
     approx(reduceIncomingDamage(10, armor), 2.592, 1e-9, 'armor + protection multiplikatorer');
     assert(mobExperience('zombie') === 5 && mobExperience('dragon') === 500, 'mob-XP rewards');
+  });
+
+  test('Survival: gunpowder, vanilla TNT og fem rustningstyper', () => {
+    assert(I.GUNPOWDER === 276 && I.CHAINMAIL_BOOTS === 292, 'nye survival-item-ID-er');
+    const P = id => ({ id, count: 1 });
+    const tnt = [P(I.GUNPOWDER), P(B.SAND), P(I.GUNPOWDER), P(B.SAND), P(I.GUNPOWDER), P(B.SAND), P(I.GUNPOWDER), P(B.SAND), P(I.GUNPOWDER)];
+    assert(matchRecipe(tnt, 3)?.result === B.TNT, 'TNT skal bruge gunpowder og sand');
+    assert(matchRecipe(tnt.map((stack, index) => ({ id: index % 2 === 0 ? I.COAL : B.SAND, count: 1 })), 3)?.result !== B.TNT, 'kul må ikke erstatte gunpowder');
+    assert(MOB_TYPES.creeper.drop.id === I.GUNPOWDER && mobDropCount(MOB_TYPES.creeper.drop, () => 0) === 0 && mobDropCount(MOB_TYPES.creeper.drop, () => 0.99) === 2, 'creepers dropper 0–2 gunpowder');
+    const sets = [
+      { ids: [I.GOLD_HELMET, I.GOLD_CHESTPLATE, I.GOLD_LEGGINGS, I.GOLD_BOOTS], points: 11, durability: [77, 112, 105, 91] },
+      { ids: [I.CHAINMAIL_HELMET, I.CHAINMAIL_CHESTPLATE, I.CHAINMAIL_LEGGINGS, I.CHAINMAIL_BOOTS], points: 12, durability: [165, 240, 225, 195] },
+      { ids: [I.IRON_HELMET, I.IRON_CHESTPLATE, I.IRON_LEGGINGS, I.IRON_BOOTS], points: 15, durability: [165, 240, 225, 195] },
+      { ids: [I.DIAMOND_HELMET, I.DIAMOND_CHESTPLATE, I.DIAMOND_LEGGINGS, I.DIAMOND_BOOTS], points: 20, durability: [363, 528, 495, 429] },
+    ];
+    for (const set of sets) {
+      const defs = set.ids.map(id => getItemDef(id));
+      assert(defs.reduce((sum, def) => sum + def.armor.points, 0) === set.points, 'rustningens samlede points');
+      assert(defs.every((def, i) => def.armor.durability === set.durability[i] && toolMaxDur(def.id) === set.durability[i], 'vanilla rustningsholdbarhed'));
+      assert(defs.every(def => canEnchant(def.id, 'protection') && canEnchant(def.id, 'unbreaking'), 'rustning skal kunne fortrylles'));
+    }
+    const diamond = { helmet: { id: I.DIAMOND_HELMET, count: 1 }, chestplate: { id: I.DIAMOND_CHESTPLATE, count: 1 }, leggings: { id: I.DIAMOND_LEGGINGS, count: 1 }, boots: { id: I.DIAMOND_BOOTS, count: 1 } };
+    assert(armorStats(diamond).points === 20, 'fuld diamond-rustning giver 20 points');
+    approx(armorStats(diamond).armorMultiplier, 0.2, 1e-12, 'diamond-rustningens skadesmultiplikator');
+    const ironHelmet = [P(I.IRON_INGOT), P(I.IRON_INGOT), P(I.IRON_INGOT), P(I.IRON_INGOT), null, P(I.IRON_INGOT), null, null, null];
+    assert(matchRecipe(ironHelmet, 3)?.result === I.IRON_HELMET, 'iron helmet-opskrift');
+    assert(!RECIPES.some(recipe => recipe.result === I.CHAINMAIL_HELMET), 'chainmail skal ikke kunne craftes');
   });
 
   test('Enchanting table: transaktion, lapis/levels og metadata-bevarelse', () => {
@@ -1949,7 +1976,7 @@ export function runTests(game) {
     assert(w.getBlock(5, y, z) === B.DOOR_OPEN, 'ny stigende flanke skal åbne døren igen');
   });
 
-  test('Redstone: TNT antændes én gang og starter 3-sekunders fuse', () => {
+  test('Redstone: TNT antændes én gang og starter 4-sekunders fuse', () => {
     const w = flatMobWorld(8118), y = 40, z = 5;
     w.setBlockRaw(4, y, z, B.LEVER_OFF);
     w.setBlockRaw(5, y, z, B.TNT);
@@ -1970,7 +1997,7 @@ export function runTests(game) {
       game.sfx = { hiss() { hisses++; }, door() {} };
       game.explode = (...args) => { explosion = args; };
       game.applyRedstoneEvents();
-      assert(hisses === 1 && game.pendingTasks.length === 1 && game.pendingTasks[0].time === 3, 'TNT-event skal starte én 3-sekunders fuse');
+      assert(hisses === 1 && game.pendingTasks.length === 1 && game.pendingTasks[0].time === 4, 'TNT-event skal starte én 4-sekunders fuse');
       assert(w.redstoneEvents.length === 0, 'afviklede redstone-events skal tømmes');
       game.pendingTasks[0].fn();
       assert(explosion && explosion[0] === 5 && explosion[1] === y && explosion[2] === z && explosion[3] === 4 && explosion[5] === false, 'redstone-TNT skal eksplodere uden spiller-kredit');
@@ -2303,12 +2330,13 @@ export function runTests(game) {
     const P = id => ({ id, count: 1 }), G = P(B.GLASS);
     const recipe = [G, G, G, G, P(I.EYE_OF_ENDER), G, G, P(I.GHAST_TEAR), G];
     assert(matchRecipe(recipe, 3)?.result === B.END_CRYSTAL, 'end-crystal-opskrift');
-    assert(RECIPES.length === 104, 'structure-opskriftstæller');
+    assert(RECIPES.length === 116, 'structure-opskriftstæller');
     // Gamle saves gemmer unlocked som indekser. Den nye opskrift skal derfor
     // ligge sidst, så v4/v5-saves ikke pludselig låser andre opskrifter op.
     assert(RECIPES[76]?.result === B.DIORITE && RECIPES[77]?.result === B.ANDESITE &&
-      RECIPES[102]?.result === I.MAGMA_CREAM && RECIPES[103]?.result === B.END_CRYSTAL,
-      'end-crystal må ikke forskubbe gamle unlocked-indekser');
+      RECIPES[102]?.result === I.MAGMA_CREAM && RECIPES[103]?.result === B.END_CRYSTAL &&
+      RECIPES[115]?.result === I.DIAMOND_BOOTS,
+      'nye opskrifter må ikke forskubbe gamle unlocked-indekser');
   });
 
   return results;

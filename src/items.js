@@ -28,6 +28,11 @@ export const I = {
   SUGAR: 266, MELON_SLICE: 267, GLISTERING_MELON: 268, SPIDER_EYE: 269,
   LAPIS_LAZULI: 270, ENCHANTED_BOOK: 271,
   LEATHER_HELMET: 272, LEATHER_CHESTPLATE: 273, LEATHER_LEGGINGS: 274, LEATHER_BOOTS: 275,
+  GUNPOWDER: 276,
+  IRON_HELMET: 277, IRON_CHESTPLATE: 278, IRON_LEGGINGS: 279, IRON_BOOTS: 280,
+  GOLD_HELMET: 281, GOLD_CHESTPLATE: 282, GOLD_LEGGINGS: 283, GOLD_BOOTS: 284,
+  DIAMOND_HELMET: 285, DIAMOND_CHESTPLATE: 286, DIAMOND_LEGGINGS: 287, DIAMOND_BOOTS: 288,
+  CHAINMAIL_HELMET: 289, CHAINMAIL_CHESTPLATE: 290, CHAINMAIL_LEGGINGS: 291, CHAINMAIL_BOOTS: 292,
 };
 
 export const TIERS = {
@@ -45,6 +50,7 @@ function def(id, name, o) {
 
 def(I.STICK, 'Pind', { icon: 'stick' });
 def(I.COAL, 'Kul', { icon: 'coal' });
+def(I.GUNPOWDER, 'Krudt', { icon: 'gunpowder' });
 def(I.IRON_INGOT, 'Jernbarre', { icon: 'ingot', color: '#d8d8d8' });
 def(I.GOLD_INGOT, 'Guldbarre', { icon: 'ingot', color: '#f5d040' });
 def(I.DIAMOND, 'Diamant', { icon: 'diamond' });
@@ -129,18 +135,35 @@ def(I.SPIDER_EYE, 'Edderkoppeøje', { icon: 'spider_eye' });
 // ---- Enchanting og armor ----
 def(I.LAPIS_LAZULI, 'Lapis lazuli', { icon: 'lapis' });
 def(I.ENCHANTED_BOOK, 'Fortryllet bog', { icon: 'book', stack: 1 });
-const LEATHER_ARMOR = [
-  [I.LEATHER_HELMET, 'Læderhue', 'helmet', 1, 55],
-  [I.LEATHER_CHESTPLATE, 'Læderrustning', 'chestplate', 3, 80],
-  [I.LEATHER_LEGGINGS, 'Læderbukser', 'leggings', 2, 75],
-  [I.LEATHER_BOOTS, 'Læderstøvler', 'boots', 1, 65],
+const ARMOR_ITEMS = [
+  [I.LEATHER_HELMET, 'Læderhue', 'helmet', 1, 55, I.LEATHER, '#a86a3a'],
+  [I.LEATHER_CHESTPLATE, 'Læderrustning', 'chestplate', 3, 80, I.LEATHER, '#a86a3a'],
+  [I.LEATHER_LEGGINGS, 'Læderbukser', 'leggings', 2, 75, I.LEATHER, '#a86a3a'],
+  [I.LEATHER_BOOTS, 'Læderstøvler', 'boots', 1, 65, I.LEATHER, '#a86a3a'],
+  [I.GOLD_HELMET, 'Guldhjelm', 'helmet', 2, 77, I.GOLD_INGOT, '#f5d040'],
+  [I.GOLD_CHESTPLATE, 'Guldrustning', 'chestplate', 5, 112, I.GOLD_INGOT, '#f5d040'],
+  [I.GOLD_LEGGINGS, 'Guldbukser', 'leggings', 3, 105, I.GOLD_INGOT, '#f5d040'],
+  [I.GOLD_BOOTS, 'Guldstøvler', 'boots', 1, 91, I.GOLD_INGOT, '#f5d040'],
+  [I.CHAINMAIL_HELMET, 'Ringbrynjehjelm', 'helmet', 2, 165, I.IRON_INGOT, '#8a8a8a'],
+  [I.CHAINMAIL_CHESTPLATE, 'Ringbrynje', 'chestplate', 5, 240, I.IRON_INGOT, '#8a8a8a'],
+  [I.CHAINMAIL_LEGGINGS, 'Ringbrynjebukser', 'leggings', 4, 225, I.IRON_INGOT, '#8a8a8a'],
+  [I.CHAINMAIL_BOOTS, 'Ringbrynjestøvler', 'boots', 1, 195, I.IRON_INGOT, '#8a8a8a'],
+  [I.IRON_HELMET, 'Jernhjelm', 'helmet', 2, 165, I.IRON_INGOT, '#d8d8d8'],
+  [I.IRON_CHESTPLATE, 'Jernrustning', 'chestplate', 6, 240, I.IRON_INGOT, '#d8d8d8'],
+  [I.IRON_LEGGINGS, 'Jernbukser', 'leggings', 5, 225, I.IRON_INGOT, '#d8d8d8'],
+  [I.IRON_BOOTS, 'Jernstøvler', 'boots', 2, 195, I.IRON_INGOT, '#d8d8d8'],
+  [I.DIAMOND_HELMET, 'Diamanthjelm', 'helmet', 3, 363, I.DIAMOND, '#5de0d0'],
+  [I.DIAMOND_CHESTPLATE, 'Diantrustning', 'chestplate', 8, 528, I.DIAMOND, '#5de0d0'],
+  [I.DIAMOND_LEGGINGS, 'Diamantbukser', 'leggings', 6, 495, I.DIAMOND, '#5de0d0'],
+  [I.DIAMOND_BOOTS, 'Diamantstøvler', 'boots', 3, 429, I.DIAMOND, '#5de0d0'],
 ];
-for (const [id, name, slot, points, durability] of LEATHER_ARMOR) {
+for (const [id, name, slot, points, durability, repairItem, color] of ARMOR_ITEMS) {
   def(id, name, {
-    icon: 'armor', color: '#a86a3a', stack: 1, repairItem: I.LEATHER,
+    icon: 'armor', color, stack: 1, repairItem,
     armor: { slot, points, durability },
   });
 }
+export const ARMOR_ITEM_IDS = ARMOR_ITEMS.map(item => item[0]);
 
 // Maks-holdbarhed for et værktøjs- eller armor-item (0 hvis ingen holdbarhed)
 export function toolMaxDur(id) {
@@ -188,7 +211,7 @@ export function isPlaceableBlock(id) {
 
 // Alle items til kreativ-paletten
 export const CREATIVE_ITEMS = [
-  I.STICK, I.COAL, I.IRON_INGOT, I.GOLD_INGOT, I.DIAMOND, I.FLINT,
+  I.STICK, I.COAL, I.GUNPOWDER, I.IRON_INGOT, I.GOLD_INGOT, I.DIAMOND, I.FLINT,
   I.FLINT_STEEL, I.ENDER_PEARL, I.EYE_OF_ENDER, I.REDSTONE_DUST,
   I.WOOD_PICKAXE, I.STONE_PICKAXE, I.IRON_PICKAXE, I.DIAMOND_PICKAXE,
   I.WOOD_AXE, I.STONE_AXE, I.IRON_AXE, I.DIAMOND_AXE,
@@ -208,6 +231,7 @@ export const CREATIVE_ITEMS = [
   I.GLASS_BOTTLE, I.WATER_BOTTLE, I.BLAZE_POWDER, I.NETHER_WART,
   I.AWKWARD_POTION, I.POTION_HEALING, I.POTION_SWIFTNESS, I.POTION_FIRE_RESISTANCE,
   I.POTION_POISON, I.POTION_REGENERATION, I.SUGAR, I.MELON_SLICE, I.GLISTERING_MELON, I.SPIDER_EYE,
+  ...ARMOR_ITEM_IDS,
 ];
 
 // ---- Spawn-æg (creative): højreklik spawner mobben ----
@@ -283,6 +307,10 @@ export function drawItemIcon(canvas, itemDef) {
     case 'dust':
       R(4, 9, 8, 3, '#c82020'); R(5, 7, 6, 2, '#e03030'); R(6, 5, 4, 2, '#ff5050');
       R(6, 8, 1, 1, '#ff8080'); R(9, 10, 1, 1, '#901010');
+      break;
+    case 'gunpowder':
+      R(4, 9, 8, 3, '#555560'); R(5, 7, 6, 2, '#777782'); R(6, 5, 4, 2, '#9a9aa4');
+      R(6, 8, 1, 1, '#c8c8d0'); R(9, 10, 1, 1, '#30303a'); R(11, 7, 1, 1, '#b0b0b8');
       break;
     case 'meat': {
       const col = d.color || '#d96a6a';

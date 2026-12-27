@@ -3,6 +3,16 @@
 import { vec3 } from './math.js';
 import { BLOCKS, B, isSolid } from './blocks.js';
 import { WORLD_H, CHUNK } from './chunk.js';
+import { I } from './items.js';
+
+export function mobDropCount(drop, rng = Math.random) {
+  if (!drop) return 0;
+  if (drop.min != null) {
+    const max = drop.max ?? drop.min;
+    return drop.min + Math.floor(rng() * (max - drop.min + 1));
+  }
+  return drop.count || 1;
+}
 
 // Model: liste af kasser. off = centrum ift. mob-origin (fødder), size = mål i blokke.
 // leg: ben med gang-animation (0/1 = fase) · arm: zombie-arm pegende frem · faceTile: tekstur på front (-Z)
@@ -94,7 +104,7 @@ export const MOB_TYPES = {
   },
   creeper: {
     name: 'Creeper', width: 0.6, height: 1.75, health: 20, speed: 2.2, passive: false,
-    drop: { id: 101, count: 2 }, // kul som "krudt"-erstatning (som TNT-opskriften)
+    drop: { id: I.GUNPOWDER, min: 0, max: 2 },
     parts: [
       { off: [0, 0.85, 0], size: [0.55, 1.0, 0.55], tile: 'creeper' },
       { off: [0, 1.5, -0.02], size: [0.55, 0.55, 0.55], tile: 'creeper_face' },

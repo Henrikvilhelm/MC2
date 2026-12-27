@@ -22,8 +22,7 @@ shapeless([I.IRON_INGOT, I.FLINT], I.FLINT_STEEL);
 shapeless([B.GRAVEL], I.FLINT); // nødopskrift hvis man ikke har fundet flint
 shaped(['XXX', 'X.X', 'XXX'], { X: B.COBBLE }, B.FURNACE);
 shaped(['XX', 'XX', 'XX'], { X: B.PLANKS }, B.DOOR_CLOSED, 3);
-// TNT: kul som "krudt" (forenkling — der er ikke gunpowder i spillet)
-shaped(['CSC', 'SCS', 'CSC'], { C: I.COAL, S: B.SAND }, B.TNT);
+shaped(['GSG', 'SGS', 'GSG'], { G: I.GUNPOWDER, S: B.SAND }, B.TNT);
 
 // ---- Værktøj (4 materialer x 5 typer) ----
 const MATERIALS = [
@@ -141,6 +140,17 @@ shapeless([B.MAGMA_BLOCK], I.MAGMA_CREAM, 4);
 
 // Nye opskrifter skal appendes: unlocked gemmes som listeindekser i saves.
 shaped(['GGG', 'GEG', 'GTG'], { G: B.GLASS, E: I.EYE_OF_ENDER, T: I.GHAST_TEAR }, B.END_CRYSTAL);
+const ARMOR_RECIPE_SETS = [
+  [I.IRON_INGOT, { helmet: I.IRON_HELMET, chestplate: I.IRON_CHESTPLATE, leggings: I.IRON_LEGGINGS, boots: I.IRON_BOOTS }],
+  [I.GOLD_INGOT, { helmet: I.GOLD_HELMET, chestplate: I.GOLD_CHESTPLATE, leggings: I.GOLD_LEGGINGS, boots: I.GOLD_BOOTS }],
+  [I.DIAMOND, { helmet: I.DIAMOND_HELMET, chestplate: I.DIAMOND_CHESTPLATE, leggings: I.DIAMOND_LEGGINGS, boots: I.DIAMOND_BOOTS }],
+];
+for (const [material, ids] of ARMOR_RECIPE_SETS) {
+  shaped(['MMM', 'M.M'], { M: material }, ids.helmet);
+  shaped(['M.M', 'MMM', 'MMM'], { M: material }, ids.chestplate);
+  shaped(['MMM', 'M.M', 'M.M'], { M: material }, ids.leggings);
+  shaped(['M.M', 'M.M'], { M: material }, ids.boots);
+}
 
 // ---- Smelting (ovn) ----
 // SMELTING[inputId] = { result, count } · FUELS[id] = brændetid i sekunder

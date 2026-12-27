@@ -13,7 +13,7 @@ import { Sfx, materialOf } from './audio.js';
 import { saveGame, loadGame, clearSave, weatherFromSave, stackFromSave } from './save.js';
 import { generateMeshData, CHUNK, WORLD_H } from './chunk.js';
 import { runTests } from './tests.js';
-import { MobManager, Mob, MOB_TYPES, deserializeMob } from './mobs.js';
+import { MobManager, Mob, MOB_TYPES, deserializeMob, mobDropCount } from './mobs.js';
 import { getItemDef, isPlaceableBlock, I, TIER_ORDER, CREATIVE_ITEMS, toolMaxDur } from './items.js';
 import { matchRecipe, consumeGrid, patternCells, RECIPES } from './recipes.js';
 import { tickFurnace, createFurnaceState, isSmeltable, isFuel } from './furnace.js';
@@ -914,7 +914,7 @@ class Game {
               // Kædereaktion!
               w.setBlock(wx, wy, wz, 0);
               this.pendingTasks.push({
-                time: 0.25 + Math.random() * 0.5,
+                time: 0.5 + Math.random() * 1.0,
                 fn: () => this.explode(wx, wy, wz, R, cause, playerCredit),
               });
             } else {
@@ -1476,10 +1476,13 @@ class Game {
     this.sfx.breakBlock('leaves');
     if (this.sfx.mobSound) this.sfx.mobSound('death', mob.type);
     if (this.player.mode === 'survival' && mob.def.drop) {
-      this.inventory.addItem(mob.def.drop.id, mob.def.drop.count || 1);
-      this.sfx.pickup();
-      this.ui.refreshHotbar();
-      this.ui.toastMsg('+ ' + getItemDef(mob.def.drop.id).name);
+      const count = mobDropCount(mob.def.drop);
+      if (count > 0) {
+        this.inventory.addItem(mob.def.drop.id, count);
+        this.sfx.pickup();
+        this.ui.refreshHotbar();
+        this.ui.toastMsg('+ ' + getItemDef(mob.def.drop.id).name);
+      }
     }
     if (this.player.mode === 'survival' && mob.def.drop2 &&
         (mob.def.drop2.chance == null || Math.random() < mob.def.drop2.chance)) {
@@ -2017,7 +2020,7 @@ class Game {
   scheduleTNT(x, y, z, playerCredit = false) {
     const world = this.world;
     this.pendingTasks.push({
-      time: 3.0,
+      time: 4.0,
       fn: () => {
         if (this.world === world && world.getBlock(x, y, z) === B.TNT_LIT) {
           this.explode(x, y, z, 4, 'explosion', playerCredit);

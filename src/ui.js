@@ -3,7 +3,7 @@
 import { BLOCKS, B } from './blocks.js';
 import { drawBlockIcon } from './textures.js';
 import { HOTBAR_SIZE, STORAGE_SIZE, MAX_STACK } from './inventory.js';
-import { getItemDef, drawItemIcon, I, ITEMS, toolMaxDur } from './items.js';
+import { getItemDef, drawItemIcon, I, ITEMS, toolMaxDur, ARMOR_ITEM_IDS } from './items.js';
 import { COOK_TIME, RECIPES } from './recipes.js';
 import { EFFECT_DEFS } from './effects.js';
 import { BREW_TIME, BREWING_SLOTS } from './brewing.js';
@@ -34,7 +34,7 @@ const HUNGER_PX = [
 // Splash-tekster til hovedmenuen (som Minecrafts gule roterede tekst)
 const SPLASHES = [
   'Nu med TNT!', '100% procedurel!', 'Ingen build-step!', 'WebGL2 power!',
-  'Også med redstone!', 'Free look!', '100 tests bestået!', 'Nu med Vibrant Visuals!', 'Nu med landbrug!', 'Nu med brygning!', 'Nu med pistons!', 'Nu med strongholds!',
+  'Også med redstone!', 'Free look!', '101 tests bestået!', 'Nu med Vibrant Visuals!', 'Nu med landbrug!', 'Nu med brygning!', 'Nu med pistons!', 'Nu med strongholds!',
   'Nu med enchanting!', 'Ambolten virker!', 'Blokken er større!', 'Husk at spise!', 'Nether venter!', 'Crafting since 2025!',
   'Armen er 3D!', 'Lavet fra bunden!', 'Ingen eksterne assets!',
 ];
@@ -78,7 +78,7 @@ const CREATIVE_TABS = [
   },
   {
     name: 'Diverse', icon: I.DIAMOND, ids: [
-      I.STICK, I.COAL, I.IRON_INGOT, I.GOLD_INGOT, I.DIAMOND, I.FLINT, I.MAGMA_CREAM,
+      I.STICK, I.COAL, I.GUNPOWDER, I.IRON_INGOT, I.GOLD_INGOT, I.DIAMOND, I.FLINT, I.MAGMA_CREAM,
       I.STRING, I.FEATHER, I.LEATHER, I.SNOWBALL, I.BONE, I.SLIMEBALL,
       I.QUARTZ, I.CLAY_BALL, I.BRICK, I.NETHER_BRICK, I.HONEYCOMB,
       I.PRISMARINE_SHARD, I.PRISMARINE_CRYSTAL, I.PAPER, I.BOOK,
@@ -88,7 +88,7 @@ const CREATIVE_TABS = [
   { name: 'Enchanting', icon: B.ENCHANTING_TABLE, ids: [
     B.ENCHANTING_TABLE, B.ANVIL, B.LAPIS_ORE, B.LAPIS_BLOCK, B.IRON_BLOCK, B.BOOKSHELF,
     I.LAPIS_LAZULI, I.BOOK, I.ENCHANTED_BOOK,
-    I.LEATHER_HELMET, I.LEATHER_CHESTPLATE, I.LEATHER_LEGGINGS, I.LEATHER_BOOTS,
+    ...ARMOR_ITEM_IDS,
   ] },
 ];
 

@@ -58,6 +58,13 @@ function lootForVillage(seed, house) {
     const slot = Math.floor(rng() * slots.length);
     slots[slot] = { id: item.id, count: Math.max(1, item.count - Math.floor(rng() * 2)) };
   }
+  if (rng() < 0.18) {
+    const chainmail = [I.CHAINMAIL_HELMET, I.CHAINMAIL_CHESTPLATE, I.CHAINMAIL_LEGGINGS, I.CHAINMAIL_BOOTS];
+    const id = chainmail[Math.floor(rng() * chainmail.length)];
+    let slot = Math.floor(rng() * slots.length);
+    if (slots[slot]) slot = slots.findIndex(stack => !stack);
+    if (slot >= 0) slots[slot] = { id, count: 1 };
+  }
   return slots;
 }
 

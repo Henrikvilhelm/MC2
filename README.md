@@ -77,7 +77,7 @@ Det kan også hosts gratis på GitHub Pages, Netlify, Cloudflare Pages osv. — 
 - **XP og levels**: vanilla-XP-tærskler, grøn XP-bar og niveau vises i HUD; mobs og udvalgte malme giver XP direkte (ingen orb-entities endnu)
 - **Status effects**: swiftness, brandmodstand, gift og regenerering med ikon-HUD, timere, amplifier og save/load
 - **Inventory**: hotbar (9), lager (27), stakke op til 64, kreativ-palette
-- **Rustning**: fire læderdele med holdbarhed, armor-points, højreklik-equip/swap og fire inventory-slots; skade og Unbreaking påvirker holdbarheden
+- **Rustning**: læder, guld, ringbrynje, jern og diamant med vanilla armor-points og holdbarhed, højreklik-equip/swap og fire inventory-slots; skade og Unbreaking påvirker holdbarheden. Ringbrynje findes som sjældent village-loot og kan ikke craftes
 - **Partikler** når blokke ødelægges, crack-overlay mens man graver, blok-highlight
 - **Procedurel lyd**: grave-, placer-, skridt-, splash-, skades-, spise-, dør-, torden- og eksplosionslyde
 - **Gem/load** til localStorage (seed, spiller/XP/rustning, inventory med enchant-metadata, dimension, blok-ændringer, ovne, containere (kister/craftere/hoppere/enchanting/anvil), oplåste opskrifter, mobs pr. dimension og vejr) + autosave — format v5, bagudkompatibelt med ældre saves
@@ -92,9 +92,9 @@ Det kan også hosts gratis på GitHub Pages, Netlify, Cloudflare Pages osv. — 
 ### Crafting, ovn og items
 - **Crafting**: 2×2-gitters i inventory, 3×3 ved crafting-bord (højre klik). Både shaped (mønstre) og shapeless opskrifter — shaped må **spejles horisontalt** som i MC
 - **Recipe book**: knap i inventory og crafting-bord åbner et sidepanel med oplåste opskrifter i kategorifaner. Opskrifter **låses op løbende** når du samler ingredienser (MC Java-stil). Klik på en opskrift for at **auto-placere ingredienserne** i gitteret (hvis du har materialerne)
-- **104 opskrifter** på tværs af kategorier: byggeblokke, decoration, redstone, transportation, landbrug, brygning, enchanting, mad, værktøj, utilities, combat og materialer
+- **116 opskrifter** på tværs af kategorier: byggeblokke, decoration, redstone, transportation, landbrug, brygning, enchanting, mad, værktøj, utilities, combat og materialer
 - **Ovn**: smelt malm til barrer, steg kød, lav glas af sand. Brændsel: kul (80 s), planker, stammer, pinde. Tændt ovn lyser op
-- **Items**: pinde, kul, jern/guld-barrer, diamanter, flint, flint-og-stål, redstone-støv, ender-perler, eye of ender, magma-creme
+- **Items**: pinde, kul, gunpowder, jern/guld-barrer, diamanter, flint, flint-og-stål, redstone-støv, ender-perler, eye of ender, magma-creme. Creepers dropper 0–2 gunpowder, og TNT bruger vanilla-opskriften med gunpowder og sand
 - **Mad**: råt og stegt okse-/svine-/fårekød og kylling, æbler (fra blade), rådnende kød (fra zombier), brød, gulerødder, kartofler, bagte kartofler og melonskiver
 - **Værktøj i 4 tiers** (træ, sten, jern, diamant) × 5 typer (hakke, økse, skovl, sværd, luge/hoe) — med **holdbarhed** der slides ved brug og vises som bjælke
 - **Værktøjskrav**: malm kræver hakke for at droppe; højere tier = hurtigere (diamant er 8× hurtigere end hånd)
@@ -131,8 +131,8 @@ Det kan også hosts gratis på GitHub Pages, Netlify, Cloudflare Pages osv. — 
 - **Fire enchantments**: Sharpness (maks. V) giver ekstra kampskade, Efficiency (maks. V) øger mining-hastighed på hakke/økse/skovl, Unbreaking (maks. III) kan undgå durability-tab, og Protection (maks. IV) reducerer skade efter armor-beregningen. Efficiency tilbydes ikke til hoes eller sakse.
 - **Bøger i survival**: almindelige bøger roterer tilbuddene efter bookshelf-niveau, så alle fire enchantments — herunder Protection — kan opnås uden creative. En fortryllet bog bruges i ambolten på et kompatibelt item.
 - **Anvil** (blok-ID 236) understøtter materiale-reparation, kombination af samme items, enchanted books, prior-work og **39-level cap**. Kombinationen lægger begge rest-holdbarheder sammen plus en lille bonus; en no-op-kombination koster hverken items eller levels. Output kræver tom cursor.
-- **Lapis og materialer**: lapis-malm genereres naturligt og dropper 4–8 lapis. Lapis-blokke, jernblokke, enchanting table, ambolt og fire læderrustningsdele har opskrifter. Enchanting-batchen brugte blok-ID'er 235–239 og item-ID'er 270–275; redstone-batchen bruger 240–246, og structures-batchen bruger 247–249. Næste frie blok-ID er 250 og næste frie item-ID er 276.
-- **Bevidste forenklinger**: tilbuddene er deterministiske i stedet for vanilla weighted random, XP gives direkte uden experience-orb entities, og armor/prior-work-modellen er forenklet. Der er ingen renaming og kun læderrustning i denne batch. Generelle hoppere automatiserer ikke brewing-, enchanting- eller anvil-slots.
+- **Lapis og materialer**: lapis-malm genereres naturligt og dropper 4–8 lapis. Lapis-blokke, jernblokke, enchanting table, ambolt og rustning har opskrifter. Enchanting-batchen brugte blok-ID'er 235–239 og item-ID'er 270–275; redstone-batchen bruger 240–246, structures-batchen 247–249 og survival-batchen item-ID'er 276–292. Næste frie blok-ID er 250 og næste frie item-ID er 293.
+- **Bevidste forenklinger**: tilbuddene er deterministiske i stedet for vanilla weighted random, XP gives direkte uden experience-orb entities, og armor/prior-work-modellen er forenklet. Der er ingen renaming, armor toughness eller netherite-opgraderinger. Generelle hoppere automatiserer ikke brewing-, enchanting- eller anvil-slots.
 
 ### Redstone og mekanik
 - **Redstone-wire** der forbinder til naboer og transporterer signal op til 15 blokke
@@ -145,7 +145,7 @@ Det kan også hosts gratis på GitHub Pages, Netlify, Cloudflare Pages osv. — 
 - **Redstone-fakkel** (inverter), **håndtag** (lever), **knap** (button), **redstone-lampe**, **redstone-blok**
 - **Redstone-malm** der dropper 4× redstone-støv (kræver jern-hakke)
 - **Dør** der åbner/lukker med højreklik eller redstone-power; manuelle skift bevares indtil strømmen skifter (6 planker → 3 døre)
-- **TNT** der antændes med flint-og-stål eller redstone-power, eksploderer efter 3 sekunder, ødelægger blokke, skader entiteter og kædereagerer
+- **TNT** der antændes med flint-og-stål eller redstone-power, eksploderer efter 4 sekunder, ødelægger blokke, skader entiteter og kædereagerer
 - **Kiste** med 27 slots (højre klik) — indhold gemmes i save-filen og spildes ud ved ødelæggelse
 - **Stige** (klatr med space), **hegn**, **lemm** (åbn/luk), **seng** (sov til morgen om natten), **uld** og **sten-mursten**
 
@@ -217,13 +217,13 @@ src/
 
 ## Tests
 
-Åbn `index.html?test=1` — en selv-test-suite med **100 tests** kører og viser PASS/FAIL direkte på siden
+Åbn `index.html?test=1` — en selv-test-suite med **101 tests** kører og viser PASS/FAIL direkte på siden
 (tester støj-determinisme, terrængenerering, mesh-integritet, raycast, kollision, inventory-stakke,
 save/load-roundtrip, item-registry, crafting-matching, ovn/smelting, mad/sult, holdbarhed,
 lys-motor, redstone-logik, portal-detektion, dør, mob-serialisering, TNT, nether/end-generering,
 crafting-udvidelsen (spejling, recipe book, kiste, repeater, crafter, hopper) samt mob-udvidelsen
 (nye typer og spawn-æg, slime-deling, zombificeret grisemands gruppe-aggro, avl og baby-vækst,
-hop over 1-blok trin og Ender-dragens flyve-AI), de udvidede blokke (registry, teksturer, opskrifter, slime-bounce og honey-fysik) samt landbrug (ID-kollisionscheck, registry, hydration inkl. glastag, drops, zombie-startitems, save/vejr-roundtrip og hele survival-loopet fra tilling til høst) og brygning/effekter (registry og stacks, opskrifter, fuel/timer, container-save, naturlige ingredienser, flaskefyldning, drik, swiftness, gift/regenerering og effect-save) samt review-regressioner for tabsikre cursor/grid/hopper-overførsler, recipe-swaps, stack-grænser, fireball-eksplosioner, transient reload, atomar container-spild, durability og mode-roundtrips. Enchanting-batchen tester desuden XP-tærskler, alle fire enchantments, bookshelf-cap og luftgap, survival-tilbud for Protection-bøger, anvil-transaktioner/no-op/prior-work, armor og save-roundtrips, hopper-metadata til både containere og ovne samt spiller- versus miljø-XP ved eksplosioner). Redstone-batchen tester desuden analog comparator og container-fullness, subtraction, observer-puls og -timing, normal/sticky piston, entity-events, bedrock/verdensgrænser, base-break-oprydning, Float32Array-retning, opskrifter/teksturer og redstone-state-save samt chunk-unload/pre-load, rollback-events og entity-flyt på blokke/i tom front). Dør/TNT-tests dækker power-flanker, manuel dørbetjening, save-roundtrip, enkel antænding og 3-sekunders fuse uden spiller-XP. Structures-batchen tester village/loot, stronghold-frames og portalaktivering, End-registry/healing/break/respawn samt ID'er, teksturer og crystal-opskrift).
+hop over 1-blok trin og Ender-dragens flyve-AI), de udvidede blokke (registry, teksturer, opskrifter, slime-bounce og honey-fysik) samt landbrug (ID-kollisionscheck, registry, hydration inkl. glastag, drops, zombie-startitems, save/vejr-roundtrip og hele survival-loopet fra tilling til høst) og brygning/effekter (registry og stacks, opskrifter, fuel/timer, container-save, naturlige ingredienser, flaskefyldning, drik, swiftness, gift/regenerering og effect-save) samt review-regressioner for tabsikre cursor/grid/hopper-overførsler, recipe-swaps, stack-grænser, fireball-eksplosioner, transient reload, atomar container-spild, durability og mode-roundtrips. Enchanting-batchen tester desuden XP-tærskler, alle fire enchantments, bookshelf-cap og luftgap, survival-tilbud for Protection-bøger, anvil-transaktioner/no-op/prior-work, armor og save-roundtrips, hopper-metadata til både containere og ovne samt spiller- versus miljø-XP ved eksplosioner). Redstone-batchen tester desuden analog comparator og container-fullness, subtraction, observer-puls og -timing, normal/sticky piston, entity-events, bedrock/verdensgrænser, base-break-oprydning, Float32Array-retning, opskrifter/teksturer og redstone-state-save samt chunk-unload/pre-load, rollback-events og entity-flyt på blokke/i tom front). Dør/TNT-tests dækker power-flanker, manuel dørbetjening, save-roundtrip, enkel antænding og 4-sekunders fuse uden spiller-XP. Structures-batchen tester village/loot, stronghold-frames og portalaktivering, End-registry/healing/break/respawn samt ID'er, teksturer og crystal-opskrift).
 
 Andre nyttige URL-parametre:
 - `?play=1&seed=123&mode=survival&render=8` — start direkte uden menu
@@ -238,12 +238,11 @@ Dette er en selvstændig klon, ikke en komplet Minecraft-genimplementering. Mang
 - **Redstone**: avancerede piston-kæder, quasi-connectivity og fuld vanilla tick-/update-order er ikke implementeret (repeaters, crafter, hoppere, comparators, observers, grundlæggende pistons samt dør- og TNT-aktivering er implementeret)
 - **Landbrug**: beetroot, melon-/pumpkin-crops, sugar cane-vækst i højden, nether wart-vækststadier og farmland decay over tid
 - Fiskning, både
-- **Enchanting**: weighted random-tilbud, experience-orb entities, renaming og flere armor-tier end læder
+- **Enchanting**: weighted random-tilbud, experience-orb entities, renaming, armor toughness og netherite
 - **Anvil**: fuld vanilla prior-work-/renaming-model og alle item-kombinationer
 - **Brygning**: redstone/glowstone-modifiers, fermented spider eye, splash/lingering potions og hopper-automation af brewing stand
 - **Structures**: villager-AI, fulde vanilla structure-layout/loot-tabeller og den komplette exit-portal/drage-respawn-ceremoni (der er nu forenklede villages, stronghold-portalrammer og krystal-healing/respawn)
 - Multiplayer, og de fleste avancerede lys-mekanikker
-- TNT bruger kul som "krudt" (der er ikke gunpowder)
 
 ## Licens
 
