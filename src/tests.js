@@ -727,5 +727,135 @@ export function runTests(game) {
     }
   });
 
+  // ---- Mob-udvidelse (M2b, M3, M4) ----
+  test('Mobs M2-M4: nye typer, drops og spawn-æg er registreret', () => {
+    for (const t of ['slime', 'skeleton', 'blaze', 'ghast', 'zombified_piglin', 'dragon'])
+      assert(MOB_TYPES[t], 'mangler mob-type: ' + t);
+    assert(MOB_TYPES.blaze.flying && MOB_TYPES.ghast.flying && MOB_TYPES.dragon.flying, 'blaze/ghast/dragon flyver');
+    assert(MOB_TYPES.dragon.boss === true && MOB_TYPES.dragon.health === 200, 'dragon er boss med 200 HP');
+    assert(MOB_TYPES.zombified_piglin.neutral === true, 'zpiglin er neutral');
+    assert(MOB_TYPES.blaze.drop.id === I.BLAZE_ROD, 'blaze dropper blaze-stang');
+    assert(MOB_TYPES.ghast.drop.id === I.GHAST_TEAR, 'ghast dropper ghast-tåre');
+    assert(MOB_TYPES.zombified_piglin.drop2.id === I.GOLD_NUGGET, 'zpiglin dropper guldklump');
+    assert(MOB_TYPES.dragon.drop.id === I.EYE_OF_ENDER, 'dragon dropper eye of ender');
+    assert(MOB_TYPES.pig.breedItem === I.WHEAT && MOB_TYPES.cow.breedItem === I.WHEAT && MOB_TYPES.sheep.breedItem === I.WHEAT, 'gris/ko/får avler med hvede');
+    assert(getItemDef(I.WHEAT).name === 'Hvede', 'hvede-item findes');
+    const eggs = [['SPAWN_EGG_SLIME', 'slime'], ['SPAWN_EGG_SKELETON', 'skeleton'], ['SPAWN_EGG_BLAZE', 'blaze'],
+      ['SPAWN_EGG_GHAST', 'ghast'], ['SPAWN_EGG_ZOMBIFIED_PIGLIN', 'zombified_piglin']];
+    for (const [key, type] of eggs) {
+      const def = getItemDef(I[key]);
+      assert(def && def.spawnMob === type, 'spawn-æg ' + key + ' skal spawne ' + type);
+    }
+  });
+
+  test('Slime: deler sig ved død indtil mindste størrelse', () => {
+    const g = { mobs: { mobs: [] }, sfx: null };
+    const slime = new Mob('slime', 0, 0, 0);
+    g.mobs.mobs.push(slime);
+    slime.damage(100, g, null);
+    assert(g.mobs.mobs.length === 3, 'stor slime skal dele i 2: ' + g.mobs.mobs.length);
+    const child = g.mobs.mobs[1];
+    approx(child.scale, 0.55, 1e-9, 'barn scale');
+    assert(child.health === Math.max(1, Math.round(MOB_TYPES.slime.health * 0.55)), 'barn health skaleret');
+    // Mellem-slime (0.55 > 0.4) deler igen
+    child.damage(100, g, null);
+    assert(g.mobs.mobs.length === 5, 'mellem-slime deler igen: ' + g.mobs.mobs.length);
+    // Lille slime (<= 0.4) deler ikke
+    const small = g.mobs.mobs.find(m => !m.dead && m.scale <= 0.4);
+    assert(small, 'lille slime findes');
+    const before = g.mobs.mobs.length;
+    small.damage(100, g, null);
+    assert(g.mobs.mobs.length === before, 'lille slime deler ikke');
+  });
+
+  test('Zombified piglin: neutral med gruppe-aggro inden for 16 blokke', () => {
+    const g = { mobs: { mobs: [] }, sfx: null };
+    const z1 = new Mob('zombified_piglin', 1.5, 40, 1.5);
+    const z2 = new Mob('zombified_piglin', 4.5, 40, 1.5);   // 3 blokke væk
+    const z3 = new Mob('zombified_piglin', 14.5, 40, 14.5); // ~18 blokke væk
+    g.mobs.mobs.push(z1, z2, z3);
+    assert(z1.hostileTimer === 0, 'starter neutral');
+    z1.damage(5, g, null);
+    assert(z1.hostileTimer > 0, 'ramt zpiglin bliver fjendtlig');
+    assert(z2.hostileTimer > 0, 'gruppe-medlem tæt på bliver også fjendtlig');
+    assert(z3.hostileTimer === 0, 'gruppe-medlem langt væk forbliver neutral');
+  });
+
+  // Hjælpere til AI-tests: flad platform i chunk (0,0) + mock-game
+  const flatMobWorld = (seed) => {
+    const w = new World(seed);
+    w.tileIndex = tileIndex;
+    w.ensureChunk(0, 0);
+    for (let x = 0; x < 16; x++) for (let z = 0; z < 16; z++) {
+      w.setBlockRaw(x, 38, z, B.STONE);
+      w.setBlockRaw(x, 39, z, B.STONE);
+      for (let y = 40; y < 70; y++) w.setBlockRaw(x, y, z, 0);
+    }
+    return w;
+  };
+  const mockMobGame = (w, day = 0.1) => ({
+    world: w, dim: 'overworld', elapsed: 0, sky: { day }, sfx: null,
+    player: {
+      pos: [5.5, 40.02, 5.5], vel: [0, 0, 0], width: 0.6, height: 1.8, health: 20,
+      damage(amount) { this.health -= amount; },
+    },
+    mobs: { mobs: [] },
+  });
+
+  test('Avl: to kærlige dyr får en baby som vokser op', () => {
+    const w = flatMobWorld(4242);
+    const g = mockMobGame(w, 0.8); // dag: passive dyr vandrer
+    const c1 = new Mob('cow', 3.5, 40.02, 8.5);
+    const c2 = new Mob('cow', 6.5, 40.02, 8.5);
+    c1.loveTimer = 30; c2.loveTimer = 30;
+    g.mobs.mobs.push(c1, c2);
+    let baby = null;
+    for (let i = 0; i < 600 && !baby; i++) {
+      for (const m of [...g.mobs.mobs]) m.update(0.016, g);
+      baby = g.mobs.mobs.find(m => m.isBaby);
+    }
+    assert(baby, 'baby skal fødes');
+    assert(baby.type === 'cow', 'baby er samme type');
+    approx(baby.scale, 0.5, 1e-9, 'baby starter på scale 0.5');
+    assert(c1.breedCd > 0 && c2.breedCd > 0, 'forældre får parrings-cooldown');
+    assert(c1.loveTimer === 0 && c2.loveTimer === 0, 'kærlighed nulstilles efter parring');
+    // Vækst: 60s -> scale 0.75, 121s -> voksen
+    for (let i = 0; i < 3750; i++) baby.update(0.016, g);
+    approx(baby.scale, 0.75, 0.02, 'scale efter 60s');
+    assert(baby.isBaby, 'stadig baby efter 60s');
+    for (let i = 0; i < 3900; i++) baby.update(0.016, g);
+    assert(!baby.isBaby && baby.scale === 1, 'voksen efter ~120s');
+  });
+
+  test('Mob-AI: hop over 1-blok trin (regression for wantMove-bug)', () => {
+    const w = flatMobWorld(777);
+    const g = mockMobGame(w, 0.1); // nat: zombie er fjendtlig
+    // Grav et 1-blok dybt hul til zombien ved (8,5) — den står nu 1 blok under spilleren
+    w.setBlockRaw(8, 39, 5, 0);
+    const z = new Mob('zombie', 8.5, 39.02, 5.5);
+    g.mobs.mobs.push(z);
+    let maxY = z.pos[1];
+    let hit = false;
+    for (let i = 0; i < 600; i++) {
+      z.update(0.016, g);
+      maxY = Math.max(maxY, z.pos[1]);
+      if (g.player.health < 20) { hit = true; break; }
+    }
+    assert(maxY > 39.6, 'zombie skal hoppe op af hullet (maxY=' + maxY.toFixed(2) + ')');
+    assert(hit || z.pos[1] > 39.5, 'zombie skal op på platformen (y=' + z.pos[1].toFixed(2) + ', hit=' + hit + ')');
+  });
+
+  test('Ender-drage: boss-def og flyvende cirkel-AI', () => {
+    const w = flatMobWorld(999);
+    const g = mockMobGame(w, 0.5);
+    const d = new Mob('dragon', 8.5, 50, 8.5);
+    g.mobs.mobs.push(d);
+    const startX = d.pos[0], startZ = d.pos[2];
+    for (let i = 0; i < 150; i++) d.update(0.016, g);
+    assert(d.pos[1] > 44, 'dragen skal forblive luftbåren: y=' + d.pos[1].toFixed(2));
+    assert(Math.hypot(d.pos[0] - startX, d.pos[2] - startZ) > 0.5, 'dragen skal flyve rundt');
+    assert(d.swoopState === 'circle' || d.swoopState === 'dive' || d.swoopState === 'climb', 'gyldig swoop-tilstand');
+  });
+
   return results;
 }

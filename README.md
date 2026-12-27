@@ -31,6 +31,10 @@ Det kan også hosts gratis på GitHub Pages, Netlify, Cloudflare Pages osv. — 
 | F | Slå flyvning til/fra (kreativ) |
 | Venstre klik | Ødelæg blok / angrib mob (hold for at grave i survival) |
 | Højre klik | Placér blok / brug genstand (dør, håndtag, knap, ovn, crafting-bord, TNT, spis mad) |
+| Højre klik med bue | Skyd pil (kræver pile i inventory) |
+| Højre klik på ulv med ben | Tæm ulven (den følger dig og angriber fjender) |
+| Højre klik på dyr med hvede | Avl: dyret søger en mage og får en baby |
+| Højre klik med spawn-æg (kreativ) | Spawn den pågældende mob |
 | Middle klik | Pick block (kreativ) |
 | 1–9 / musehjul | Vælg hotbar-slot |
 | E | Inventory (med 2×2-crafting) |
@@ -102,10 +106,21 @@ Det kan også hosts gratis på GitHub Pages, Netlify, Cloudflare Pages osv. — 
 - Hver dimension har sin egen seed, terræn-generator, mobs og gemte blok-ændringer
 
 ### Mobs
-- **Dyr**: grise, får, køer og kyllinger vandrer rundt i dagslys og dropper kød
+- **Dyr**: grise, får, køer og kyllinger vandrer rundt i dagslys, dropper kød — og **flygter når de rammes**
+- **Avl**: højreklik gris/får/ko med **hvede** (droppes fra græsblokke) → kærlighedstilstand; to kærlige dyr finder hinanden og får en **baby** (halv størrelse), der vokser op over 120 sekunder
 - **Zombier**: spawner i mørke, jagter spilleren om natten, angriber, brænder op i dagslys og dropper rådnende kød
+- **Skeletter**: brænder i dagslys, holder afstand og **skyder pile** med frit sigte
+- **Creepers**: forfølger spilleren, antænder fuse tæt på og **eksploderer** (ødelægger blokke)
+- **Edderkopper**: neutrale i dagslys, fjendtlige i mørke eller når de rammes; dropper snor
+- **Slimes**: hopper efter spilleren og **deler sig i to mindre** ved død (mindste dropper slimeball)
+- **Ulve**: neutrale; **tæm dem med ben** — tæmmede ulve følger dig og angriber fjendtlige mobs
+- **Kaniner og flagermus**: passive; flagermus flyver uden tyngdekraft
 - **Endermen**: findes i End (og sjældent i Overworld om natten); teleporterer, bliver fjendtlige når de rammes og dropper ender-perler
-- **Magma-kuber**: findes i Nether; hopper efter spilleren og angriber ved kontakt
+- **Nether**: **magma-kuber** (hopper, dropper magma-creme), **blazes** (svæver, skyder salvoer på 3 ildkugler, dropper blaze-stang), **ghasts** (store flyvende, skyder eksplosive ildkugler, dropper ghast-tåre) og **zombificerede grismænd** (neutrale indtil provokeret — hele gruppen bliver fjendtlig; dropper rådden kød + guldklump)
+- **Ender-dragen** (boss i End): 200 HP, cirkler om spilleren og dykker til angreb; **boss-helbredsbar** øverst på skærmen; dropper 5× eye of ender og respawner ikke efter nederlag
+- Mobs **hopper over 1-blok forhindringer**, når de jagter spilleren
+- **Spawn-æg** (kreativ, fane "Mobs"): højreklik spawner 17 forskellige mobs
+- Passive og tæmmede mobs despawner (næsten) aldrig; fjendtlige forsvinder ved stor afstand
 - Mobs **gemmes i save-filen** og gendannes ved load
 
 ## Projektstruktur
@@ -129,21 +144,24 @@ src/
   generator.js      — terræn, biomer, huler, malm, træer + nether/end-generatorer
   world.js          — chunk-streaming, raycast (DDA), blok-ændringer, lys-kø, ovne
   player.js         — AABB-fysik, kollision, flyvning, faldskade, sult
-  mobs.js           — dyr, zombier, endermen og magma-kuber: AI, fysik, spawning, kamp
+  mobs.js           — 18 mob-typer (dyr, monstre, Nether-mobs, boss): AI, fysik, spawning, kamp, avl
   inventory.js      — hotbar/lager/stakke (med holdbarhed)
   renderer.js       — alle shadere og render-passes
   audio.js          — WebAudio-syntese
   ui.js             — hotbar, hjerter, sult, inventory, crafting, ovn, menuer, debug
-  save.js           — localStorage gem/load (format v3: dimensioner, ovne, mobs)
+  save.js           — localStorage gem/load (format v5: dimensioner, ovne, containere, mobs, opskrifter)
   tests.js          — selv-tests (?test=1)
 ```
 
 ## Tests
 
-Åbn `index.html?test=1` — en selv-test-suite med **35 tests** kører og viser PASS/FAIL direkte på siden
+Åbn `index.html?test=1` — en selv-test-suite med **50 tests** kører og viser PASS/FAIL direkte på siden
 (tester støj-determinisme, terrængenerering, mesh-integritet, raycast, kollision, inventory-stakke,
 save/load-roundtrip, item-registry, crafting-matching, ovn/smelting, mad/sult, holdbarhed,
-lys-motor, redstone-logik, portal-detektion, dør, mob-serialisering, TNT samt nether/end-generering).
+lys-motor, redstone-logik, portal-detektion, dør, mob-serialisering, TNT, nether/end-generering,
+crafting-udvidelsen (spejling, recipe book, kiste, repeater, crafter, hopper) samt mob-udvidelsen
+(nye typer og spawn-æg, slime-deling, zombificeret grisemands gruppe-aggro, avl og baby-vækst,
+hop over 1-blok trin og Ender-dragens flyve-AI).
 
 Andre nyttige URL-parametre:
 - `?play=1&seed=123&mode=survival&render=8` — start direkte uden menu
@@ -156,11 +174,10 @@ Andre nyttige URL-parametre:
 
 Dette er en selvstændig klon, ikke en komplet Minecraft-genimplementering. Mangler bl.a.:
 - **Redstone**: comparators, pistons; døre/TNT aktiveres ikke af redstone-signal (repeaters, crafter og hoppere er implementeret)
-- **Landbrug**: hvede, avl og tæmning af dyr, honning
-- **Bue/pile som våben og projektiler** (bue og pil kan craftes, men ikke affyres endnu), fiskning, både
-- **Enchanting, brewing og potions** (magma-creme har endnu ingen brug)
-- **End-dragen** og strongholds med rigtige end-portal-rammer (End-portalen aktiveres på en obsidian-ramme med eye of ender — en forenkling)
-- **Ghasts og andre Nether-mobs** (kun magma-kuber)
+- **Landbrug**: rigtige afgrøder med vækst (hvede droppes fra græs og bruges til avl), honning
+- Fiskning, både
+- **Enchanting, brewing og potions** (magma-creme, blaze-stang og ghast-tåre har endnu ingen crafting-brug)
+- Rigtige strongholds med end-portal-rammer (End-portalen aktiveres på en obsidian-ramme med eye of ender — en forenkling) og end-crystals der heler dragen
 - Multiplayer, og de fleste avancerede lys-mekanikker
 - TNT bruger kul som "krudt" (der er ikke gunpowder)
 
