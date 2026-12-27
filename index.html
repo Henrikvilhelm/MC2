@@ -36,9 +36,18 @@
       <h1>MC2</h1>
       <div id="splash">Nu med TNT!</div>
     </div>
-    <p class="subtitle">En Minecraft-klon i ren JavaScript + WebGL2</p>
+    <p class="subtitle">JavaScript Edition</p>
     <div id="menu-main">
-      <button id="btn-play" class="big">▶ Spil</button>
+      <button id="btn-play" class="big">Singleplayer</button>
+      <button id="btn-mp" disabled>Multiplayer</button>
+      <button id="btn-realms" disabled>Minecraft Realms</button>
+      <div class="row" id="menu-bottom-row">
+        <button id="btn-options">Options...</button>
+        <button id="btn-quit">Quit Game</button>
+      </div>
+      <button id="btn-save" class="hidden">Gem verden</button>
+    </div>
+    <div id="menu-options" class="hidden">
       <div class="row">
         <label>Seed: <input id="inp-seed" type="text" placeholder="(tilfældig)"></label>
       </div>
@@ -56,11 +65,11 @@
         </label>
       </div>
       <div class="row">
-        <button id="btn-save">Gem verden</button>
-        <button id="btn-new">Ny verden</button>
+        <label style="cursor:pointer"><input type="checkbox" id="inp-vibrant"> ✨ Vibrant Visuals (bloom, solstråler, bedre vand)</label>
       </div>
       <div class="row">
-        <label style="cursor:pointer"><input type="checkbox" id="inp-vibrant"> ✨ Vibrant Visuals (bloom, solstråler, bedre vand)</label>
+        <button id="btn-new">Ny verden</button>
+        <button id="btn-options-back">Done</button>
       </div>
     </div>
     <div id="loading" class="hidden">Genererer terræn… <span id="loadpct"></span></div>
@@ -86,6 +95,8 @@
     </details>
     <p class="fine">Gemmes automatisk i browseren (localStorage). Kameraet følger musen frit — klik på skærmen for pointer lock (klassisk FPS-styring), eller skub musen mod kanten for at dreje videre.</p>
   </div>
+  <div id="menu-version">MC2 1.0.0</div>
+  <div id="menu-copyright">© 2025 MC2 — ikke tilknyttet Mojang AB</div>
 </div>
 
 <!-- Inventory -->

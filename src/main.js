@@ -33,6 +33,7 @@ class Game {
     this.canvas = document.getElementById('game');
     this.atlas = buildAtlas();
     this.styleMenu();
+    setTimeout(() => this.initPanorama(), 60);
     this.params = new URLSearchParams(location.search);
 
     this.state = 'menu';          // menu | playing | inventory | crafting
@@ -123,6 +124,8 @@ class Game {
       this.runSelfTests();
     } else if (this.params.has('play')) {
       this.autoStart();
+    } else {
+      this.ui.showMenu(true);
     }
 
     window.addEventListener('beforeunload', () => { if (this.world) saveGame(this); });
@@ -148,6 +151,7 @@ class Game {
   }
 
   createWorld(seed, save) {
+    this.disposePanorama();
     this.baseSeed = seed >>> 0;
     this.worlds = {};
     this.mobsByDim = {};
@@ -199,6 +203,7 @@ class Game {
   }
 
   startWorld(seed, mode, renderDist) {
+    this.disposePanorama();
     this.createWorld(seed, null);
     this.inventory = new Inventory(mode);
     this.player.mode = mode;
@@ -322,7 +327,7 @@ class Game {
     return saveGame(this);
   }
 
-  // ---- Menu-styling i Minecraft-stil (dirt-baggrund, sten-logo) ----
+  // ---- Menu-styling i Minecraft-stil (sten-logo; panorama bagved) ----
   styleMenu() {
     try {
       const mk = (tile, size) => {
@@ -336,11 +341,6 @@ class Game {
         return cv.toDataURL();
       };
       const menu = document.getElementById('menu');
-      const dirt = mk('dirt', 64);
-      if (dirt && menu) {
-        menu.style.backgroundImage = `linear-gradient(rgba(0,0,0,0.5), rgba(0,0,0,0.5)), url(${dirt})`;
-        menu.style.backgroundSize = 'auto, 64px 64px';
-      }
       const stone = mk('stone', 48);
       const h1 = menu ? menu.querySelector('h1') : null;
       if (stone && h1) {
@@ -353,6 +353,51 @@ class Game {
         h1.style.filter = 'drop-shadow(4px 4px 0 rgba(0,0,0,0.45))';
       }
     } catch (e) { /* kun kosmetisk */ }
+  }
+
+  // ---- Live 3D-panorama bag titel-menuen (som Minecrafts roterende verden) ----
+  initPanorama() {
+    if (this.params.has('play') || this.params.has('test')) return;
+    if (this.world || this.menuScene) return;
+    try {
+      const w = new World(20250901, 'overworld');
+      w.tileIndex = this.atlas.tileIndex;
+      const spawn = w.findSpawn();
+      const pcx = Math.floor(spawn[0] / CHUNK), pcz = Math.floor(spawn[2] / CHUNK);
+      for (let dz = -3; dz <= 3; dz++)
+        for (let dx = -3; dx <= 3; dx++) w.ensureChunk(pcx + dx, pcz + dz);
+      const sd = [0.35, 0.75, 0.55];
+      const sl = Math.hypot(sd[0], sd[1], sd[2]);
+      const fakePlayer = {
+        pos: [spawn[0] + 0.5, spawn[1] + 8, spawn[2] + 0.5],
+        yaw: 0.6, pitch: -0.20, swing: 0,
+        getEye() { return [this.pos[0], this.pos[1] + 1.62, this.pos[2]]; },
+        getLookDir() {
+          const cp = Math.cos(this.pitch), sp = Math.sin(this.pitch);
+          return [Math.sin(this.yaw) * cp, sp, -Math.cos(this.yaw) * cp];
+        },
+      };
+      this.menuWorld = w;
+      this.menuScene = {
+        world: w, player: fakePlayer, dim: 'overworld', renderDist: 6,
+        sky: {
+          sunDir: [sd[0] / sl, sd[1] / sl, sd[2] / sl],
+          day: 0.95, timeOfDay: 0.25, fogNear: 50, fogFar: 95,
+        },
+        mobs: null, inventory: { selectedItem: () => null },
+        state: 'menu', target: null, breakProgress: 0, sprinting: false, elapsed: 0,
+      };
+    } catch (e) { console.warn('Panorama kunne ikke startes:', e); }
+  }
+
+  disposePanorama() {
+    if (this.menuWorld && this.renderer) {
+      for (const chunk of this.menuWorld.chunks.values()) {
+        try { this.renderer.disposeChunk(chunk); } catch (e) { /* ignore */ }
+      }
+    }
+    this.menuWorld = null;
+    this.menuScene = null;
   }
 
   // ---- Vibrant Visuals (grafik-tilstand) ----
@@ -1289,9 +1334,19 @@ class Game {
     if (dt > 0) this.fps = lerp(this.fps, 1 / dt, 0.05);
 
     this.update(dt);
-    if (this.renderer && this.world) {
+    if (this.renderer && (this.world || (this.state === 'menu' && this.menuScene))) {
       try {
-        this.renderer.render(this);
+        if (!this.world && this.menuScene) {
+          // Titel-skærm: render det langsomt roterende panorama
+          this.menuScene.elapsed = this.elapsed;
+          this.menuScene.player.yaw += dt * 0.035;
+          // Stream + mesh menu-verdenens chunks (ellers ses kun himlen)
+          this.menuWorld.update(
+            this.menuScene.player.pos[0], this.menuScene.player.pos[2], 6, 8, dt);
+          this.renderer.render(this.menuScene);
+        } else {
+          this.renderer.render(this);
+        }
       } catch (e) {
         window.__errors.push('Render: ' + (e.stack || e.message));
         const el = document.getElementById('err');

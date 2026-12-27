@@ -135,6 +135,27 @@ export class UI {
       vibCb.checked = !!this.game.vibrant;
       vibCb.addEventListener('change', () => this.game.setVibrant(vibCb.checked));
     }
+    // MC-menu-knapper: Options... åbner indstillingspanelet
+    const btnOptions = document.getElementById('btn-options');
+    if (btnOptions) btnOptions.addEventListener('click', () => {
+      document.getElementById('menu-options').classList.toggle('hidden');
+      this.game.sfx.click();
+    });
+    const btnOptionsBack = document.getElementById('btn-options-back');
+    if (btnOptionsBack) btnOptionsBack.addEventListener('click', () => {
+      document.getElementById('menu-options').classList.add('hidden');
+      this.game.sfx.click();
+    });
+    const btnQuit = document.getElementById('btn-quit');
+    if (btnQuit) btnQuit.addEventListener('click', () => {
+      if (this.game.world) {
+        this.game.saveNow();
+        this.toastMsg('Verden gemt ✔');
+        this.game.pause();
+      } else {
+        this.toastMsg('Luk browserfanen for at afslutte');
+      }
+    });
 
     document.addEventListener('mousemove', (e) => {
       if (this.game.state === 'inventory') {
@@ -283,7 +304,21 @@ export class UI {
     this.el.menu.classList.toggle('hidden', !show);
     if (show) {
       const has = !!this.game.world;
-      this.el.btnPlay.textContent = has ? '▶ Fortsæt' : '▶ Spil';
+      // Knap-tekster og synlighed som i Minecraft (titel vs. pause)
+      this.el.btnPlay.textContent = has ? 'Tilbage til spil' : 'Singleplayer';
+      const mp = document.getElementById('btn-mp');
+      const realms = document.getElementById('btn-realms');
+      if (mp) mp.classList.toggle('hidden', has);
+      if (realms) realms.classList.toggle('hidden', has);
+      this.el.btnSave.classList.toggle('hidden', !has);
+      const quit = document.getElementById('btn-quit');
+      if (quit) quit.textContent = has ? 'Gem og afslut' : 'Quit Game';
+      const opts = document.getElementById('menu-options');
+      if (opts) opts.classList.add('hidden');
+      // Baggrund: verden bagved ved pause, live panorama ved titel
+      this.el.menu.style.backgroundImage = has
+        ? 'linear-gradient(rgba(0,0,0,.55),rgba(0,0,0,.55))'
+        : '';
       this.el.menuMain.classList.remove('hidden');
       this.el.loading.classList.add('hidden');
       const sp = document.getElementById('splash');
