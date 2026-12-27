@@ -1,5 +1,5 @@
 // redstone.js — redstone-power: signaler gennem wire, kilder (håndtag/knap/blok/fakkel),
-// fakler som invertere og lamper der tænder. Forenklet model (ingen repeaters/pistons endnu).
+// fakler som invertere og lamper der tænder. Forenklet model (ingen comparators/pistons endnu).
 
 import { B, repeaterDir, isRepeaterOn, repeaterId } from './blocks.js';
 import { matchRecipe } from './recipes.js';

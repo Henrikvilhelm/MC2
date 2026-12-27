@@ -1,7 +1,7 @@
 // player.js — spiller-fysik: AABB-kollision mod voxels, gang/flyvning, faldskade
 
-import { vec3, clamp } from './math.js';
-import { isSolid, BLOCKS, B } from './blocks.js';
+import { vec3 } from './math.js';
+import { isSolid, B } from './blocks.js';
 import { WORLD_H } from './chunk.js';
 
 const GRAVITY = 28;

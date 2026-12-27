@@ -1,7 +1,7 @@
 // items.js — item-registry (ids >= 100; blokke bruger deres blok-id som item-id)
 // samt procedurelle item-ikoner til inventory/hotbar.
 
-import { BLOCKS, B } from './blocks.js';
+import { BLOCKS } from './blocks.js';
 
 export const I = {
   STICK: 100, COAL: 101, IRON_INGOT: 102, GOLD_INGOT: 103, DIAMOND: 104,
@@ -69,7 +69,7 @@ def(I.COMPASS, 'Kompas', { icon: 'compass' });
 def(I.SHEARS, 'Saks', { icon: 'shears', stack: 1, tool: { kind: 'shears', durability: 238 } });
 def(I.BONE, 'Ben', { icon: 'bone' });
 def(I.SLIMEBALL, 'Slimeball', { icon: 'slimeball' });
-// ---- Nether-materialer (mob-udvidelse M3) ----
+// ---- Nether-materialer ----
 def(I.BLAZE_ROD, 'Blaze-stang', { icon: 'blazerod' });
 def(I.GHAST_TEAR, 'Ghast-tåre', { icon: 'ghasttear' });
 def(I.GOLD_NUGGET, 'Guldklump', { icon: 'nugget' });

@@ -132,7 +132,7 @@ src/
   main.js           — game loop, input, interaktion, crafting/ovn-UI, dimensioner, vejr, dag/nat
   math.js           — vec3/mat4
   noise.js          — seedet RNG + Perlin-støj (2D/3D, fbm, ridged)
-  blocks.js         — blok-registry (50 blokke)
+  blocks.js         — blok-registry og komponent-definitioner
   items.js          — item-registry (items 100+, mad, værktøj med tiers og holdbarhed)
   recipes.js        — crafting-opskrifter, smelting og brændsel
   furnace.js        — ovn-logik (ren, testbar)

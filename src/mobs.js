@@ -1,4 +1,4 @@
-// mobs.js — dyr (gris, får, ko, kylling) og zombier med simpel AI, fysik og kollision
+// mobs.js — mob-definitioner, AI, fysik, spawning, kamp og avl
 
 import { vec3 } from './math.js';
 import { BLOCKS, B, isSolid } from './blocks.js';
@@ -234,6 +234,14 @@ export function rayAABB(origin, dir, min, max) {
   return tmin;
 }
 
+// Fælles sigtelinje-tjek for mobs der skyder projektiler.
+function hasClearShot(world, from, to) {
+  const dx = to[0] - from[0], dy = to[1] - from[1], dz = to[2] - from[2];
+  const len = Math.hypot(dx, dy, dz) || 1;
+  const hit = world.raycast(from, [dx / len, dy / len, dz / len], len + 1);
+  return !hit || hit.t >= len - 0.5;
+}
+
 let nextId = 1;
 
 export class Mob {
@@ -258,8 +266,8 @@ export class Mob {
     this.fleeTimer = 0;       // passive dyr flygter efter skade
     this.fuseTimer = 0;       // creeper-eksplosions-fuse
     this.tamed = false;       // tæmmet ulv
-    this.scale = 1;           // bruges af slime-unger (batch M2b)
-    this.loveTimer = 0;       // avl: kærlighedstilstand efter fodring (M4a)
+    this.scale = 1;           // bruges af slime-unger og babyer
+    this.loveTimer = 0;       // avl: kærlighedstilstand efter fodring
     this.breedCd = 0;         // avl: cooldown efter parring
     this.isBaby = false;      // avl: baby der vokser
     this.growthTimer = 0;     // avl: baby-vækst (120s til voksen)
@@ -333,7 +341,7 @@ export class Mob {
 
     if (this.def.passive && !this.def.flying) {
       if (this.loveTimer > 0 && !this.isBaby) {
-        // Kærlighedstilstand: find en partner af samme type og par jer (M4a)
+        // Kærlighedstilstand: find en partner af samme type og par jer
         this.loveTimer -= dt;
         let partner = null, bestD = 8;
         if (game.mobs) for (const m of game.mobs.mobs) {
@@ -582,13 +590,10 @@ export class Mob {
         // Skyd pil kun med frit sigte
         if (this.shootTimer <= 0 && game.spawnProjectile) {
           const eye = [this.pos[0], this.pos[1] + 1.5, this.pos[2]];
-          const tx = player.pos[0] - eye[0], ty = (player.pos[1] + 1.2) - eye[1], tz = player.pos[2] - eye[2];
-          const len = Math.hypot(tx, ty, tz) || 1;
-          const dir = [tx / len, ty / len, tz / len];
-          const hit = game.world.raycast(eye, dir, len + 1);
-          if (!hit || hit.t >= len - 0.5) {
+          const target = [player.pos[0], player.pos[1] + 1.2, player.pos[2]];
+          if (hasClearShot(game.world, eye, target)) {
             this.shootTimer = 2 + Math.random() * 1.5;
-            game.spawnProjectile('arrow', eye, [player.pos[0], player.pos[1] + 1.2, player.pos[2]], false);
+            game.spawnProjectile('arrow', eye, target, false);
             if (game.sfx) game.sfx.tone({ freq: 800, dur: 0.08, gain: 0.05, slideTo: 400 });
           } else {
             this.shootTimer = 0.5;
@@ -622,10 +627,8 @@ export class Mob {
           if (game.sfx) game.sfx.tone({ freq: 500, dur: 0.15, gain: 0.06, slideTo: 200, type: 'sawtooth' });
         } else if (this.shootTimer <= 0 && this.burstCount === 0 && game.spawnProjectile) {
           const eye = [this.pos[0], this.pos[1] + 1.5, this.pos[2]];
-          const tx = player.pos[0] - eye[0], ty = (player.pos[1] + 1.0) - eye[1], tz = player.pos[2] - eye[2];
-          const len = Math.hypot(tx, ty, tz) || 1;
-          const hit = game.world.raycast(eye, [tx / len, ty / len, tz / len], len + 1);
-          if (!hit || hit.t >= len - 0.5) {
+          const target = [player.pos[0], player.pos[1] + 1.0, player.pos[2]];
+          if (hasClearShot(game.world, eye, target)) {
             this.burstCount = 3;
             this.burstTimer = 0;
             this.shootTimer = 3 + Math.random() * 2;
@@ -661,12 +664,10 @@ export class Mob {
         else { this.vel[0] = 0; this.vel[2] = 0; }
         if (this.shootTimer <= 0 && game.spawnProjectile) {
           const eye = [this.pos[0], this.pos[1] + 1.2, this.pos[2]];
-          const tx = player.pos[0] - eye[0], ty = (player.pos[1] + 1.0) - eye[1], tz = player.pos[2] - eye[2];
-          const len = Math.hypot(tx, ty, tz) || 1;
-          const hit = game.world.raycast(eye, [tx / len, ty / len, tz / len], len + 1);
-          if (!hit || hit.t >= len - 0.5) {
+          const target = [player.pos[0], player.pos[1] + 1.0, player.pos[2]];
+          if (hasClearShot(game.world, eye, target)) {
             this.shootTimer = 4 + Math.random() * 3;
-            game.spawnProjectile('fireball', eye, [player.pos[0], player.pos[1] + 1.0, player.pos[2]], false);
+            game.spawnProjectile('fireball', eye, target, false);
             if (game.sfx && game.sfx.mobSound) game.sfx.mobSound('hurt', 'ghast');
           } else this.shootTimer = 1;
         }
@@ -703,7 +704,7 @@ export class Mob {
         this.vel[2] = -Math.cos(this.yaw) * speed;
       }
     } else if (this.type === 'dragon') {
-      // Ender-drage: cirkler om spilleren og dykker til angreb (M4b)
+      // Ender-drage: cirkler om spilleren og dykker til angreb
       const dx = player.pos[0] - this.pos[0], dz = player.pos[2] - this.pos[2];
       const dist = Math.hypot(dx, dz);
       this.swoopTimer = (this.swoopTimer ?? (5 + Math.random() * 3)) - dt;

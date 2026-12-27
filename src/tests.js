@@ -4,7 +4,7 @@ import { Perlin, makeRNG } from './noise.js';
 import { World, createContainer } from './world.js';
 import { Player } from './player.js';
 import { Inventory } from './inventory.js';
-import { generateMeshData, CHUNK, WORLD_H, Chunk } from './chunk.js';
+import { generateMeshData, CHUNK, WORLD_H } from './chunk.js';
 import { buildAtlas } from './textures.js';
 import { BLOCKS, B } from './blocks.js';
 import { vec3 } from './math.js';
@@ -593,7 +593,7 @@ export function runTests(game) {
     assert(r && r.result === B.TNT, 'TNT-opskrift: ' + JSON.stringify(r));
   });
 
-  // ---- Crafting-udvidelse (batch 1-4) ----
+  // ---- Crafting og redstone-komponenter ----
   test('Crafting: shaped recipes kan spejles horisontalt', () => {
     const P = (id) => ({ id, count: 1 });
     // Træ-økse spejlet: MM / SM / S.
@@ -727,8 +727,8 @@ export function runTests(game) {
     }
   });
 
-  // ---- Mob-udvidelse (M2b, M3, M4) ----
-  test('Mobs M2-M4: nye typer, drops og spawn-æg er registreret', () => {
+  // ---- Mob-adfærd, avl og boss ----
+  test('Mobs: nye typer, drops og spawn-æg er registreret', () => {
     for (const t of ['slime', 'skeleton', 'blaze', 'ghast', 'zombified_piglin', 'dragon'])
       assert(MOB_TYPES[t], 'mangler mob-type: ' + t);
     assert(MOB_TYPES.blaze.flying && MOB_TYPES.ghast.flying && MOB_TYPES.dragon.flying, 'blaze/ghast/dragon flyver');

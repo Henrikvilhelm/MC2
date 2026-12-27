@@ -1,9 +1,9 @@
 // ui.js — al DOM-baseret UI: hotbar, hjerter, inventory, menuer, debug, toast
 
-import { BLOCKS, B, CREATIVE_BLOCKS } from './blocks.js';
+import { BLOCKS, B } from './blocks.js';
 import { drawBlockIcon } from './textures.js';
 import { HOTBAR_SIZE, STORAGE_SIZE, MAX_STACK } from './inventory.js';
-import { getItemDef, drawItemIcon, I, ITEMS, CREATIVE_ITEMS, toolMaxDur } from './items.js';
+import { getItemDef, drawItemIcon, I, ITEMS, toolMaxDur } from './items.js';
 import { COOK_TIME, RECIPES } from './recipes.js';
 
 const HEART_PX = [
@@ -372,7 +372,7 @@ export class UI {
     this.toastTimer = setTimeout(() => { this.toast.style.opacity = '0'; }, 1800);
   }
 
-  // ---- Boss-helbredsbar (Ender-drage, M4b) ----
+  // ---- Boss-helbredsbar (Ender-drage) ----
   updateBossBar(dragon) {
     if (!this.bossBar) {
       this.bossBar = document.createElement('div');

@@ -115,7 +115,7 @@ const PAINTERS = {
     p.rect(7, 8, 8, 9, C(120, 120, 120));
     for (let x = 4; x < 12; x += 2) p.rect(x, 11, x, 13, C(120, 120, 120));
   },
-  // ---- Nether-mobs (M3) ----
+  // ---- Nether-mobs ----
   blaze: (p) => {
     p.fill(C(230, 160, 40)); p.vary(0.1);
     p.speckle(null, 30, [C(255, 220, 90), C(200, 120, 30)]);
@@ -152,7 +152,7 @@ const PAINTERS = {
     p.fill(C(230, 150, 150)); p.vary(0.05);
     p.rect(5, 5, 6, 10, C(150, 80, 80)); p.rect(9, 5, 10, 10, C(150, 80, 80));
   },
-  // ---- Ender-drage (M4b) ----
+  // ---- Ender-drage ----
   dragon_body: (p) => {
     p.fill(C(24, 20, 28)); p.vary(0.08);
     p.speckle(null, 25, [C(40, 32, 48), C(14, 12, 18)]);

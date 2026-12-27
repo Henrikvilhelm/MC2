@@ -1,7 +1,7 @@
-// main.js — samler alt: game loop, input, blok/item-interaktion, crafting,
+// main.js — game loop, input, blok/item-interaktion, crafting,
 // redstone, portaler/dimensioner, dag/nat-cyklus, save/load
 
-import { vec3, clamp, smoothstep, lerp } from './math.js';
+import { clamp, smoothstep, lerp } from './math.js';
 import { buildAtlas } from './textures.js';
 import { BLOCKS, B, isRepeater, repeaterId } from './blocks.js';
 import { World, createContainer, CONTAINER_SIZES } from './world.js';
@@ -15,7 +15,7 @@ import { generateMeshData, CHUNK, WORLD_H } from './chunk.js';
 import { runTests } from './tests.js';
 import { MobManager, Mob, MOB_TYPES, deserializeMob } from './mobs.js';
 import { getItemDef, isPlaceableBlock, I, TIER_ORDER, CREATIVE_ITEMS, toolMaxDur } from './items.js';
-import { matchRecipe, consumeGrid, patternCells, RECIPES, SMELTING, FUELS } from './recipes.js';
+import { matchRecipe, consumeGrid, patternCells, RECIPES } from './recipes.js';
 import { tickFurnace, createFurnaceState, isSmeltable, isFuel } from './furnace.js';
 import { detectPortalFrame } from './portal.js';
 
@@ -73,7 +73,7 @@ class Game {
     this.baseSeed = 0;
     this.dim = 'overworld';
     this.dimPositions = {};
-    this.dragonDefeated = false; // M4b: dragen respawner ikke efter nederlag
+    this.dragonDefeated = false; // Dragen respawner ikke efter nederlag
     this.pendingEdits = null;
     this.craft = { grid: new Array(9).fill(null), result: null };
     this.invCraft = { grid: new Array(4).fill(null), result: null };
@@ -784,7 +784,7 @@ class Game {
       }
       return;
     }
-    // Avl: højreklik et dyr med hvede -> kærlighedstilstand (M4a)
+    // Avl: højreklik et dyr med hvede for at starte kærlighedstilstand
     if (this.targetMob && heldDef && heldDef.id === I.WHEAT &&
         this.targetMob.def.breedItem === I.WHEAT && !this.targetMob.isBaby) {
       const mob = this.targetMob;
@@ -999,13 +999,13 @@ class Game {
     this.sfx.dig('stone');
   }
 
-  // Kaldt når Ender-dragen spawner (M4b)
+  // Kaldt når Ender-dragen spawner
   onDragonSpawn() {
     this.ui.toastMsg('Ender-dragen er vågnet!');
     if (this.sfx && this.sfx.mobSound) this.sfx.mobSound('death', 'dragon');
   }
 
-  // Kaldt når to dyr parrer sig og får en baby (M4a)
+  // Kaldt når to dyr parrer sig og får en baby
   onBabyBorn(baby) {
     this.sfx.pickup();
     this.sfx.mobSound('idle', baby.type);
@@ -1015,7 +1015,7 @@ class Game {
   }
 
   onMobDeath(mob) {
-    // Ender-dragen: stor eksplosion, nederlag registreres (M4b)
+    // Ender-dragen: stor eksplosion og registrering af nederlag
     if (mob.type === 'dragon') {
       this.dragonDefeated = true;
       this.explode(mob.pos[0], mob.pos[1] + 1, mob.pos[2], 4);
@@ -1870,7 +1870,7 @@ class Game {
       } else this.lavaTimer = 0;
 
       if (this.mobs) this.mobs.update(dt, this);
-      // Boss-helbredsbar for Ender-dragen (M4b)
+      // Boss-helbredsbar for Ender-dragen
       if (this.ui.updateBossBar) {
         const dragon = this.mobs ? this.mobs.mobs.find(m => m.type === 'dragon' && !m.dead) : null;
         this.ui.updateBossBar(dragon || null);

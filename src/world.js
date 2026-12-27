@@ -3,7 +3,7 @@
 
 import { Chunk, CHUNK, WORLD_H, generateMeshData } from './chunk.js';
 import { Generator, computeLight, computeLightColumn } from './generator.js';
-import { BLOCKS, B, isRedstoneComponent, REDSTONE_IDS } from './blocks.js';
+import { BLOCKS, B, isRedstoneComponent } from './blocks.js';
 import { recomputeRedstone } from './redstone.js';
 import { createFurnaceState, serializeFurnace, deserializeFurnace } from './furnace.js';
 

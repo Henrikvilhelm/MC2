@@ -2,9 +2,9 @@
 // overworld (biomer, bjerge, huler, malm, træer), nether (netherrack, lava, glowstone)
 // og end (flydende ø af end-sten i tomrummet).
 
-import { Perlin, makeRNG, hash2, hash3 } from './noise.js';
+import { Perlin, makeRNG, hash3 } from './noise.js';
 import { B, BLOCKS } from './blocks.js';
-import { CHUNK, WORLD_H, SEA_LEVEL, Chunk } from './chunk.js';
+import { CHUNK, WORLD_H, SEA_LEVEL } from './chunk.js';
 
 export class Generator {
   constructor(seed, dim = 'overworld') {
