@@ -1006,6 +1006,75 @@ function crackStage(p, level) {
   }
 }
 
+const barkPainter = (base, dark, light) => (p) => {
+  p.fill(C(...base)); p.vary(0.08);
+  for (let x = 0; x < TILE; x += 2 + Math.floor(p.rng() * 3)) {
+    const w = 1 + Math.floor(p.rng() * 2);
+    p.rect(x, 0, Math.min(TILE - 1, x + w), TILE - 1, C(...dark));
+  }
+  p.speckle(null, 18, [C(...light)]);
+};
+const ringPainter = (base, ring, center) => (p) => {
+  p.fill(C(...base)); p.vary(0.05);
+  for (let r = 6; r > 0; r -= 2) {
+    for (let a = 0; a < 64; a++) {
+      const angle = a / 64 * Math.PI * 2;
+      p.set(Math.round(8 + Math.cos(angle) * r), Math.round(8 + Math.sin(angle) * r), C(...ring));
+    }
+  }
+  p.rect(7, 7, 8, 8, C(...center));
+};
+const leafPainter = (base, spread) => (p) => {
+  p.fill(C(0, 0, 0, 0));
+  for (let y = 0; y < TILE; y++) for (let x = 0; x < TILE; x++) {
+    if (p.rng() >= 0.84) continue;
+    const delta = Math.floor(p.rng() * spread) - Math.floor(spread / 2);
+    p.set(x, y, C(
+      Math.max(0, base[0] + delta), Math.max(0, base[1] + delta), Math.max(0, base[2] + delta), 255));
+  }
+};
+const terracottaPainter = (base, dark, light) => (p) => {
+  p.fill(C(...base)); p.vary(0.06);
+  for (let y = 2; y < TILE; y += 4) p.rect(0, y, TILE - 1, y, C(...dark));
+  p.speckle(null, 16, [C(...light)]);
+};
+Object.assign(PAINTERS, {
+  podzol_top: noiseTile([102, 72, 40], [[82, 56, 32], [126, 88, 48], [70, 48, 28]], 0.1, 34),
+  mycelium_top: noiseTile([112, 100, 126], [[88, 78, 104], [138, 124, 150]], 0.08, 30),
+  coarse_dirt: noiseTile([128, 88, 60], [[102, 68, 44], [152, 108, 72], [86, 58, 38]], 0.14, 40),
+  orange_terracotta: terracottaPainter([178, 104, 64], [150, 82, 50], [198, 126, 80]),
+  red_terracotta: terracottaPainter([142, 62, 46], [116, 46, 36], [166, 82, 60]),
+  yellow_terracotta: terracottaPainter([186, 138, 74], [156, 112, 58], [208, 162, 94]),
+  mossy_cobble: (p) => {
+    PAINTERS.cobblestone(p);
+    p.speckle(null, 55, [C(70, 112, 54), C(86, 130, 64), C(54, 92, 44)]);
+  },
+  podzol_side: (p) => {
+    PAINTERS.dirt(p);
+    for (let x = 0; x < TILE; x++) {
+      const h = 3 + Math.floor(p.rng() * 3);
+      p.rect(x, 0, x, h - 1, C(102, 72, 40));
+    }
+  },
+  mycelium_side: (p) => {
+    PAINTERS.dirt(p);
+    for (let x = 0; x < TILE; x++) {
+      const h = 2 + Math.floor(p.rng() * 4);
+      p.rect(x, 0, x, h - 1, C(112, 100, 126));
+    }
+  },
+});
+for (const [name, base, dark, light, ring, center, leaves, spread] of [
+  ['jungle', [92, 64, 38], [64, 42, 26], [126, 88, 52], [154, 116, 74], [92, 64, 38], [34, 120, 44], 42],
+  ['spruce', [74, 52, 34], [48, 34, 24], [104, 76, 48], [132, 100, 66], [74, 52, 34], [38, 82, 58], 32],
+  ['acacia', [142, 96, 52], [104, 66, 36], [172, 122, 68], [184, 140, 86], [142, 96, 52], [70, 124, 42], 38],
+  ['swamp', [86, 70, 48], [58, 48, 34], [116, 96, 64], [142, 116, 78], [86, 70, 48], [54, 90, 62], 30],
+]) {
+  PAINTERS[`${name}_log_side`] = barkPainter(base, dark, light);
+  PAINTERS[`${name}_log_top`] = ringPainter(ring, dark, center);
+  PAINTERS[`${name}_leaves`] = leafPainter(leaves, spread);
+}
+
 // ---- Byg atlas ----
 let _atlas = null;
 

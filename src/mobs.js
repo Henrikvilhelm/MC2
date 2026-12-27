@@ -952,6 +952,7 @@ export class MobManager {
     const player = game.player, world = this.world;
     const day = game.sky ? game.sky.day : 1;
     const dim = game.dim || 'overworld';
+    const biome = dim === 'overworld' ? world.gen.biomeAt(Math.floor(player.pos[0]), Math.floor(player.pos[2])) : dim;
     const near = (m, r) => Math.hypot(m.pos[0] - player.pos[0], m.pos[2] - player.pos[2]) < r;
     const count = (pred, r) => this.mobs.filter(m => pred(m) && near(m, r)).length;
     const passiveCount = count(m => m.def.passive, 48);
@@ -974,8 +975,8 @@ export class MobManager {
     if (dim === 'overworld') {
       if (day > 0.35 && passiveCount < 10) {
         candidates.push(['pig', 3], ['sheep', 3], ['cow', 3], ['chicken', 2]);
-        if (rabbitCount < 4) candidates.push(['rabbit', 2]);
-        if (wolfCount < 2) candidates.push(['wolf', 1]);
+        if (rabbitCount < 4 && ['desert', 'snow', 'snowy_taiga', 'taiga', 'savanna'].includes(biome)) candidates.push(['rabbit', 2]);
+        if (wolfCount < 2 && ['forest', 'taiga', 'snowy_taiga', 'snow'].includes(biome)) candidates.push(['wolf', biome === 'taiga' || biome === 'snowy_taiga' ? 3 : 1]);
       }
       if (day < 0.3) {
         if (zombieCount < 5) candidates.push(['zombie', 5]);
@@ -983,7 +984,7 @@ export class MobManager {
         if (spiderCount < 3) candidates.push(['spider', 3]);
         if (batCount < 4) candidates.push(['bat', 2]);
         if (skeletonCount < 4) candidates.push(['skeleton', 3]);
-        if (slimeCount < 2) candidates.push(['slime', 1]);
+        if (slimeCount < 2) candidates.push(['slime', biome === 'swamp' ? 5 : 1]);
         if (enderCount < 1) candidates.push(['enderman', 1]);
       }
     } else if (dim === 'end') {
@@ -1063,7 +1064,7 @@ export class MobManager {
         return;
       }
       // Passive dyr + ulv: græs/sand/sne i dagslys
-      if (groundId !== B.GRASS && groundId !== B.SAND && groundId !== B.SNOW_GRASS) continue;
+      if (groundId !== B.GRASS && groundId !== B.SAND && groundId !== B.SNOW_GRASS && groundId !== B.PODZOL && groundId !== B.COARSE_DIRT && groundId !== B.MYCELIUM) continue;
       if (light < 9) continue; // dyr kun i dagslys
       if (type === 'wolf' && groundId === B.SAND) continue;
       this.mobs.push(new Mob(type, wx + 0.5, sy + 1.02, wz + 0.5));

@@ -6,7 +6,7 @@ import { Player } from './player.js';
 import { Inventory } from './inventory.js';
 import { generateMeshData, CHUNK, WORLD_H } from './chunk.js';
 import { buildAtlas } from './textures.js';
-import { BLOCKS, B, CREATIVE_BLOCKS } from './blocks.js';
+import { BLOCKS, B, CREATIVE_BLOCKS, BIOME_BLOCK_IDS } from './blocks.js';
 import { vec3 } from './math.js';
 import { MobManager, Mob, rayAABB, MOB_TYPES, serializeMob, deserializeMob, mobDropCount } from './mobs.js';
 import { matchRecipe, consumeGrid, SMELTING, FUELS, RECIPES } from './recipes.js';
@@ -817,6 +817,49 @@ export function runTests(game) {
     }
     return w;
   };
+
+  test('Biomer: ti deterministiske biomer med forskellige overflader', () => {
+    const found = new Set();
+    for (let seed = 1; seed <= 12; seed++) {
+      const gen = new World(seed).gen;
+      for (let x = -512; x <= 512; x += 32) for (let z = -512; z <= 512; z += 32) {
+        const biome = gen.biomeAt(x, z);
+        found.add(biome);
+        assert(biome === gen.biomeAt(x, z), 'biomeAt skal være deterministisk');
+      }
+    }
+    for (const biome of ['plains', 'forest', 'desert', 'snow', 'jungle', 'taiga', 'snowy_taiga', 'savanna', 'swamp', 'badlands'])
+      assert(found.has(biome), 'biomet skal forekomme i samplet: ' + biome);
+    const gen = new World(42).gen;
+    assert(gen.topBlock('desert', 35) === B.SAND && gen.topBlock('badlands', 35) === B.ORANGE_TERRACOTTA && gen.topBlock('snowy_taiga', 35) === B.SNOW_GRASS, 'biomer skal have deres egne overfladeblokke');
+  });
+
+  test('Biome-blokke: teksturer, trævarianter og plankeopskrifter', () => {
+    for (const id of BIOME_BLOCK_IDS) {
+      assert(BLOCKS[id] && tileIndex[BLOCKS[id].tiles.top] !== undefined, 'mangler biome-tekstur: ' + id);
+      assert(CREATIVE_BLOCKS.includes(id) && !ITEMS[id], 'biome-blokke skal være kreative og uden ID-kollision: ' + id);
+    }
+    const variants = [
+      ['jungle', B.JUNGLE_LOG, B.JUNGLE_LEAVES],
+      ['spruce', B.SPRUCE_LOG, B.SPRUCE_LEAVES],
+      ['acacia', B.ACACIA_LOG, B.ACACIA_LEAVES],
+      ['swamp', B.SWAMP_LOG, B.SWAMP_LEAVES],
+    ];
+    for (let i = 0; i < variants.length; i++) {
+      const [variant, log, leaves] = variants[i];
+      const w = flatMobWorld(8200 + i), chunk = w.getChunk(0, 0);
+      w.gen.placeTree(chunk, 8, 40, 8, makeRNG(42), variant);
+      let logs = 0, leafCount = 0;
+      for (let x = 0; x < CHUNK; x++) for (let z = 0; z < CHUNK; z++) for (let y = 40; y < 70; y++) {
+        if (chunk.get(x, y, z) === log) logs++;
+        if (chunk.get(x, y, z) === leaves) leafCount++;
+      }
+      assert(logs > 0 && leafCount > 0, variant + ' skal generere både stamme og blade');
+      const recipe = matchRecipe([{ id: log, count: 1 }], 2);
+      assert(recipe && recipe.result === B.PLANKS && recipe.count === 4, variant + '-stamme skal give fire planker');
+    }
+  });
+
   const mockMobGame = (w, day = 0.1) => ({
     world: w, dim: 'overworld', elapsed: 0, sky: { day }, sfx: null,
     player: {
@@ -1688,7 +1731,7 @@ export function runTests(game) {
 
   test('Enchanting: registry, opskrifter, tilbud og 15-bookshelf-cap', () => {
     assert(B.ENCHANTING_TABLE === 235 && B.IRON_BLOCK === 239 && I.LAPIS_LAZULI === 270 && I.LEATHER_BOOTS === 275, 'nye ID-er');
-    assert(RECIPES.length === 116, '104 gamle + 12 armor-opskrifter: ' + RECIPES.length);
+    assert(RECIPES.length === 120, '104 gamle + 16 nye opskrifter: ' + RECIPES.length);
     for (const id of [B.ENCHANTING_TABLE, B.ANVIL, B.LAPIS_ORE, B.LAPIS_BLOCK, B.IRON_BLOCK])
       assert(BLOCKS[id] && tileIndex[BLOCKS[id].tiles.top] !== undefined, 'mangler tekstur: ' + id);
     const P = id => ({ id, count: 1 });
@@ -2330,7 +2373,7 @@ export function runTests(game) {
     const P = id => ({ id, count: 1 }), G = P(B.GLASS);
     const recipe = [G, G, G, G, P(I.EYE_OF_ENDER), G, G, P(I.GHAST_TEAR), G];
     assert(matchRecipe(recipe, 3)?.result === B.END_CRYSTAL, 'end-crystal-opskrift');
-    assert(RECIPES.length === 116, 'structure-opskriftstæller');
+    assert(RECIPES.length === 120, 'structure-opskriftstæller');
     // Gamle saves gemmer unlocked som indekser. Den nye opskrift skal derfor
     // ligge sidst, så v4/v5-saves ikke pludselig låser andre opskrifter op.
     assert(RECIPES[76]?.result === B.DIORITE && RECIPES[77]?.result === B.ANDESITE &&

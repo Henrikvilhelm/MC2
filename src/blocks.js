@@ -22,6 +22,11 @@ export const B = {
   PURPUR_BLOCK: 83, PRISMARINE: 84, SEA_LANTERN: 85, BOOKSHELF: 86,
   BONE_BLOCK: 87, HAY_BALE: 88, SLIME_BLOCK: 89, HONEY_BLOCK: 90,
   NOTE_BLOCK: 91, MAGMA_BLOCK: 92, BEE_NEST: 93, BEE_NEST_EMPTY: 94,
+  PODZOL: 147, MYCELIUM: 148,
+  JUNGLE_LOG: 149, JUNGLE_LEAVES: 150, SPRUCE_LOG: 151, SPRUCE_LEAVES: 152,
+  ACACIA_LOG: 153, ACACIA_LEAVES: 154, SWAMP_LOG: 155, SWAMP_LEAVES: 156,
+  ORANGE_TERRACOTTA: 157, RED_TERRACOTTA: 158, YELLOW_TERRACOTTA: 159,
+  MOSSY_COBBLE: 160, COARSE_DIRT: 161,
   // Fælles blok/item-namespace: publicerede items slutter ved 195.
   // Nye blokke starter derfor ved 196; getItemDef slår registry op før ID-interval.
   FARMLAND: 196, FARMLAND_WET: 197,
@@ -71,7 +76,7 @@ def(B.STONE, 'Sten', { tiles: { top: 'stone' }, hardness: 2.2, drop: B.COBBLE, t
 def(B.COBBLE, 'Brosten', { tiles: { top: 'cobblestone' }, hardness: 2.2, toolKind: 'pickaxe', toolRequired: 'pickaxe' });
 def(B.SAND, 'Sand', { tiles: { top: 'sand' }, hardness: 0.5, toolKind: 'shovel' });
 def(B.LOG, 'Eg træstamme', { tiles: { top: 'log_top', side: 'log_side', bottom: 'log_top' }, hardness: 1.8, toolKind: 'axe' });
-def(B.LEAVES, 'Blade', { tiles: { top: 'leaves' }, hardness: 0.25, drop: 0, opaque: false, lightAtten: 2, dropAlt: { id: 134, chance: 0.08 }, dropAlts: [{ id: 137, chance: 0.12 }] });
+def(B.LEAVES, 'Blade', { tiles: { top: 'leaves' }, hardness: 0.25, drop: 0, opaque: false, lightAtten: 2, leaves: true, dropAlt: { id: 134, chance: 0.08 }, dropAlts: [{ id: 137, chance: 0.12 }] });
 def(B.WATER, 'Vand', {
   tiles: { top: 'water' }, solid: false, opaque: false, aoSolid: false, liquid: true, pass: 'water',
   lightAtten: 3, hardness: Infinity, drop: 0, targetable: false,
@@ -313,6 +318,33 @@ def(B.BEE_NEST_EMPTY, 'Bistade (tom)', {
   hardness: 0.6, toolKind: 'axe', interactive: 'bee_nest_empty', drop: B.BEE_NEST, placeable: false,
 });
 
+def(B.PODZOL, 'Podzol', { tiles: { top: 'podzol_top', side: 'podzol_side', bottom: 'dirt' }, hardness: 0.5, toolKind: 'shovel', drop: B.DIRT });
+def(B.MYCELIUM, 'Mycelium', { tiles: { top: 'mycelium_top', side: 'mycelium_side', bottom: 'dirt' }, hardness: 0.5, toolKind: 'shovel', drop: B.DIRT });
+def(B.COARSE_DIRT, 'Grov jord', { tiles: { top: 'coarse_dirt' }, hardness: 0.5, toolKind: 'shovel' });
+def(B.MOSSY_COBBLE, 'Mosset brosten', { tiles: { top: 'mossy_cobble' }, hardness: 2.2, toolKind: 'pickaxe', toolRequired: 'pickaxe' });
+for (const [key, name] of [['JUNGLE', 'Jungle'], ['SPRUCE', 'Gran'], ['ACACIA', 'Akacie'], ['SWAMP', 'Sumpe']]) {
+  const log = B[`${key}_LOG`], leaves = B[`${key}_LEAVES`], tile = key.toLowerCase();
+  def(log, `${name}-stamme`, {
+    tiles: { top: `${tile}_log_top`, side: `${tile}_log_side`, bottom: `${tile}_log_top` },
+    hardness: 1.8, toolKind: 'axe',
+  });
+  def(leaves, `${name}-blade`, {
+    tiles: { top: `${tile}_leaves` }, hardness: 0.25, drop: 0, opaque: false,
+    lightAtten: 2, leaves: true, dropAlt: { id: 100, chance: 0.02 },
+  });
+}
+for (const [key, name, tile] of [['ORANGE', 'Orange', 'orange_terracotta'], ['RED', 'Rød', 'red_terracotta'], ['YELLOW', 'Gul', 'yellow_terracotta']]) {
+  def(B[`${key}_TERRACOTTA`], `${name} terracotta`, {
+    tiles: { top: tile }, hardness: 2.5, toolKind: 'pickaxe', toolRequired: 'pickaxe',
+  });
+}
+export const BIOME_BLOCK_IDS = [
+  B.PODZOL, B.MYCELIUM, B.COARSE_DIRT, B.MOSSY_COBBLE,
+  B.JUNGLE_LOG, B.JUNGLE_LEAVES, B.SPRUCE_LOG, B.SPRUCE_LEAVES,
+  B.ACACIA_LOG, B.ACACIA_LEAVES, B.SWAMP_LOG, B.SWAMP_LEAVES,
+  B.ORANGE_TERRACOTTA, B.RED_TERRACOTTA, B.YELLOW_TERRACOTTA,
+];
+
 // ---- Landbrug (ID 196-221) ----
 // Farmland er en fuld kollisionsblok i MC2; våd/tør tilstand er separate ID'er,
 // så både hydration og crop-stadier overlever almindelig save/load af edits.
@@ -454,7 +486,7 @@ export const CREATIVE_BLOCKS = [
   B.FARMLAND, B.BREWING_STAND, B.SUGAR_CANE, B.MELON,
   B.ENCHANTING_TABLE, B.ANVIL, B.LAPIS_ORE, B.LAPIS_BLOCK, B.IRON_BLOCK,
   B.COMPARATOR, B.OBSERVER, B.PISTON, B.STICKY_PISTON,
-  B.END_PORTAL_FRAME, B.END_CRYSTAL,
+  B.END_PORTAL_FRAME, B.END_CRYSTAL, ...BIOME_BLOCK_IDS,
 ];
 
 // Redstone-komponenter (registreres i world.redstoneComponents)

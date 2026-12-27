@@ -151,6 +151,7 @@ for (const [material, ids] of ARMOR_RECIPE_SETS) {
   shaped(['MMM', 'M.M', 'M.M'], { M: material }, ids.leggings);
   shaped(['M.M', 'M.M'], { M: material }, ids.boots);
 }
+for (const log of [B.JUNGLE_LOG, B.SPRUCE_LOG, B.ACACIA_LOG, B.SWAMP_LOG]) shapeless([log], B.PLANKS, 4);
 
 // ---- Smelting (ovn) ----
 // SMELTING[inputId] = { result, count } · FUELS[id] = brændetid i sekunder

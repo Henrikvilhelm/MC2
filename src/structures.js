@@ -27,7 +27,7 @@ export function getVillageCenter(gen) {
     const x = bx + dx, z = bz + dz;
     const biome = gen.biomeAt(x, z), y = gen.heightAt(x, z, biome);
     const top = gen.topBlock(biome, y);
-    if (y > SEA_LEVEL + 1 && y < WORLD_H - 10 && (top === B.GRASS || top === B.SAND || top === B.SNOW_GRASS)) {
+    if (y > SEA_LEVEL + 1 && y < WORLD_H - 10 && (top === B.GRASS || top === B.SAND || top === B.SNOW_GRASS || top === B.ORANGE_TERRACOTTA || top === B.PODZOL || top === B.COARSE_DIRT)) {
       gen._villageCenter = { x, y, z, biome };
       return gen._villageCenter;
     }
@@ -101,7 +101,9 @@ function house(gen, chunk, v, cx, cz, index) {
 }
 
 function placeVillage(gen, chunk, v) {
-  const ground = v.biome === 'desert' ? B.SAND : v.biome === 'snow' ? B.SNOW_GRASS : B.GRASS;
+  const ground = v.biome === 'desert' ? B.SAND
+    : v.biome === 'snow' || v.biome === 'snowy_taiga' ? B.SNOW_GRASS
+    : v.biome === 'badlands' ? B.ORANGE_TERRACOTTA : B.GRASS;
   // Flad landsbyplatte og krydsende stier.
   for (let dx = -10; dx <= 10; dx++) {
     for (let dz = -10; dz <= 10; dz++) {

@@ -1,6 +1,6 @@
 // ui.js — al DOM-baseret UI: hotbar, hjerter, inventory, menuer, debug, toast
 
-import { BLOCKS, B } from './blocks.js';
+import { BLOCKS, B, BIOME_BLOCK_IDS } from './blocks.js';
 import { drawBlockIcon } from './textures.js';
 import { HOTBAR_SIZE, STORAGE_SIZE, MAX_STACK } from './inventory.js';
 import { getItemDef, drawItemIcon, I, ITEMS, toolMaxDur, ARMOR_ITEM_IDS } from './items.js';
@@ -34,7 +34,7 @@ const HUNGER_PX = [
 // Splash-tekster til hovedmenuen (som Minecrafts gule roterede tekst)
 const SPLASHES = [
   'Nu med TNT!', '100% procedurel!', 'Ingen build-step!', 'WebGL2 power!',
-  'Også med redstone!', 'Free look!', '101 tests bestået!', 'Nu med Vibrant Visuals!', 'Nu med landbrug!', 'Nu med brygning!', 'Nu med pistons!', 'Nu med strongholds!',
+  'Også med redstone!', 'Free look!', '103 tests bestået!', 'Nu med Vibrant Visuals!', 'Nu med landbrug!', 'Nu med brygning!', 'Nu med pistons!', 'Nu med strongholds!',
   'Nu med enchanting!', 'Ambolten virker!', 'Blokken er større!', 'Husk at spise!', 'Nether venter!', 'Crafting since 2025!',
   'Armen er 3D!', 'Lavet fra bunden!', 'Ingen eksterne assets!',
 ];
@@ -48,6 +48,7 @@ const CREATIVE_TABS = [
       B.SMOOTH_STONE, B.ANDESITE, B.DIORITE, B.GRANITE, B.DEEPSLATE, B.TUFF, B.CALCITE,
       B.CLAY, B.TERRACOTTA, B.CONCRETE, B.QUARTZ_BLOCK, B.NETHER_BRICKS, B.RED_NETHER_BRICKS,
       B.PURPUR_BLOCK, B.PRISMARINE, B.BONE_BLOCK, B.HAY_BALE, B.SLIME_BLOCK, B.HONEY_BLOCK, B.MAGMA_BLOCK,
+      ...BIOME_BLOCK_IDS,
     ],
   },
   {

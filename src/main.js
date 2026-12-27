@@ -804,8 +804,8 @@ class Game {
         }
         // Saks på blade giver hele blokken (og slider saksen)
         const heldStack = this.inventory.selectedItem();
-        const usedShears = id === B.LEAVES && heldStack && heldStack.id === I.SHEARS;
-        if (usedShears) { dropId = B.LEAVES; count = 1; }
+        const usedShears = def.leaves && heldStack && heldStack.id === I.SHEARS;
+        if (usedShears) { dropId = id; count = 1; }
         if (dropId) {
           this.inventory.addItem(dropId, count);
           this.sfx.pickup();
@@ -1646,7 +1646,7 @@ class Game {
       if (w.timer <= 0) {
         if (w.mode === 'clear') {
           const biome = this.world.gen.biomeAt(Math.floor(this.player.pos[0]), Math.floor(this.player.pos[2]));
-          w.mode = biome === 'snow' ? 'snow' : 'rain';
+          w.mode = biome === 'snow' || biome === 'snowy_taiga' ? 'snow' : 'rain';
           w.timer = 45 + Math.random() * 75;
           this.ui.toastMsg(w.mode === 'snow' ? 'Det sneer...' : 'Det regner...');
         } else {
