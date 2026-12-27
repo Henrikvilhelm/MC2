@@ -306,6 +306,18 @@ const PAINTERS = {
     p.rect(6, 0, 9, 1, C(255, 220, 90));       // gnist
     p.set(7, 0, C(255, 255, 200)); p.set(9, 1, C(255, 160, 40));
   },
+  // ---- Spiller-arm (first person) ----
+  arm_sleeve: (p) => {
+    p.fill(C(0, 148, 148)); p.vary(0.05);       // turkis trøje (Steve-stil)
+    p.rect(0, 0, 15, 1, C(0, 115, 115));        // skulder-skygge
+    p.rect(0, 14, 15, 15, C(0, 125, 125));      // ærme-kant
+    p.speckle(null, 8, [C(0, 130, 130), C(25, 168, 168)]);
+  },
+  arm_skin: (p) => {
+    p.fill(C(199, 143, 110)); p.vary(0.04);     // hudtone
+    p.speckle(null, 6, [C(182, 127, 97), C(215, 159, 125)]);
+    p.rect(0, 13, 15, 15, C(172, 120, 92));     // skygge ved håndled
+  },
   torch: (p) => {
     p.fill(C(0, 0, 0, 0));
     p.rect(7, 6, 8, 15, C(120, 88, 52)); p.rect(7, 6, 7, 15, C(100, 72, 42));

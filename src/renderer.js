@@ -5,6 +5,7 @@ import { mat4, vec3, clamp, lerp, smoothstep } from './math.js';
 import { createProgram, createTexture } from './glutil.js';
 import { CHUNK, WORLD_H, FACES } from './chunk.js';
 import { BLOCKS } from './blocks.js';
+import { getItemDef, drawItemIcon } from './items.js';
 import { tileUV, ATLAS_COLS } from './textures.js';
 import { makeRNG } from './noise.js';
 
@@ -616,6 +617,71 @@ export class Renderer {
   }
 
   // Mob-del mesh (cachet pr. type+del)
+  // Upload cube-data (6 floats/vertex: pos3, uv2, shade1) som mesh
+  makeCubeMesh(data) {
+    const gl = this.gl;
+    const vao = gl.createVertexArray();
+    gl.bindVertexArray(vao);
+    const vbo = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
+    gl.bufferData(gl.ARRAY_BUFFER, data.verts, gl.STATIC_DRAW);
+    const ibo = gl.createBuffer();
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ibo);
+    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, data.idx, gl.STATIC_DRAW);
+    gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 24, 0);
+    gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 2, gl.FLOAT, false, 24, 12);
+    gl.enableVertexAttribArray(2); gl.vertexAttribPointer(2, 1, gl.FLOAT, false, 24, 20);
+    gl.bindVertexArray(null);
+    return { vao, count: data.idx.length };
+  }
+
+  // Spiller-arm: ærme + hud (to kuber med atlas-tiles)
+  getArmMeshes() {
+    if (this._armMeshes) return this._armMeshes;
+    const ti = this.atlas.tileIndex;
+    const sleeve = ti['arm_sleeve'] ?? 0;
+    const skin = ti['arm_skin'] ?? 0;
+    this._armMeshes = {
+      sleeve: this.makeCubeMesh(buildCubeData({ top: sleeve, side: sleeve, bottom: sleeve })),
+      skin: this.makeCubeMesh(buildCubeData({ top: skin, side: skin, bottom: skin })),
+    };
+    return this._armMeshes;
+  }
+
+  // Item-ikon som tekstureret quad til hånden (cache pr. item-id)
+  getItemQuad(itemId) {
+    if (!this._itemQuads) this._itemQuads = new Map();
+    if (this._itemQuads.has(itemId)) return this._itemQuads.get(itemId);
+    const gl = this.gl;
+    const cv = document.createElement('canvas');
+    cv.width = cv.height = 48;
+    drawItemIcon(cv, getItemDef(itemId));
+    const tex = createTexture(gl, cv, { nearest: true });
+    // Quad i XY-planet, vendt mod +Z; UV så ikonet står rigtigt (canvas top = v0)
+    const verts = new Float32Array([
+      -0.5, -0.5, 0, 0, 1, 1,
+       0.5, -0.5, 0, 1, 1, 1,
+       0.5,  0.5, 0, 1, 0, 1,
+      -0.5,  0.5, 0, 0, 0, 1,
+    ]);
+    const idx = new Uint16Array([0, 1, 2, 0, 2, 3]);
+    const vao = gl.createVertexArray();
+    gl.bindVertexArray(vao);
+    const vbo = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
+    gl.bufferData(gl.ARRAY_BUFFER, verts, gl.STATIC_DRAW);
+    const ibo = gl.createBuffer();
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ibo);
+    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, idx, gl.STATIC_DRAW);
+    gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 24, 0);
+    gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 2, gl.FLOAT, false, 24, 12);
+    gl.enableVertexAttribArray(2); gl.vertexAttribPointer(2, 1, gl.FLOAT, false, 24, 20);
+    gl.bindVertexArray(null);
+    const quad = { tex, vao, count: 6 };
+    this._itemQuads.set(itemId, quad);
+    return quad;
+  }
+
   getMobMesh(mobType, partIndex, part) {
     const key = 'mob:' + mobType + ':' + partIndex;
     if (this.cubeCache.has(key)) return this.cubeCache.get(key);
@@ -1120,15 +1186,11 @@ export class Renderer {
       gl.disable(gl.BLEND);
     }
 
-    // --- Hånd med valgt blok (items vises som 2D-ikon i HUD, se ui.js) ---
+    // --- Hånd: arm ved ingenting/items, større blok uden arm ved blokke ---
     const item = game.inventory.selectedItem();
-    if (item && item.id < 100 && BLOCKS[item.id] && !this.thirdPerson && game.state === 'playing') {
+    if (!this.thirdPerson && game.state === 'playing') {
       const cup = this.cubeProg;
-      const mesh = this.getBlockCube(item.id);
       gl.useProgram(cup.prog);
-      gl.activeTexture(gl.TEXTURE0);
-      gl.bindTexture(gl.TEXTURE_2D, this.atlasTex);
-      gl.uniform1i(cup.uniforms.uAtlas, 0);
       gl.disable(gl.DEPTH_TEST);
       gl.enable(gl.BLEND);
       gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
@@ -1136,19 +1198,72 @@ export class Renderer {
       const ortho = mat4.create();
       mat4.ortho(ortho, -a, a, -1, 1, 0.01, 10);
       gl.uniformMatrix4fv(cup.uniforms.uViewProj, false, ortho);
-      const s = Math.sin(player.swing * Math.PI);
-      const model = mat4.create();
-      mat4.translate(model, model, 0.60 * a / 1.4, -0.40 + s * 0.10, -1.5);
-      mat4.rotateX(model, model, 0.38);
-      mat4.rotateY(model, model, -0.68 + s * 0.30);
-      mat4.rotateZ(model, model, 0.10 + s * 0.55);
-      mat4.scale(model, model, 0.25, 0.25, 0.25);
-      gl.uniformMatrix4fv(cup.uniforms.uModel, false, model);
       gl.uniform1f(cup.uniforms.uBrightness, 0.55 + 0.45 * day);
       gl.uniform1f(cup.uniforms.uAlpha, 1);
       gl.uniform1f(cup.uniforms.uFogEnabled, 0);
-      gl.bindVertexArray(mesh.vao);
-      gl.drawElements(gl.TRIANGLES, mesh.count, gl.UNSIGNED_SHORT, 0);
+      gl.uniform1f(cup.uniforms.uHurt, 0);
+      const s = Math.sin(player.swing * Math.PI);
+      const isBlock = item && item.id < 100 && BLOCKS[item.id] && item.id !== 0;
+
+      if (isBlock) {
+        // BLOK: ingen arm — blokken vises STØRRE end før
+        gl.activeTexture(gl.TEXTURE0);
+        gl.bindTexture(gl.TEXTURE_2D, this.atlasTex);
+        gl.uniform1i(cup.uniforms.uAtlas, 0);
+        const mesh = this.getBlockCube(item.id);
+        const model = mat4.create();
+        mat4.translate(model, model, 0.58 * a / 1.4, -0.38 + s * 0.12, -1.5);
+        mat4.rotateX(model, model, 0.32);
+        mat4.rotateY(model, model, -0.62 + s * 0.35);
+        mat4.rotateZ(model, model, 0.08 + s * 0.5);
+        mat4.scale(model, model, 0.42, 0.42, 0.42);
+        gl.uniformMatrix4fv(cup.uniforms.uModel, false, model);
+        gl.bindVertexArray(mesh.vao);
+        gl.drawElements(gl.TRIANGLES, mesh.count, gl.UNSIGNED_SHORT, 0);
+      } else {
+        // ARM (når man holder ingenting eller et item/tool)
+        gl.activeTexture(gl.TEXTURE0);
+        gl.bindTexture(gl.TEXTURE_2D, this.atlasTex);
+        gl.uniform1i(cup.uniforms.uAtlas, 0);
+        const arm = this.getArmMeshes();
+        // Arm-rod: nederst til højre; hånden peger op mod venstre; swing ved mining
+        const root = mat4.create();
+        mat4.translate(root, root, 0.50 * a / 1.4, -0.88 + s * 0.12, -1.4);
+        mat4.rotateZ(root, root, 0.38 + s * 0.25);
+        mat4.rotateX(root, root, -0.25 + s * 0.85);
+        mat4.rotateY(root, root, 0.25);
+        // Ærme (nederste del — går ud af skærmen forneden)
+        let m = mat4.create();
+        mat4.copy(m, root);
+        mat4.translate(m, m, 0, -0.20, 0);
+        mat4.scale(m, m, 0.27, 0.40, 0.27);
+        gl.uniformMatrix4fv(cup.uniforms.uModel, false, m);
+        gl.bindVertexArray(arm.sleeve.vao);
+        gl.drawElements(gl.TRIANGLES, arm.sleeve.count, gl.UNSIGNED_SHORT, 0);
+        // Hud (underarm + hånd øverst)
+        m = mat4.create();
+        mat4.copy(m, root);
+        mat4.translate(m, m, 0, 0.23, 0);
+        mat4.scale(m, m, 0.25, 0.46, 0.25);
+        gl.uniformMatrix4fv(cup.uniforms.uModel, false, m);
+        gl.bindVertexArray(arm.skin.vao);
+        gl.drawElements(gl.TRIANGLES, arm.skin.count, gl.UNSIGNED_SHORT, 0);
+        // Item/tool i hånden (over næven)
+        if (item && item.id >= 100) {
+          const q = this.getItemQuad(item.id);
+          gl.bindTexture(gl.TEXTURE_2D, q.tex);
+          m = mat4.create();
+          mat4.copy(m, root);
+          mat4.translate(m, m, 0, 0.62, 0.08);
+          mat4.rotateX(m, m, 0.25);
+          mat4.rotateZ(m, m, -0.35);
+          mat4.scale(m, m, 0.60, 0.60, 0.60);
+          gl.uniformMatrix4fv(cup.uniforms.uModel, false, m);
+          gl.bindVertexArray(q.vao);
+          gl.drawElements(gl.TRIANGLES, q.count, gl.UNSIGNED_SHORT, 0);
+          gl.bindTexture(gl.TEXTURE_2D, this.atlasTex);
+        }
+      }
       gl.enable(gl.DEPTH_TEST);
       gl.disable(gl.BLEND);
     }

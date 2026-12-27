@@ -209,18 +209,9 @@ export class UI {
 
   // Hånd-item: 2D-ikon for items (blokke renderes som 3D-kube af renderer)
   updateHand() {
+    // 2D-håndikonet er erstattet af 3D-arm + item-quad i renderer.js
     const hand = document.getElementById('handitem');
-    if (!hand) return;
-    const item = this.game.inventory ? this.game.inventory.selectedItem() : null;
-    const show = item && this.game.state === 'playing' &&
-      !(this.game.renderer && this.game.renderer.thirdPerson) &&
-      !getItemDef(item.id).isBlock;
-    hand.classList.toggle('hidden', !show);
-    if (show) {
-      const ctx = hand.getContext('2d');
-      ctx.clearRect(0, 0, 96, 96);
-      drawItemIcon(hand, getItemDef(item.id));
-    }
+    if (hand) hand.classList.add('hidden');
   }
 
   setHandSwing(s) {
