@@ -88,6 +88,10 @@ class Game {
 
     try {
       this.renderer = new Renderer(this.canvas, this.atlas);
+      // Vibrant Visuals: URL-param > gemt indstilling > fra
+      let vib = this.params.has('vibrant');
+      if (!vib) { try { vib = localStorage.getItem('mc2-vibrant') === '1'; } catch (e) {} }
+      this.setVibrant(vib, true);
     } catch (e) {
       this.renderer = null;
       console.warn('Renderer kunne ikke startes:', e.message);
@@ -317,6 +321,16 @@ class Game {
     return saveGame(this);
   }
 
+  // ---- Vibrant Visuals (grafik-tilstand) ----
+  setVibrant(on, silent = false) {
+    this.vibrant = !!on;
+    if (this.renderer) this.renderer.vibrant = this.vibrant;
+    try { localStorage.setItem('mc2-vibrant', this.vibrant ? '1' : '0'); } catch (e) {}
+    const cb = document.getElementById('inp-vibrant');
+    if (cb) cb.checked = this.vibrant;
+    if (!silent) this.ui.toastMsg('Vibrant Visuals: ' + (this.vibrant ? 'TIL' : 'FRA'));
+  }
+
   // ---- Input ----
   requestLock() {
     if (this.params.has('play') || this.params.has('test')) return;
@@ -350,6 +364,7 @@ class Game {
         this.ui.toastMsg(this.player.flying ? 'Flyvning: TIL' : 'Flyvning: FRA');
       }
       else if (e.code === 'KeyV') { if (this.renderer) this.renderer.thirdPerson = !this.renderer.thirdPerson; }
+      else if (e.code === 'KeyG') { this.setVibrant(!this.vibrant); }
       else if (e.code === 'Escape' && this.state === 'inventory') { this.toggleInventory(); }
       else if (e.code === 'Escape' && this.state === 'playing' && !this.locked) { this.pause(); }
       else if (/^Digit[1-9]$/.test(e.code) && this.inventory) {

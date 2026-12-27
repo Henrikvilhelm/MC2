@@ -37,6 +37,7 @@ Det kan også hosts gratis på GitHub Pages, Netlify, Cloudflare Pages osv. — 
 | Højre klik på crafting-bord | Åbn 3×3-crafting |
 | F3 | Debug-info (FPS, koordinater, biome m.m.) |
 | V | 1./3. persons-perspektiv |
+| G | **Vibrant Visuals** til/fra (bloom, solstråler, bedre vand, farvegradering) |
 | Esc | Menu (gemmer automatisk) |
 
 ## Funktioner
@@ -52,6 +53,10 @@ Det kan også hosts gratis på GitHub Pages, Netlify, Cloudflare Pages osv. — 
 - **Ambient occlusion** og face-shading bagt ind i chunk-meshes
 - **Lys-motor**: skylight pr. kolonne + blok-lys der spreder sig med flood-fill (fakler, ovne og lamper oplyser rum)
 - **Frustum culling**, transparente render-passes til vand/glas/lava/portaler, alpha-testede blade og døre
+- **Vibrant Visuals** (G eller menu-afkrydsning, `?vibrant=1`): post-processing-pipeline med
+  **bloom** (bright-pass + separabel Gaussian blur), **solstråler** (radial blur mod solens
+  skærmposition), **farvegradering** (mætning, kontrast, vignette) og **forbedret vand**
+  (sol-specular + fresnel himmel-refleksion). Lava, glowstone, fakler og portaler gløder.
 
 ### Spiller og overlevelse
 - **Kreativ og survival**: flyvning, ødelæggelsestid pr. blok, drops, faldskade, hjerter
@@ -130,6 +135,7 @@ Andre nyttige URL-parametre:
 - `?play=1&seed=123&mode=survival&render=8` — start direkte uden menu
 - `?play=1&dim=nether` — start direkte i Nether (også `end`)
 - `?play=1&cam=x,y,z,yaw,pitch` — fast kamera (til screenshots)
+- `?vibrant=1` — start med Vibrant Visuals slået til
 - `?frames=N` — stop render-loopen efter N frames
 
 ## Ikke implementeret (endnu)

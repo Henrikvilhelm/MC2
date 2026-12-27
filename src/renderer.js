@@ -8,6 +8,88 @@ import { BLOCKS } from './blocks.js';
 import { tileUV, ATLAS_COLS } from './textures.js';
 import { makeRNG } from './noise.js';
 
+// ---- Vibrant Visuals: post-processing shaders ----
+const QUAD_VS = `#version 300 es
+layout(location=0) in vec2 aPos;
+out vec2 vUV;
+void main() { vUV = aPos * 0.5 + 0.5; gl_Position = vec4(aPos, 0.0, 1.0); }`;
+
+const BRIGHT_FS = `#version 300 es
+precision highp float;
+in vec2 vUV;
+uniform sampler2D uScene;
+uniform vec2 uTexel;
+uniform float uThreshold;
+out vec4 outColor;
+void main() {
+  vec3 c = texture(uScene, vUV + uTexel * vec2(-0.5, -0.5)).rgb
+         + texture(uScene, vUV + uTexel * vec2( 0.5, -0.5)).rgb
+         + texture(uScene, vUV + uTexel * vec2(-0.5,  0.5)).rgb
+         + texture(uScene, vUV + uTexel * vec2( 0.5,  0.5)).rgb;
+  c *= 0.25;
+  float luma = dot(c, vec3(0.299, 0.587, 0.114));
+  float knee = smoothstep(uThreshold, uThreshold + 0.28, luma);
+  outColor = vec4(c * knee, 1.0);
+}`;
+
+const BLUR_FS = `#version 300 es
+precision highp float;
+in vec2 vUV;
+uniform sampler2D uTex;
+uniform vec2 uDir;
+out vec4 outColor;
+void main() {
+  vec3 c = texture(uTex, vUV).rgb * 0.227027;
+  c += texture(uTex, vUV + uDir * 1.3846).rgb * 0.316216;
+  c += texture(uTex, vUV - uDir * 1.3846).rgb * 0.316216;
+  c += texture(uTex, vUV + uDir * 3.2308).rgb * 0.070270;
+  c += texture(uTex, vUV - uDir * 3.2308).rgb * 0.070270;
+  outColor = vec4(c, 1.0);
+}`;
+
+const COMPOSITE_FS = `#version 300 es
+precision highp float;
+in vec2 vUV;
+uniform sampler2D uScene;
+uniform sampler2D uBloom;
+uniform sampler2D uBright;
+uniform vec2 uSunUV;
+uniform float uSunVisible;
+uniform vec3 uSunColor;
+uniform float uBloomAmt;
+uniform float uShaftAmt;
+out vec4 outColor;
+void main() {
+  vec3 col = texture(uScene, vUV).rgb;
+  col += texture(uBloom, vUV).rgb * uBloomAmt;
+  // Solstråler: radial blur mod solens skærmposition fra bright-pass
+  if (uSunVisible > 0.5) {
+    vec2 delta = vUV - uSunUV;
+    float dist = length(delta);
+    vec2 stepv = delta / 24.0;
+    vec2 uv = vUV;
+    float decay = 1.0;
+    vec3 shafts = vec3(0.0);
+    for (int i = 0; i < 24; i++) {
+      uv -= stepv;
+      decay *= 0.955;
+      shafts += texture(uBright, clamp(uv, vec2(0.001), vec2(0.999))).rgb * decay;
+    }
+    shafts /= 24.0;
+    float mask = smoothstep(1.1, 0.05, dist);
+    col += shafts * uSunColor * uShaftAmt * mask;
+  }
+  // Farvegradering: mætning + kontrast
+  float luma = dot(col, vec3(0.299, 0.587, 0.114));
+  col = mix(vec3(luma), col, 1.16);
+  col = (col - 0.5) * 1.05 + 0.5;
+  // Vignette
+  vec2 q = vUV - 0.5;
+  float vig = 1.0 - 0.22 * pow(clamp(length(q) * 1.35, 0.0, 1.0), 2.4);
+  col *= vig;
+  outColor = vec4(clamp(col, 0.0, 1.0), 1.0);
+}`;
+
 const CHUNK_VS = `#version 300 es
 layout(location=0) in vec3 aPos;
 layout(location=1) in vec2 aUV;
@@ -38,6 +120,8 @@ uniform float uWave;     // bølge-hastighed (0 = ingen animation)
 uniform vec3 uTint;
 uniform float uTintAmt;
 uniform float uAlpha;
+uniform float uVibrant;  // 1 = Vibrant Visuals (vand-specular m.m.)
+uniform vec3 uSunDir;
 out vec4 outColor;
 void main() {
   vec2 uv = vUV;
@@ -52,6 +136,19 @@ void main() {
   br = mix(br, 1.0, vEm);
   vec3 col = tex.rgb * br;
   col = mix(col, uTint, uTintAmt);
+  // Vibrant Visuals: sol-glimt og himmel-refleksion på vand/lava/portaler
+  if (uVibrant > 0.5 && uWave > 0.001) {
+    vec3 viewDir = normalize(uCamPos - vWorld);
+    vec3 n = normalize(vec3(
+      sin(uTime * 1.6 * uWave + vWorld.x * 0.8 + vWorld.z * 0.5) * 0.10 * uWave,
+      1.0,
+      cos(uTime * 1.3 * uWave + vWorld.z * 0.7 + vWorld.x * 0.4) * 0.10 * uWave));
+    vec3 hv = normalize(uSunDir + viewDir);
+    float spec = pow(max(dot(n, hv), 0.0), 64.0);
+    float fres = pow(1.0 - max(dot(n, viewDir), 0.0), 3.0);
+    col += vec3(1.0, 0.95, 0.80) * spec * 0.85 * uDay;
+    col = mix(col, uFogColor * 1.15 + vec3(0.06), fres * 0.30);
+  }
   float dist = length(vWorld - uCamPos);
   float fog = smoothstep(uFogNear, uFogFar, dist);
   col = mix(col, uFogColor, fog);
@@ -359,6 +456,16 @@ export class Renderer {
     this.cubeProg = createProgram(gl, CUBE_VS, CUBE_FS, 'cube');
     this.cloudProg = createProgram(gl, CLOUD_VS, CLOUD_FS, 'cloud');
 
+    // Vibrant Visuals: post-processing
+    this.vibrant = false;
+    this.brightProg = createProgram(gl, QUAD_VS, BRIGHT_FS, 'bright');
+    this.blurProg = createProgram(gl, QUAD_VS, BLUR_FS, 'blur');
+    this.compProg = createProgram(gl, QUAD_VS, COMPOSITE_FS, 'composite');
+    this.quadVao = this.makeVao(new Float32Array([-1, -1, 3, -1, -1, 3]), 2);
+    this.sceneTarget = null; this.brightTarget = null; this.blurA = null; this.blurB = null;
+    this._postW = 0; this._postH = 0;
+    this._lastCam = null;
+
     // Statisk geometri
     this.skyVao = this.makeVao(new Float32Array([-1, -1, 3, -1, -1, 3]), 2);
     this.cloudVao = this.makeVao(new Float32Array([
@@ -581,7 +688,139 @@ export class Renderer {
   }
 
   // ---- Hoved-render ----
+  // ---- Vibrant Visuals: render-wrapper med post-processing ----
   render(game) {
+    if (!this.vibrant) { this.renderScene(game); return; }
+    this.resize();
+    this.ensurePostTargets();
+    const gl = this.gl;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, this.sceneTarget.fbo);
+    gl.viewport(0, 0, this.canvas.width, this.canvas.height);
+    this.renderScene(game);
+    this.postProcess(game);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  }
+
+  ensurePostTargets() {
+    const gl = this.gl;
+    const W = this.canvas.width, H = this.canvas.height;
+    if (this.sceneTarget && this._postW === W && this._postH === H) return;
+    this._postW = W; this._postH = H;
+    const del = (t) => {
+      if (!t) return;
+      gl.deleteFramebuffer(t.fbo);
+      gl.deleteTexture(t.tex);
+      if (t.rb) gl.deleteRenderbuffer(t.rb);
+    };
+    del(this.sceneTarget); del(this.brightTarget); del(this.blurA); del(this.blurB);
+    const mkTex = (w, h, depth) => {
+      const tex = gl.createTexture();
+      gl.bindTexture(gl.TEXTURE_2D, tex);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      const fbo = gl.createFramebuffer();
+      gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+      let rb = null;
+      if (depth) {
+        rb = gl.createRenderbuffer();
+        gl.bindRenderbuffer(gl.RENDERBUFFER, rb);
+        gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT24, w, h);
+        gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, rb);
+      }
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      return { fbo, tex, rb, w, h };
+    };
+    this.sceneTarget = mkTex(W, H, true);
+    const hw = Math.max(1, W >> 1), hh = Math.max(1, H >> 1);
+    this.brightTarget = mkTex(hw, hh, false);
+    this.blurA = mkTex(hw, hh, false);
+    this.blurB = mkTex(hw, hh, false);
+  }
+
+  postProcess(game) {
+    const gl = this.gl;
+    const W = this.canvas.width, H = this.canvas.height;
+    const cam = this._lastCam;
+    gl.disable(gl.DEPTH_TEST);
+    gl.disable(gl.BLEND);
+    gl.disable(gl.CULL_FACE);
+    gl.bindVertexArray(this.quadVao);
+
+    // 1) Bright-pass + downsample til halv opløsning
+    gl.bindFramebuffer(gl.FRAMEBUFFER, this.brightTarget.fbo);
+    gl.viewport(0, 0, this.brightTarget.w, this.brightTarget.h);
+    let p = this.brightProg;
+    gl.useProgram(p.prog);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, this.sceneTarget.tex);
+    gl.uniform1i(p.uniforms.uScene, 0);
+    gl.uniform2f(p.uniforms.uTexel, 1 / W, 1 / H);
+    gl.uniform1f(p.uniforms.uThreshold, 0.72);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+
+    // 2) Separerbar Gaussian blur (2 iterationer for bred bloom)
+    p = this.blurProg;
+    gl.useProgram(p.prog);
+    gl.uniform1i(p.uniforms.uTex, 0);
+    const blurPass = (src, dst, dx, dy) => {
+      gl.bindFramebuffer(gl.FRAMEBUFFER, dst.fbo);
+      gl.viewport(0, 0, dst.w, dst.h);
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, src.tex);
+      gl.uniform2f(p.uniforms.uDir, dx / src.w, dy / src.h);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+    };
+    blurPass(this.brightTarget, this.blurA, 1, 0);
+    blurPass(this.blurA, this.blurB, 0, 1);
+    blurPass(this.blurB, this.blurA, 2.5, 0);
+    blurPass(this.blurA, this.blurB, 0, 2.5);
+
+    // 3) Composite til skærmen: scene + bloom + solstråler + gradering
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.viewport(0, 0, W, H);
+    p = this.compProg;
+    gl.useProgram(p.prog);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, this.sceneTarget.tex);
+    gl.uniform1i(p.uniforms.uScene, 0);
+    gl.activeTexture(gl.TEXTURE1);
+    gl.bindTexture(gl.TEXTURE_2D, this.blurB.tex);
+    gl.uniform1i(p.uniforms.uBloom, 1);
+    gl.activeTexture(gl.TEXTURE2);
+    gl.bindTexture(gl.TEXTURE_2D, this.brightTarget.tex);
+    gl.uniform1i(p.uniforms.uBright, 2);
+
+    // Solens skærmposition (projicér camPos + sunDir * 500)
+    let sunUV = [0.5, 0.5], sunVisible = 0;
+    if (cam) {
+      const { camPos, sunDir, day, dimNum } = cam;
+      const sx = camPos[0] + sunDir[0] * 500, sy = camPos[1] + sunDir[1] * 500, sz = camPos[2] + sunDir[2] * 500;
+      const m = this.viewProj;
+      const cx = m[0] * sx + m[4] * sy + m[8] * sz + m[12];
+      const cy = m[1] * sx + m[5] * sy + m[9] * sz + m[13];
+      const cw = m[3] * sx + m[7] * sy + m[11] * sz + m[15];
+      if (cw > 0) {
+        const nx = cx / cw, ny = cy / cw;
+        sunUV = [nx * 0.5 + 0.5, ny * 0.5 + 0.5];
+        if (dimNum === 0 && day > 0.04 && sunDir[1] > -0.03 &&
+            nx > -1.5 && nx < 1.5 && ny > -1.5 && ny < 1.5) sunVisible = 1;
+      }
+    }
+    gl.uniform2f(p.uniforms.uSunUV, sunUV[0], sunUV[1]);
+    gl.uniform1f(p.uniforms.uSunVisible, sunVisible);
+    gl.uniform3f(p.uniforms.uSunColor, 1.0, 0.85, 0.60);
+    gl.uniform1f(p.uniforms.uBloomAmt, 0.55);
+    gl.uniform1f(p.uniforms.uShaftAmt, 0.55);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindVertexArray(null);
+  }
+
+  renderScene(game) {
     const gl = this.gl;
     const { world, player } = game;
     this.resize();
@@ -613,6 +852,7 @@ export class Renderer {
     const { sunDir, day, timeOfDay, fogNear, fogFar } = game.sky;
     const dimNum = game.dim === 'nether' ? 1 : game.dim === 'end' ? 2 : 0;
     const fogColor = skyHorizonColor(sunDir[1], day, dimNum);
+    this._lastCam = { camPos, sunDir, day, dimNum };
 
     gl.clearColor(fogColor[0], fogColor[1], fogColor[2], 1);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
@@ -652,6 +892,8 @@ export class Renderer {
     gl.uniform3f(cp.uniforms.uTint, 0, 0, 0);
     gl.uniform1f(cp.uniforms.uTintAmt, 0);
     gl.uniform1f(cp.uniforms.uAlpha, 1);
+    gl.uniform1f(cp.uniforms.uVibrant, this.vibrant ? 1 : 0);
+    gl.uniform3fv(cp.uniforms.uSunDir, sunDir);
 
     const pcx = Math.floor(player.pos[0] / CHUNK), pcz = Math.floor(player.pos[2] / CHUNK);
     const rd = game.renderDist;

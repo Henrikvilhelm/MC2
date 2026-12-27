@@ -122,6 +122,11 @@ export class UI {
       else this.toastMsg('Kunne ikke gemme');
     });
     this.el.btnNew.addEventListener('click', () => this.game.onNewWorldButton());
+    const vibCb = document.getElementById('inp-vibrant');
+    if (vibCb) {
+      vibCb.checked = !!this.game.vibrant;
+      vibCb.addEventListener('change', () => this.game.setVibrant(vibCb.checked));
+    }
 
     document.addEventListener('mousemove', (e) => {
       if (this.game.state === 'inventory') {
