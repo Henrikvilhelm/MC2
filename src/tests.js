@@ -1079,6 +1079,32 @@ export function runTests(game) {
     assert(idle.fuel === 0 && idle.slots[1].count === 1 && idle.slots[2].id === I.WATER_BOTTLE, 'ugyldigt arbejde må ikke bruge fuel');
   });
 
+  test('Brewing: redstone og glowstone ændrer varighed og niveau', () => {
+    assert(I.GLOWSTONE_DUST === 326 && BLOCKS[B.GLOWSTONE].drop === I.GLOWSTONE_DUST && BLOCKS[B.GLOWSTONE].dropCount === 4, 'glowstone dropper fire dust');
+    assert(brewedPotion(I.REDSTONE_DUST, I.POTION_SWIFTNESS) === I.POTION_SWIFTNESS_EXTENDED, 'redstone forlænger swiftness');
+    assert(brewedPotion(I.REDSTONE_DUST, I.POTION_FIRE_RESISTANCE) === I.POTION_FIRE_RESISTANCE_EXTENDED, 'redstone forlænger brandmodstand');
+    assert(brewedPotion(I.REDSTONE_DUST, I.POTION_POISON) === I.POTION_POISON_EXTENDED, 'redstone forlænger gift');
+    assert(brewedPotion(I.REDSTONE_DUST, I.POTION_REGENERATION) === I.POTION_REGENERATION_EXTENDED, 'redstone forlænger regenerering');
+    assert(brewedPotion(I.GLOWSTONE_DUST, I.POTION_HEALING) === I.POTION_HEALING_ENHANCED, 'glowstone forstærker healing');
+    assert(brewedPotion(I.GLOWSTONE_DUST, I.POTION_SWIFTNESS) === I.POTION_SWIFTNESS_ENHANCED, 'glowstone forstærker swiftness');
+    assert(brewedPotion(I.GLOWSTONE_DUST, I.POTION_POISON) === I.POTION_POISON_ENHANCED, 'glowstone forstærker gift');
+    assert(brewedPotion(I.GLOWSTONE_DUST, I.POTION_REGENERATION) === I.POTION_REGENERATION_ENHANCED, 'glowstone forstærker regenerering');
+    assert(brewedPotion(I.REDSTONE_DUST, I.POTION_HEALING) === null && brewedPotion(I.GLOWSTONE_DUST, I.POTION_FIRE_RESISTANCE) === null, 'ugyldige modifier-kombinationer skal afvises');
+    assert(brewedPotion(I.REDSTONE_DUST, I.POTION_SWIFTNESS_EXTENDED) === null && brewedPotion(I.GLOWSTONE_DUST, I.POTION_SWIFTNESS_ENHANCED) === null, 'modifiers må ikke kædes');
+    approx(getItemDef(I.POTION_SWIFTNESS_EXTENDED).potion.duration, 480, 1e-9, 'extended swiftness');
+    approx(getItemDef(I.POTION_SWIFTNESS_ENHANCED).potion.duration, 90, 1e-9, 'enhanced swiftness');
+    assert(getItemDef(I.POTION_SWIFTNESS_ENHANCED).potion.amplifier === 1 && getItemDef(I.POTION_HEALING_ENHANCED).potion.instantHeal === 8, 'enhanced niveau og Healing II');
+    approx(getItemDef(I.POTION_POISON_EXTENDED).potion.duration, 90, 1e-9, 'extended poison');
+    approx(getItemDef(I.POTION_REGENERATION_ENHANCED).potion.duration, 22.5, 1e-9, 'enhanced regeneration');
+    const P = id => ({ id, count: 1 });
+    assert(matchRecipe([P(I.GLOWSTONE_DUST), P(I.GLOWSTONE_DUST), P(I.GLOWSTONE_DUST), P(I.GLOWSTONE_DUST)], 2)?.result === B.GLOWSTONE, 'fire dust skal kunne craftes til glowstone');
+    const normal = new Player(flatMobWorld(6062)), enhanced = new Player(flatMobWorld(6063));
+    normal.mode = enhanced.mode = 'survival'; normal.health = enhanced.health = 10;
+    normal.applyEffect('regeneration', 45, 0); enhanced.applyEffect('regeneration', 22.5, 1);
+    normal.tickEffects(1.5); enhanced.tickEffects(1.5);
+    assert(normal.health === 10 && enhanced.health === 11, 'enhanced regeneration skal tikke hurtigere');
+  });
+
   test('Brewing: container og bryggetid overlever save-roundtrip', () => {
     const c = createContainer(B.BREWING_STAND);
     assert(c.kind === 'brewing' && c.slots.length === 5, 'brewing container skal have fem slots');
@@ -1824,7 +1850,7 @@ export function runTests(game) {
 
   test('Enchanting: registry, opskrifter, tilbud og 15-bookshelf-cap', () => {
     assert(B.ENCHANTING_TABLE === 235 && B.IRON_BLOCK === 239 && I.LAPIS_LAZULI === 270 && I.LEATHER_BOOTS === 275, 'nye ID-er');
-    assert(RECIPES.length === 126, '104 gamle + 22 nye opskrifter: ' + RECIPES.length);
+    assert(RECIPES.length === 127, '104 gamle + 23 nye opskrifter: ' + RECIPES.length);
     for (const id of [B.ENCHANTING_TABLE, B.ANVIL, B.LAPIS_ORE, B.LAPIS_BLOCK, B.IRON_BLOCK])
       assert(BLOCKS[id] && tileIndex[BLOCKS[id].tiles.top] !== undefined, 'mangler tekstur: ' + id);
     const P = id => ({ id, count: 1 });
@@ -2466,12 +2492,12 @@ export function runTests(game) {
     const P = id => ({ id, count: 1 }), G = P(B.GLASS);
     const recipe = [G, G, G, G, P(I.EYE_OF_ENDER), G, G, P(I.GHAST_TEAR), G];
     assert(matchRecipe(recipe, 3)?.result === B.END_CRYSTAL, 'end-crystal-opskrift');
-    assert(RECIPES.length === 126, 'structure-opskriftstæller');
+    assert(RECIPES.length === 127, 'structure-opskriftstæller');
     // Gamle saves gemmer unlocked som indekser. Den nye opskrift skal derfor
     // ligge sidst, så v4/v5-saves ikke pludselig låser andre opskrifter op.
     assert(RECIPES[76]?.result === B.DIORITE && RECIPES[77]?.result === B.ANDESITE &&
       RECIPES[102]?.result === I.MAGMA_CREAM && RECIPES[103]?.result === B.END_CRYSTAL &&
-      RECIPES[115]?.result === I.DIAMOND_BOOTS && RECIPES[125]?.result === I.PUMPKIN_PIE,
+      RECIPES[115]?.result === I.DIAMOND_BOOTS && RECIPES[125]?.result === I.PUMPKIN_PIE && RECIPES[126]?.result === B.GLOWSTONE,
       'nye opskrifter må ikke forskubbe gamle unlocked-indekser');
   });
 

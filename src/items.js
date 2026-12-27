@@ -35,7 +35,11 @@ export const I = {
   CHAINMAIL_HELMET: 289, CHAINMAIL_CHESTPLATE: 290, CHAINMAIL_LEGGINGS: 291, CHAINMAIL_BOOTS: 292,
   BEETROOT_SEEDS: 317, BEETROOT: 318, BEETROOT_SOUP: 319,
   MELON_SEEDS: 320, PUMPKIN_SEEDS: 321, PUMPKIN_PIE: 322,
-  POISONOUS_POTATO: 323, BOWL: 324, EGG: 325,
+  POISONOUS_POTATO: 323, BOWL: 324, EGG: 325, GLOWSTONE_DUST: 326,
+  POTION_SWIFTNESS_EXTENDED: 327, POTION_FIRE_RESISTANCE_EXTENDED: 328,
+  POTION_POISON_EXTENDED: 329, POTION_REGENERATION_EXTENDED: 330,
+  POTION_HEALING_ENHANCED: 331, POTION_SWIFTNESS_ENHANCED: 332,
+  POTION_POISON_ENHANCED: 333, POTION_REGENERATION_ENHANCED: 334,
 };
 
 export const TIERS = {
@@ -62,6 +66,7 @@ def(I.ENDER_PEARL, 'Ender-perle', { icon: 'pearl' });
 def(I.EYE_OF_ENDER, 'Eye of Ender', { icon: 'eye' });
 def(I.FLINT_STEEL, 'Flint & stål', { icon: 'flintsteel', stack: 1, repairItem: I.IRON_INGOT });
 def(I.REDSTONE_DUST, 'Redstone-støv', { icon: 'dust' });
+def(I.GLOWSTONE_DUST, 'Glowstone-støv', { icon: 'glowstone_dust' });
 
 // ---- Mad (food.hunger = hvor meget sult der genoprettes, 0-20) ----
 def(I.RAW_BEEF, 'Rå oksekød', { icon: 'meat', color: '#d96a6a', food: { hunger: 3 } });
@@ -139,6 +144,30 @@ def(I.POTION_POISON, 'Bryg af gift', {
 });
 def(I.POTION_REGENERATION, 'Bryg af regenerering', {
   icon: 'potion', color: '#ff6a8a', stack: 1, potion: { effect: 'regeneration', duration: 45, amplifier: 0 },
+});
+def(I.POTION_SWIFTNESS_EXTENDED, 'Forlænget bryg af hurtighed', {
+  icon: 'potion', color: '#7df0e4', stack: 1, potion: { effect: 'speed', duration: 480, amplifier: 0 },
+});
+def(I.POTION_FIRE_RESISTANCE_EXTENDED, 'Forlænget bryg af brandmodstand', {
+  icon: 'potion', color: '#ffb040', stack: 1, potion: { effect: 'fire_resistance', duration: 480, amplifier: 0 },
+});
+def(I.POTION_POISON_EXTENDED, 'Forlænget bryg af gift', {
+  icon: 'potion', color: '#a45ad8', stack: 1, potion: { effect: 'poison', duration: 90, amplifier: 0 },
+});
+def(I.POTION_REGENERATION_EXTENDED, 'Forlænget bryg af regenerering', {
+  icon: 'potion', color: '#ff6a8a', stack: 1, potion: { effect: 'regeneration', duration: 90, amplifier: 0 },
+});
+def(I.POTION_HEALING_ENHANCED, 'Bryg af helbredelse II', {
+  icon: 'potion', color: '#ff5a7a', stack: 1, potion: { instantHeal: 8 },
+});
+def(I.POTION_SWIFTNESS_ENHANCED, 'Bryg af hurtighed II', {
+  icon: 'potion', color: '#7df0e4', stack: 1, potion: { effect: 'speed', duration: 90, amplifier: 1 },
+});
+def(I.POTION_POISON_ENHANCED, 'Bryg af gift II', {
+  icon: 'potion', color: '#a45ad8', stack: 1, potion: { effect: 'poison', duration: 22.5, amplifier: 1 },
+});
+def(I.POTION_REGENERATION_ENHANCED, 'Bryg af regenerering II', {
+  icon: 'potion', color: '#ff6a8a', stack: 1, potion: { effect: 'regeneration', duration: 22.5, amplifier: 1 },
 });
 def(I.SUGAR, 'Sukker', { icon: 'sugar' });
 def(I.MELON_SLICE, 'Melonskive', { icon: 'melon_slice', food: { hunger: 2 } });
@@ -224,7 +253,7 @@ export function isPlaceableBlock(id) {
 // Alle items til kreativ-paletten
 export const CREATIVE_ITEMS = [
   I.STICK, I.COAL, I.GUNPOWDER, I.IRON_INGOT, I.GOLD_INGOT, I.DIAMOND, I.FLINT,
-  I.FLINT_STEEL, I.ENDER_PEARL, I.EYE_OF_ENDER, I.REDSTONE_DUST,
+  I.FLINT_STEEL, I.ENDER_PEARL, I.EYE_OF_ENDER, I.REDSTONE_DUST, I.GLOWSTONE_DUST,
   I.WOOD_PICKAXE, I.STONE_PICKAXE, I.IRON_PICKAXE, I.DIAMOND_PICKAXE,
   I.WOOD_AXE, I.STONE_AXE, I.IRON_AXE, I.DIAMOND_AXE,
   I.WOOD_SHOVEL, I.STONE_SHOVEL, I.IRON_SHOVEL, I.DIAMOND_SHOVEL,
@@ -244,7 +273,10 @@ export const CREATIVE_ITEMS = [
   I.PUMPKIN_PIE, I.POISONOUS_POTATO, I.BOWL, I.EGG,
   I.GLASS_BOTTLE, I.WATER_BOTTLE, I.BLAZE_POWDER, I.NETHER_WART,
   I.AWKWARD_POTION, I.POTION_HEALING, I.POTION_SWIFTNESS, I.POTION_FIRE_RESISTANCE,
-  I.POTION_POISON, I.POTION_REGENERATION, I.SUGAR, I.MELON_SLICE, I.GLISTERING_MELON, I.SPIDER_EYE,
+  I.POTION_POISON, I.POTION_REGENERATION,
+  I.POTION_SWIFTNESS_EXTENDED, I.POTION_FIRE_RESISTANCE_EXTENDED, I.POTION_POISON_EXTENDED, I.POTION_REGENERATION_EXTENDED,
+  I.POTION_HEALING_ENHANCED, I.POTION_SWIFTNESS_ENHANCED, I.POTION_POISON_ENHANCED, I.POTION_REGENERATION_ENHANCED,
+  I.SUGAR, I.MELON_SLICE, I.GLISTERING_MELON, I.SPIDER_EYE,
   ...ARMOR_ITEM_IDS,
 ];
 
@@ -325,6 +357,10 @@ export function drawItemIcon(canvas, itemDef) {
     case 'gunpowder':
       R(4, 9, 8, 3, '#555560'); R(5, 7, 6, 2, '#777782'); R(6, 5, 4, 2, '#9a9aa4');
       R(6, 8, 1, 1, '#c8c8d0'); R(9, 10, 1, 1, '#30303a'); R(11, 7, 1, 1, '#b0b0b8');
+      break;
+    case 'glowstone_dust':
+      R(4, 9, 8, 3, '#c89038'); R(5, 7, 6, 2, '#e8b84a'); R(6, 5, 4, 2, '#ffe080');
+      R(6, 8, 1, 1, '#fff0b0'); R(9, 10, 1, 1, '#a86a28'); R(11, 7, 1, 1, '#ffe8a0');
       break;
     case 'meat': {
       const col = d.color || '#d96a6a';

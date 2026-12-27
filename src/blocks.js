@@ -101,7 +101,7 @@ def(B.GLASS, 'Glas', { tiles: { top: 'glass' }, hardness: 0.4, opaque: false, li
 def(B.BRICKS, 'Mursten', { tiles: { top: 'bricks' }, hardness: 2.5, toolKind: 'pickaxe', toolRequired: 'pickaxe' });
 def(B.SANDSTONE, 'Sandsten', { tiles: { top: 'sandstone_top', side: 'sandstone_side', bottom: 'sandstone_top' }, hardness: 2, toolKind: 'pickaxe', toolRequired: 'pickaxe' });
 def(B.GRAVEL, 'Grus', { tiles: { top: 'gravel' }, hardness: 0.6, toolKind: 'shovel', dropAlt: { id: 105, chance: 0.5 } });
-def(B.GLOWSTONE, 'Glowstone', { tiles: { top: 'glowstone' }, hardness: 0.5, emissive: true, lightEmit: 15, toolKind: 'pickaxe' });
+def(B.GLOWSTONE, 'Glowstone', { tiles: { top: 'glowstone' }, hardness: 0.5, emissive: true, lightEmit: 15, toolKind: 'pickaxe', drop: 326, dropCount: 4 });
 
 // ---- Crafting & items-blokke ----
 def(B.CRAFTING_TABLE, 'Crafting-bord', {

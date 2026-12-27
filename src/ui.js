@@ -34,7 +34,7 @@ const HUNGER_PX = [
 // Splash-tekster til hovedmenuen (som Minecrafts gule roterede tekst)
 const SPLASHES = [
   'Nu med TNT!', '100% procedurel!', 'Ingen build-step!', 'WebGL2 power!',
-  'Også med redstone!', 'Free look!', '108 tests bestået!', 'Nu med Vibrant Visuals!', 'Nu med landbrug!', 'Nu med brygning!', 'Nu med pistons!', 'Nu med strongholds!',
+  'Også med redstone!', 'Free look!', '109 tests bestået!', 'Nu med Vibrant Visuals!', 'Nu med landbrug!', 'Nu med brygning!', 'Nu med pistons!', 'Nu med strongholds!',
   'Nu med enchanting!', 'Ambolten virker!', 'Blokken er større!', 'Husk at spise!', 'Nether venter!', 'Crafting since 2025!',
   'Armen er 3D!', 'Lavet fra bunden!', 'Ingen eksterne assets!',
 ];
@@ -73,9 +73,11 @@ const CREATIVE_TABS = [
   {
     name: 'Brygning', icon: I.POTION_SWIFTNESS, ids: [
       B.BREWING_STAND, B.SUGAR_CANE, B.MELON, I.GLASS_BOTTLE, I.WATER_BOTTLE,
-      I.BLAZE_POWDER, I.BLAZE_ROD, I.GHAST_TEAR, I.GOLD_NUGGET, I.MAGMA_CREAM,
+      I.BLAZE_POWDER, I.GLOWSTONE_DUST, I.BLAZE_ROD, I.GHAST_TEAR, I.GOLD_NUGGET, I.MAGMA_CREAM,
       I.NETHER_WART, I.AWKWARD_POTION, I.POTION_HEALING,
       I.POTION_SWIFTNESS, I.POTION_FIRE_RESISTANCE, I.POTION_POISON, I.POTION_REGENERATION,
+      I.POTION_SWIFTNESS_EXTENDED, I.POTION_FIRE_RESISTANCE_EXTENDED, I.POTION_POISON_EXTENDED, I.POTION_REGENERATION_EXTENDED,
+      I.POTION_HEALING_ENHANCED, I.POTION_SWIFTNESS_ENHANCED, I.POTION_POISON_ENHANCED, I.POTION_REGENERATION_ENHANCED,
       I.SUGAR, I.MELON_SLICE, I.GLISTERING_MELON, I.SPIDER_EYE,
     ],
   },

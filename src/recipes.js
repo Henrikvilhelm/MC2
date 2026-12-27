@@ -158,6 +158,7 @@ shapeless([B.PUMPKIN], I.PUMPKIN_SEEDS, 4);
 shaped(['M.M', '.M.'], { M: B.PLANKS }, I.BOWL, 4);
 shapeless([I.BOWL, I.BEETROOT, I.BEETROOT], I.BEETROOT_SOUP, 1);
 shapeless([B.PUMPKIN, I.EGG, I.SUGAR], I.PUMPKIN_PIE, 1);
+shaped(['DD', 'DD'], { D: I.GLOWSTONE_DUST }, B.GLOWSTONE);
 
 // ---- Smelting (ovn) ----
 // SMELTING[inputId] = { result, count } · FUELS[id] = brændetid i sekunder

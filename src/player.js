@@ -360,8 +360,9 @@ export class Player {
       const def = EFFECT_DEFS[type];
       if (!def || !def.interval) continue;
       effect.timer = (effect.timer || 0) + dt;
-      if (effect.timer < def.interval) continue;
-      effect.timer -= def.interval;
+      const interval = def.interval / (effect.amplifier + 1);
+      if (effect.timer < interval) continue;
+      effect.timer -= interval;
       if (type === 'poison' && this.health > def.minHealth) {
         this.damage(def.damage, 'poison');
         changed = true;
