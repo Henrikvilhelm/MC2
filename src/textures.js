@@ -986,6 +986,48 @@ function makeCropPainter(type, stage) {
 for (const type of ['wheat', 'carrot', 'potato'])
   for (let stage = 0; stage < 8; stage++) PAINTERS[`${type}_crop_${stage}`] = makeCropPainter(type, stage);
 
+for (let stage = 0; stage < 4; stage++) PAINTERS[`beetroot_crop_${stage}`] = (p) => {
+  p.fill(C(0, 0, 0, 0));
+  for (const x of [4, 8, 12]) {
+    const top = 13 - stage * 3;
+    p.rect(x, top, x + 1, 15, C(54, 132, 46));
+    p.blob(x - 1, top + 2, 1 + stage * 0.25, C(72, 158, 54));
+    p.blob(x + 2, top + 4, 1 + stage * 0.2, C(86, 172, 62));
+    if (stage >= 2) p.rect(x - stage + 1, 13, x + stage - 1, 15, C(166, 48, 82));
+  }
+};
+for (const type of ['melon_stem', 'pumpkin_stem']) for (let stage = 0; stage < 8; stage++) {
+  PAINTERS[`${type}_crop_${stage}`] = (p) => {
+    p.fill(C(0, 0, 0, 0));
+    for (const x of [3, 8, 13]) {
+      const top = Math.max(1, 13 - stage * 2);
+      p.rect(x, top, x + 1, 15, C(62, 126, 46));
+      p.blob(x - 1, top + 3, 1 + stage * 0.12, C(78, 148, 54));
+      p.blob(x + 2, top + 5, 1 + stage * 0.1, C(92, 164, 60));
+      if (stage === 7) p.rect(x - 1, top - 1, x + 2, top + 1, type === 'melon_stem' ? C(224, 214, 112) : C(230, 132, 42));
+    }
+  };
+}
+for (let stage = 0; stage < 3; stage++) PAINTERS[`nether_wart_crop_${stage}`] = (p) => {
+  p.fill(C(0, 0, 0, 0));
+  const spots = [[4, 5], [9, 3], [7, 9], [12, 8]];
+  for (let i = 0; i <= stage; i++) {
+    const [x, y] = spots[i];
+    p.rect(x, y, x + 1, Math.min(15, y + 4 + stage * 2), C(112, 38, 56));
+    p.rect(x - 1, y - 1, x + 2, y + 1, C(184, 58, 76));
+  }
+};
+PAINTERS.pumpkin_top = (p) => {
+  p.fill(C(222, 126, 42)); p.vary(0.06);
+  for (let x = 1; x < 16; x += 4) p.rect(x, 0, x + 1, 15, C(174, 82, 30));
+  p.rect(7, 6, 9, 10, C(104, 112, 44));
+};
+PAINTERS.pumpkin_side = (p) => {
+  PAINTERS.pumpkin_top(p);
+  p.rect(0, 0, 15, 1, C(156, 74, 28)); p.rect(0, 14, 15, 15, C(156, 74, 28));
+  p.rect(7, 0, 9, 3, C(94, 104, 40));
+};
+
 function oreBlobs(p, color, count) {
   for (let i = 0; i < count; i++) {
     const cx = 2 + Math.floor(p.rng() * 12), cy = 2 + Math.floor(p.rng() * 12);

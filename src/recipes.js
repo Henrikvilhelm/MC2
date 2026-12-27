@@ -152,6 +152,12 @@ for (const [material, ids] of ARMOR_RECIPE_SETS) {
   shaped(['M.M', 'M.M'], { M: material }, ids.boots);
 }
 for (const log of [B.JUNGLE_LOG, B.SPRUCE_LOG, B.ACACIA_LOG, B.SWAMP_LOG]) shapeless([log], B.PLANKS, 4);
+shapeless([I.BEETROOT], I.BEETROOT_SEEDS, 1);
+shapeless([I.MELON_SLICE], I.MELON_SEEDS, 1);
+shapeless([B.PUMPKIN], I.PUMPKIN_SEEDS, 4);
+shaped(['M.M', '.M.'], { M: B.PLANKS }, I.BOWL, 4);
+shapeless([I.BOWL, I.BEETROOT, I.BEETROOT], I.BEETROOT_SOUP, 1);
+shapeless([B.PUMPKIN, I.EGG, I.SUGAR], I.PUMPKIN_PIE, 1);
 
 // ---- Smelting (ovn) ----
 // SMELTING[inputId] = { result, count } · FUELS[id] = brændetid i sekunder

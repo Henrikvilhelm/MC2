@@ -61,6 +61,7 @@ export const MOB_TYPES = {
     name: 'Kylling', width: 0.5, height: 0.75, health: 4, speed: 1.0, passive: true,
     drop: { id: 130, count: 1 }, // rå kylling
     drop2: { id: 138, count: 1 }, // fjer
+    drop3: { id: I.EGG, count: 1 },
     parts: [
       { off: [0, 0.38, 0], size: [0.4, 0.4, 0.5], tile: 'chicken' },
       { off: [0, 0.64, -0.28], size: [0.26, 0.26, 0.26], tile: 'chicken' },

@@ -242,6 +242,10 @@ export class Generator {
           ['plains', 'forest', 'jungle', 'savanna'].includes(biome) && rng() < 0.025) {
         this.putInChunk(chunk, wx, h + 1, wz, B.MELON);
       }
+      if (h > SEA_LEVEL + 1 && (actualTop === B.GRASS || actualTop === B.SNOW_GRASS) &&
+          ['plains', 'forest', 'taiga', 'snowy_taiga'].includes(biome) && rng() < 0.015) {
+        this.putInChunk(chunk, wx, h + 1, wz, B.PUMPKIN);
+      }
       if ((biome === 'taiga' || biome === 'snowy_taiga') &&
           (actualTop === B.GRASS || actualTop === B.SNOW_GRASS) && rng() < 0.12) {
         chunk.set(lx, h, lz, rng() < 0.65 ? B.PODZOL : B.COARSE_DIRT);

@@ -18,8 +18,9 @@ import { I, ITEMS, getItemDef, TIER_ORDER, toolMaxDur } from './items.js';
 import { detectPortalFrame, detectEndPortalFrame } from './portal.js';
 import { createFurnaceState, tickFurnace } from './furnace.js';
 import {
-  CROP_TYPES, cropInfo, cropDrops, cropGrowthChance, zombieCropDrop,
-  hasWaterNearby, updateFarmlandHydration,
+  CROP_TYPES, cropInfo, cropDrops, cropGrowthChance, zombieCropDrop, cropStageId,
+  hasWaterNearby, updateFarmlandHydration, cropSoilMatches,
+  sugarCaneBaseY, sugarCaneHeight, sugarCaneHasWater,
 } from './farming.js';
 import { saveGame, loadGame, weatherFromSave, stackToSave, stackFromSave } from './save.js';
 import {
@@ -1553,7 +1554,7 @@ export function runTests(game) {
     assert(getItemDef(B.WHEAT_CROP_7).isBlock && getItemDef(B.WHEAT_CROP_7).blockId === B.WHEAT_CROP_7, 'højt blok-ID skal slås op som blok');
     const ids = [B.FARMLAND, B.FARMLAND_WET];
     for (const def of Object.values(CROP_TYPES)) ids.push(...def.stages);
-    assert(ids.length === 26, '26 farmland/crop-blokke: ' + ids.length);
+    assert(ids.length === 50, '50 farmland/crop-blokke: ' + ids.length);
     for (const id of ids) {
       const def = BLOCKS[id];
       assert(def && def.name, 'mangler blok-definition: ' + id);
@@ -1565,7 +1566,7 @@ export function runTests(game) {
       def.stages.forEach((id, stage) => {
         const info = cropInfo(id);
         assert(info && info.type === type && info.stage === stage, 'forkert crop-info: ' + id);
-        assert(info.mature === (stage === 7), 'modenhed skal være stadium 7');
+        assert(info.mature === (stage === def.stages.length - 1), 'modenhed skal være cropens sidste stadium');
         if (stage > 0) assert(BLOCKS[id].cropHeight > BLOCKS[def.stages[stage - 1]].cropHeight, 'crop skal vokse i højden');
       });
     }
@@ -1621,6 +1622,98 @@ export function runTests(game) {
     assert(zombieCropDrop(seq([0, 0])) === I.CARROT, 'zombie kan droppe første carrot');
     assert(zombieCropDrop(seq([0, 0.5])) === I.POTATO, 'zombie kan droppe første potato');
     assert(zombieCropDrop(seq([0, 0.999])) === I.BAKED_POTATO, 'zombie kan droppe baked potato');
+  });
+
+  test('Chunk: Uint16-blokke overlever høje ID-er, save og mesh', () => {
+    const w = flatMobWorld(3040);
+    assert(w.getChunk(0, 0).blocks instanceof Uint16Array, 'chunk-blokke skal bruge Uint16Array');
+    assert(B.PUMPKIN === 316 && I.BEETROOT_SEEDS === 317 && !ITEMS[B.PUMPKIN], 'nye blok/item-ID-er må ikke kollidere');
+    w.setBlock(5, 40, 5, B.PUMPKIN);
+    assert(w.getBlock(5, 40, 5) === B.PUMPKIN, 'blok-ID over 255 skal kunne læses');
+    const restored = new World(w.seed); restored.tileIndex = tileIndex;
+    restored.loadEdits(JSON.parse(JSON.stringify(w.serializeEdits()))); restored.ensureChunk(0, 0);
+    assert(restored.getBlock(5, 40, 5) === B.PUMPKIN, 'højt blok-ID skal overleve save-roundtrip');
+    const mesh = generateMeshData(w, w.getChunk(0, 0), tileIndex);
+    assert(mesh && mesh.opaque, 'høje blok-ID-er skal kunne meshes');
+  });
+
+  test('Landbrug: beetroot og nether wart har egne stadier, jord og drops', () => {
+    assert(cropStageId('beetroot', 3) === B.BEETROOT_CROP_3 && cropStageId('beetroot', 4) === null, 'beetroot har fire stadier');
+    assert(cropStageId('nether_wart', 0) === B.NETHER_WART_CROP_0 && cropStageId('nether_wart', 3) === B.NETHER_WART && cropStageId('nether_wart', 4) === null, 'nether wart har fire stadier');
+    assert(cropInfo(B.BEETROOT_CROP_3).mature && cropInfo(B.NETHER_WART).mature && !cropInfo(B.NETHER_WART_CROP_0).mature, 'modenhed skal følge den enkelte crop');
+    assert(cropSoilMatches(cropInfo(B.NETHER_WART_CROP_0), B.SOUL_SAND) && !cropSoilMatches(cropInfo(B.NETHER_WART_CROP_0), B.FARMLAND), 'nether wart kræver soul sand');
+    assert(cropSoilMatches(cropInfo(B.BEETROOT_CROP_0), B.FARMLAND) && !cropSoilMatches(cropInfo(B.BEETROOT_CROP_0), B.SOUL_SAND), 'beetroot kræver farmland');
+    const beets = cropDrops(B.BEETROOT_CROP_3, () => 0.999);
+    assert(beets.length === 2 && beets[0].id === I.BEETROOT && beets[0].count === 2 && beets[1].id === I.BEETROOT_SEEDS && beets[1].count === 3, 'moden beetroot dropper rødbede og frø');
+    assert(cropDrops(B.BEETROOT_CROP_0, () => 0)[0].id === I.BEETROOT_SEEDS, 'umoden beetroot dropper frø');
+    const wart = cropDrops(B.NETHER_WART, () => 0.999);
+    assert(wart.length === 1 && wart[0].id === I.NETHER_WART && wart[0].count === 4, 'moden nether wart dropper 1–4 items');
+  });
+
+  test('Landbrug: modne melon- og pumpkin-stængler danner frugt', () => {
+    const keys = ['world'], saved = {}; for (const k of keys) saved[k] = game[k];
+    try {
+      const w = flatMobWorld(3041); game.world = w;
+      for (const [x, z, stem, fruit] of [[5, 5, B.MELON_STEM_CROP_7, B.MELON], [10, 10, B.PUMPKIN_STEM_CROP_7, B.PUMPKIN]]) {
+        w.setBlockRaw(x, 40, z, stem);
+        for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) w.setBlockRaw(x + dx, 39, z + dz, B.GRASS);
+        assert(game.tryGrowFruitAt(x, 40, z, cropInfo(stem)), 'moden stem skal kunne danne frugt');
+        const found = [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dz]) => w.getBlock(x + dx, 40, z + dz) === fruit);
+        assert(found, 'frugten skal ligge ved siden af stænglen');
+      }
+      assert(cropDrops(B.MELON_STEM_CROP_7, () => 0.999)[0].count === 3, 'moden stem dropper op til tre frø');
+      assert(cropDrops(B.PUMPKIN_STEM_CROP_0, () => 0)[0].id === I.PUMPKIN_SEEDS, 'umoden pumpkin-stem dropper frø');
+    } finally { for (const k of keys) game[k] = saved[k]; }
+  });
+
+  test('Sukkerrør: vandkrav og vækst til maksimalt tre blokke', () => {
+    const keys = ['world', 'player', 'dim', 'sky', 'weather', 'farmingTimer'], saved = {};
+    for (const k of keys) saved[k] = game[k];
+    const random = Math.random;
+    try {
+      const w = flatMobWorld(3042);
+      w.setBlockRaw(5, 39, 5, B.GRASS); w.setBlockRaw(6, 39, 5, B.WATER); w.setBlockRaw(5, 40, 5, B.SUGAR_CANE);
+      assert(sugarCaneBaseY(w, 5, 40, 5) === 40 && sugarCaneHeight(w, 5, 40, 5) === 1 && sugarCaneHasWater(w, 5, 40, 5), 'sukkerrør skal registrere base, højde og vand');
+      game.world = w; game.player = { pos: [5.5, 40, 5.5] }; game.dim = 'overworld';
+      game.sky = { day: 1 }; game.weather = { mode: 'clear' }; game.farmingTimer = 0;
+      Math.random = () => 0;
+      game.tickFarming(1); game.tickFarming(1); game.tickFarming(1);
+      assert(w.getBlock(5, 41, 5) === B.SUGAR_CANE && w.getBlock(5, 42, 5) === B.SUGAR_CANE && w.getBlock(5, 43, 5) === 0, 'sukkerrør skal vokse til præcis tre blokke');
+      assert(sugarCaneHeight(w, 5, 40, 5) === 3 && !game.canPlaceSugarCane(5, 43, 5), 'man må ikke placere en fjerde sukkerrørsblok');
+      w.setBlockRaw(6, 39, 5, 0);
+      assert(!sugarCaneHasWater(w, 5, 40, 5), 'sukkerrør uden vand må ikke vokse');
+    } finally {
+      Math.random = random;
+      for (const k of keys) game[k] = saved[k];
+    }
+  });
+
+  test('Landbrug: suppe, pie, giftig kartoffel og æg følger item-reglerne', () => {
+    const P = id => ({ id, count: 1 });
+    assert(matchRecipe([P(I.BEETROOT)], 2)?.result === I.BEETROOT_SEEDS, 'beetroot skal give frø');
+    assert(matchRecipe([P(B.PUMPKIN)], 2)?.result === I.PUMPKIN_SEEDS && matchRecipe([P(B.PUMPKIN)], 2).count === 4, 'pumpkin skal give fire frø');
+    assert(matchRecipe([P(I.BOWL), P(I.BEETROOT), P(I.BEETROOT)], 3)?.result === I.BEETROOT_SOUP, 'rødbedesuppe-opskrift');
+    assert(matchRecipe([P(B.PUMPKIN), P(I.EGG), P(I.SUGAR)], 3)?.result === I.PUMPKIN_PIE, 'pumpkin pie-opskrift');
+    assert(MOB_TYPES.chicken.drop3.id === I.EGG, 'kyllinger skal droppe æg');
+    const keys = ['world', 'player', 'inventory', 'target', 'targetMob', 'keys', 'eatCooldown', 'ui', 'sfx'], saved = {};
+    for (const k of keys) saved[k] = game[k];
+    const random = Math.random;
+    try {
+      const w = flatMobWorld(3043), p = new Player(w), inv = new Inventory('survival');
+      p.mode = 'survival'; p.hunger = 0;
+      game.world = w; game.player = p; game.inventory = inv; game.target = null; game.targetMob = null;
+      game.keys = {}; game.eatCooldown = 0;
+      game.ui = { toastMsg() {}, refreshHotbar() {}, refreshHunger() {}, refreshEffects() {} };
+      game.sfx = { eat() {}, click() {}, place() {}, pickup() {} };
+      inv.hotbar[0] = { id: I.BEETROOT_SOUP, count: 1 }; game.onRightClick();
+      assert(inv.hotbar[0] && inv.hotbar[0].id === I.BOWL && p.hunger === 6, 'suppe skal give sult og returnere skålen');
+      inv.hotbar[0] = { id: I.POISONOUS_POTATO, count: 1 }; p.hunger = 0; game.eatCooldown = 0;
+      Math.random = () => 0; game.onRightClick();
+      assert(p.hunger === 2 && p.hasEffect('poison') && p.effects.get('poison').time === 4, 'giftig kartoffel skal kunne give gift');
+    } finally {
+      Math.random = random;
+      for (const k of keys) game[k] = saved[k];
+    }
   });
 
   test('Landbrug: crop-stadium og hydration overlever save-roundtrip', () => {
@@ -1731,7 +1824,7 @@ export function runTests(game) {
 
   test('Enchanting: registry, opskrifter, tilbud og 15-bookshelf-cap', () => {
     assert(B.ENCHANTING_TABLE === 235 && B.IRON_BLOCK === 239 && I.LAPIS_LAZULI === 270 && I.LEATHER_BOOTS === 275, 'nye ID-er');
-    assert(RECIPES.length === 120, '104 gamle + 16 nye opskrifter: ' + RECIPES.length);
+    assert(RECIPES.length === 126, '104 gamle + 22 nye opskrifter: ' + RECIPES.length);
     for (const id of [B.ENCHANTING_TABLE, B.ANVIL, B.LAPIS_ORE, B.LAPIS_BLOCK, B.IRON_BLOCK])
       assert(BLOCKS[id] && tileIndex[BLOCKS[id].tiles.top] !== undefined, 'mangler tekstur: ' + id);
     const P = id => ({ id, count: 1 });
@@ -2373,12 +2466,12 @@ export function runTests(game) {
     const P = id => ({ id, count: 1 }), G = P(B.GLASS);
     const recipe = [G, G, G, G, P(I.EYE_OF_ENDER), G, G, P(I.GHAST_TEAR), G];
     assert(matchRecipe(recipe, 3)?.result === B.END_CRYSTAL, 'end-crystal-opskrift');
-    assert(RECIPES.length === 120, 'structure-opskriftstæller');
+    assert(RECIPES.length === 126, 'structure-opskriftstæller');
     // Gamle saves gemmer unlocked som indekser. Den nye opskrift skal derfor
     // ligge sidst, så v4/v5-saves ikke pludselig låser andre opskrifter op.
     assert(RECIPES[76]?.result === B.DIORITE && RECIPES[77]?.result === B.ANDESITE &&
       RECIPES[102]?.result === I.MAGMA_CREAM && RECIPES[103]?.result === B.END_CRYSTAL &&
-      RECIPES[115]?.result === I.DIAMOND_BOOTS,
+      RECIPES[115]?.result === I.DIAMOND_BOOTS && RECIPES[125]?.result === I.PUMPKIN_PIE,
       'nye opskrifter må ikke forskubbe gamle unlocked-indekser');
   });
 

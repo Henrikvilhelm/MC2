@@ -47,6 +47,7 @@ export class World {
     this.furnaces = new Map();         // "x,y,z" -> ovn-tilstand (input/fuel/output/burn/cook)
     this.containers = new Map();       // "x,y,z" -> { kind, blockId, slots: [...] } (kiste m.m.)
     this.crops = new Map();            // "x,y,z" -> crop-blok-id (vækststadie)
+    this.sugarCane = new Map();
     this.farmland = new Map();         // "x,y,z" -> tør/våd farmland
     this.endCrystals = new Map();      // "x,y,z" -> END_CRYSTAL (genopbygges fra chunks)
   }
@@ -79,6 +80,7 @@ export class World {
           }
           const farmingKey = World.posKey(cx * CHUNK + x, y, cz * CHUNK + z);
           if (isCropBlock(id)) this.crops.set(farmingKey, id);
+          if (id === B.SUGAR_CANE) this.sugarCane.set(farmingKey, id);
           if (isFarmlandBlock(id)) this.farmland.set(farmingKey, id);
           if (id === B.FURNACE || id === B.FURNACE_LIT) {
             const fk = World.posKey(cx * CHUNK + x, y, cz * CHUNK + z);
@@ -328,6 +330,10 @@ export class World {
       if (isCropBlock(newId)) this.crops.set(k, newId);
       else this.crops.delete(k);
     }
+    if (oldId === B.SUGAR_CANE || newId === B.SUGAR_CANE) {
+      if (newId === B.SUGAR_CANE) this.sugarCane.set(k, newId);
+      else this.sugarCane.delete(k);
+    }
     if (isFarmlandBlock(oldId) || isFarmlandBlock(newId)) {
       if (isFarmlandBlock(newId)) this.farmland.set(k, newId);
       else this.farmland.delete(k);
@@ -474,7 +480,7 @@ export class World {
       const dx = chunk.cx - pcx, dz = chunk.cz - pcz;
       if (Math.max(Math.abs(dx), Math.abs(dz)) > unloadDist) {
         // Crop/farmland-registre genopbygges fra blocks + edits ved næste ensureChunk.
-        for (const registry of [this.crops, this.farmland, this.endCrystals]) {
+        for (const registry of [this.crops, this.sugarCane, this.farmland, this.endCrystals]) {
           for (const pos of registry.keys()) {
             const parts = pos.split(',');
             if (Math.floor(Number(parts[0]) / CHUNK) === chunk.cx &&

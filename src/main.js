@@ -21,7 +21,8 @@ import { detectPortalFrame, detectEndPortalFrame } from './portal.js';
 import { directionFromLook, isDirectionalComponent, prepareComponent, toggleComparator } from './redstone.js';
 import {
   cropInfo, cropDrops, cropStageId, cropGrowthChance, zombieCropDrop,
-  isFarmlandBlock, isHydratedFarmland, updateFarmlandHydration,
+  isFarmlandBlock, isHydratedFarmland, updateFarmlandHydration, cropSoilMatches,
+  sugarCaneBaseY, sugarCaneHeight, sugarCaneHasWater,
 } from './farming.js';
 import {
   tickBrewing, isBrewingIngredient, isBrewingFuel, isBrewingBottle,
@@ -991,12 +992,12 @@ class Game {
   plantCrop(hit, heldDef) {
     if (!hit || !heldDef || !heldDef.crop || hit.ny !== 1) return false;
     const soil = this.world.getBlock(hit.x, hit.y, hit.z);
-    const netherWart = heldDef.crop === 'nether_wart';
-    if (netherWart ? soil !== B.SOUL_SAND : !isFarmlandBlock(soil)) return false;
+    const stageId = cropStageId(heldDef.crop, 0);
+    const info = cropInfo(stageId);
+    if (!info || !cropSoilMatches(info, soil)) return false;
     const y = hit.y + 1;
     if (this.world.getBlock(hit.x, y, hit.z) !== 0) return false;
-    const stageId = netherWart ? B.NETHER_WART : cropStageId(heldDef.crop, 0);
-    if (!stageId || !this.world.setBlock(hit.x, y, hit.z, stageId)) return false;
+    if (!this.world.setBlock(hit.x, y, hit.z, stageId)) return false;
     this.inventory.consumeSelected();
     this.sfx.place();
     this.player.swing = 1;
@@ -1190,8 +1191,14 @@ class Game {
         return;
       }
       this.eatCooldown = 0.9;
-      this.inventory.consumeSelected();
+      if (heldDef.food.containerItem) {
+        if (!this.consumeSelectedForItem(heldDef.food.containerItem)) return;
+      } else this.inventory.consumeSelected();
       this.player.eat(heldDef.food.hunger, heldDef.food.heal || 0);
+      if (heldDef.food.poisonChance && Math.random() < heldDef.food.poisonChance) {
+        this.player.applyEffect('poison', 4, 0);
+        this.ui.refreshEffects();
+      }
       this.sfx.eat();
       this.player.swing = 1;
       this.ui.refreshHotbar();
@@ -1371,12 +1378,12 @@ class Game {
 
   canPlaceSugarCane(x, y, z) {
     const below = this.world.getBlock(x, y - 1, z);
-    if (below !== B.GRASS && below !== B.DIRT && below !== B.SAND) return false;
-    for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
-      if (this.world.getBlock(x + dx, y - 1, z + dz) === B.WATER ||
-          this.world.getBlock(x + dx, y, z + dz) === B.WATER) return true;
-    }
-    return false;
+    let baseY = y;
+    if (below === B.SUGAR_CANE) {
+      baseY = sugarCaneBaseY(this.world, x, y - 1, z);
+      if (sugarCaneHeight(this.world, x, baseY, z) >= 3) return false;
+    } else if (![B.GRASS, B.DIRT, B.SAND, B.PODZOL, B.COARSE_DIRT].includes(below)) return false;
+    return sugarCaneHasWater(this.world, x, baseY, z);
   }
 
   placeBlock() {
@@ -1399,7 +1406,7 @@ class Game {
     }
     if (item.id === B.SUGAR_CANE && !this.canPlaceSugarCane(px, py, pz)) return;
     // Cross/wire-blokke kræver fast støtte nedenunder
-    if (def.needsSupport && !BLOCKS[this.world.getBlock(px, py - 1, pz)].solid) return;
+    if (def.needsSupport && item.id !== B.SUGAR_CANE && !BLOCKS[this.world.getBlock(px, py - 1, pz)].solid) return;
     // Repeatere placeres med output rettet væk fra spilleren
     let placeId = item.id;
     if (isRepeater(item.id)) {
@@ -1484,10 +1491,14 @@ class Game {
         this.ui.toastMsg('+ ' + getItemDef(mob.def.drop.id).name);
       }
     }
-    if (this.player.mode === 'survival' && mob.def.drop2 &&
-        (mob.def.drop2.chance == null || Math.random() < mob.def.drop2.chance)) {
-      this.inventory.addItem(mob.def.drop2.id, mob.def.drop2.count || 1);
-      this.ui.toastMsg('+ ' + getItemDef(mob.def.drop2.id).name);
+    if (this.player.mode === 'survival') {
+      for (const drop of [mob.def.drop2, mob.def.drop3]) {
+        if (!drop || (drop.chance != null && Math.random() >= drop.chance)) continue;
+        const count = mobDropCount(drop);
+        if (count <= 0) continue;
+        this.inventory.addItem(drop.id, count);
+        this.ui.toastMsg('+ ' + getItemDef(drop.id).name);
+      }
     }
     // Sjældent zombie-drop gør carrot/potato-farms mulige i en frisk survival-verden.
     if (this.player.mode === 'survival' && mob.type === 'zombie') {
@@ -2373,9 +2384,24 @@ class Game {
     const id = this.world.getBlock(x, y, z);
     const info = cropInfo(id);
     if (!info || info.mature) return false;
-    if (!isFarmlandBlock(this.world.getBlock(x, y - 1, z))) return false;
+    if (!cropSoilMatches(info, this.world.getBlock(x, y - 1, z))) return false;
     const next = cropStageId(info.type, info.stage + 1);
     return !!next && this.world.setBlock(x, y, z, next);
+  }
+
+  tryGrowFruitAt(x, y, z, info) {
+    if (!info || !info.fruit) return false;
+    const dirs = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+    const start = Math.floor(Math.random() * dirs.length);
+    for (let i = 0; i < dirs.length; i++) {
+      const [dx, dz] = dirs[(start + i) % dirs.length];
+      const fx = x + dx, fz = z + dz;
+      if (this.world.getBlock(fx, y, fz) !== 0) continue;
+      const soil = this.world.getBlock(fx, y - 1, fz);
+      if (![B.GRASS, B.DIRT, B.FARMLAND, B.FARMLAND_WET, B.PODZOL, B.COARSE_DIRT].includes(soil)) continue;
+      return this.world.setBlock(fx, y, fz, info.fruit);
+    }
+    return false;
   }
 
   tickFarming(dt) {
@@ -2404,14 +2430,31 @@ class Game {
       const id = this.world.getBlock(x, y, z);
       const info = cropInfo(id);
       if (!info) { this.world.crops.delete(key); continue; }
-      if (info.mature) continue;
       const soil = this.world.getBlock(x, y - 1, z);
-      if (!isFarmlandBlock(soil)) continue;
+      if (!cropSoilMatches(info, soil)) continue;
       const day = this.dim === 'overworld' && this.sky ? this.sky.day : 1;
       const light = Math.max(this.world.getLight(x, y, z) * day, this.world.getBlockLight(x, y, z));
-      if (light < 9) continue;
+      if (light < info.minLight) continue;
+      if (info.mature) {
+        if (info.stem && info.fruit && Math.random() < 0.08 * step) this.tryGrowFruitAt(x, y, z, info);
+        continue;
+      }
       const chance = cropGrowthChance(info, isHydratedFarmland(soil)) * step;
       if (Math.random() < chance) this.growCropAt(x, y, z);
+    }
+
+    for (const key of [...this.world.sugarCane.keys()]) {
+      const [x, y, z] = key.split(',').map(Number);
+      if (Math.abs(x - px) > 64 || Math.abs(z - pz) > 64) continue;
+      if (this.world.getBlock(x, y, z) !== B.SUGAR_CANE) { this.world.sugarCane.delete(key); continue; }
+      if (this.world.getBlock(x, y + 1, z) === B.SUGAR_CANE) continue;
+      const baseY = sugarCaneBaseY(this.world, x, y, z);
+      const soil = this.world.getBlock(x, baseY - 1, z);
+      if (![B.GRASS, B.DIRT, B.SAND, B.PODZOL, B.COARSE_DIRT].includes(soil)) continue;
+      if (sugarCaneHeight(this.world, x, baseY, z) >= 3 || !sugarCaneHasWater(this.world, x, baseY, z)) continue;
+      const day = this.dim === 'overworld' && this.sky ? this.sky.day : 1;
+      const light = Math.max(this.world.getLight(x, y + 1, z) * day, this.world.getBlockLight(x, y + 1, z));
+      if (light >= 9 && Math.random() < 0.08 * step) this.world.setBlock(x, y + 1, z, B.SUGAR_CANE);
     }
   }
 

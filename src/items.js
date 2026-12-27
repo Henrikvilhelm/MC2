@@ -33,6 +33,9 @@ export const I = {
   GOLD_HELMET: 281, GOLD_CHESTPLATE: 282, GOLD_LEGGINGS: 283, GOLD_BOOTS: 284,
   DIAMOND_HELMET: 285, DIAMOND_CHESTPLATE: 286, DIAMOND_LEGGINGS: 287, DIAMOND_BOOTS: 288,
   CHAINMAIL_HELMET: 289, CHAINMAIL_CHESTPLATE: 290, CHAINMAIL_LEGGINGS: 291, CHAINMAIL_BOOTS: 292,
+  BEETROOT_SEEDS: 317, BEETROOT: 318, BEETROOT_SOUP: 319,
+  MELON_SEEDS: 320, PUMPKIN_SEEDS: 321, PUMPKIN_PIE: 322,
+  POISONOUS_POTATO: 323, BOWL: 324, EGG: 325,
 };
 
 export const TIERS = {
@@ -107,6 +110,15 @@ def(I.BREAD, 'Brød', { icon: 'bread', food: { hunger: 5 } });
 def(I.CARROT, 'Gulerod', { icon: 'carrot', food: { hunger: 3 }, crop: 'carrot' });
 def(I.POTATO, 'Kartoffel', { icon: 'potato', food: { hunger: 1 }, crop: 'potato' });
 def(I.BAKED_POTATO, 'Bagt kartoffel', { icon: 'baked_potato', food: { hunger: 5 } });
+def(I.BEETROOT_SEEDS, 'Rødbedefrø', { icon: 'seeds', crop: 'beetroot' });
+def(I.BEETROOT, 'Rødbede', { icon: 'beetroot', food: { hunger: 1 } });
+def(I.BEETROOT_SOUP, 'Rødbedesuppe', { icon: 'soup', stack: 1, food: { hunger: 6, containerItem: I.BOWL } });
+def(I.MELON_SEEDS, 'Melonfrø', { icon: 'seeds', crop: 'melon' });
+def(I.PUMPKIN_SEEDS, 'Græskarfrø', { icon: 'seeds', crop: 'pumpkin' });
+def(I.PUMPKIN_PIE, 'Græskartærte', { icon: 'pie', food: { hunger: 8 } });
+def(I.POISONOUS_POTATO, 'Giftig kartoffel', { icon: 'poisonous_potato', food: { hunger: 2, poisonChance: 0.6 } });
+def(I.BOWL, 'Skål', { icon: 'bowl' });
+def(I.EGG, 'Æg', { icon: 'egg', stack: 16 });
 // ---- Brygning ----
 def(I.GLASS_BOTTLE, 'Glasflaske', { icon: 'glass_bottle' });
 def(I.WATER_BOTTLE, 'Vandflaske', { icon: 'potion', color: '#3a6fd8', stack: 1 });
@@ -228,6 +240,8 @@ export const CREATIVE_ITEMS = [
   I.PRISMARINE_SHARD, I.PRISMARINE_CRYSTAL, I.PAPER, I.BOOK,
   I.WHEAT_SEEDS, I.WOOD_HOE, I.STONE_HOE, I.IRON_HOE, I.DIAMOND_HOE,
   I.BREAD, I.CARROT, I.POTATO, I.BAKED_POTATO,
+  I.BEETROOT_SEEDS, I.BEETROOT, I.BEETROOT_SOUP, I.MELON_SEEDS, I.PUMPKIN_SEEDS,
+  I.PUMPKIN_PIE, I.POISONOUS_POTATO, I.BOWL, I.EGG,
   I.GLASS_BOTTLE, I.WATER_BOTTLE, I.BLAZE_POWDER, I.NETHER_WART,
   I.AWKWARD_POTION, I.POTION_HEALING, I.POTION_SWIFTNESS, I.POTION_FIRE_RESISTANCE,
   I.POTION_POISON, I.POTION_REGENERATION, I.SUGAR, I.MELON_SLICE, I.GLISTERING_MELON, I.SPIDER_EYE,
@@ -500,12 +514,31 @@ export function drawItemIcon(canvas, itemDef) {
       R(7, 7, 2, 1, '#ffb050');
       break;
     case 'potato':
-    case 'baked_potato': {
-      const col = d.icon === 'baked_potato' ? '#a86a32' : '#c8a45a';
+    case 'baked_potato':
+    case 'poisonous_potato': {
+      const col = d.icon === 'baked_potato' ? '#a86a32' : d.icon === 'poisonous_potato' ? '#7a9a4a' : '#c8a45a';
       R(5, 4, 7, 9, col); R(4, 6, 9, 5, col); R(6, 3, 5, 1, shade(col, 20));
       R(6, 6, 2, 2, shade(col, -35)); R(10, 9, 2, 2, shade(col, -35)); R(7, 11, 1, 1, shade(col, 35));
       break;
     }
+    case 'beetroot':
+      R(5, 7, 6, 6, '#a83a5a'); R(6, 6, 4, 2, '#d85a7a'); R(7, 12, 2, 2, '#7a2a42');
+      R(5, 2, 2, 5, '#4a9a3a'); R(9, 1, 2, 6, '#5ab84a'); R(7, 3, 2, 4, '#3a7a2a');
+      break;
+    case 'soup':
+    case 'bowl': {
+      R(3, 7, 10, 5, '#b88a52'); R(4, 12, 8, 2, '#8a5a32'); R(2, 6, 12, 2, '#d8b87a');
+      if (d.icon === 'soup') { R(4, 5, 8, 2, '#a83a4a'); R(6, 4, 2, 1, '#d85a6a'); R(10, 4, 1, 1, '#e8a0a0'); }
+      else R(5, 6, 6, 1, '#6a4428');
+      break;
+    }
+    case 'pie':
+      R(3, 6, 10, 7, '#d8a84e'); R(4, 5, 8, 2, '#f0c86a'); R(5, 8, 6, 3, '#e88a30');
+      for (let x = 4; x < 13; x += 3) R(x, 6, 1, 6, '#f0d080');
+      break;
+    case 'egg':
+      R(6, 3, 4, 2, '#f0f0e8'); R(4, 5, 8, 7, '#f8f8f0'); R(5, 12, 6, 2, '#d8d8d0'); R(6, 5, 2, 3, '#ffffff');
+      break;
     case 'glass_bottle':
       R(6, 2, 4, 2, '#c8c8c8'); R(5, 4, 6, 2, '#e8f4ff');
       R(4, 6, 8, 7, '#e8f4ff55'); R(4, 6, 1, 7, '#f4f8ff'); R(11, 6, 1, 7, '#f4f8ff');

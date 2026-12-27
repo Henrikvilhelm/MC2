@@ -51,6 +51,7 @@ function lootForVillage(seed, house) {
     { id: I.BREAD, count: 2 }, { id: I.COAL, count: 3 }, { id: I.IRON_INGOT, count: 1 },
     { id: I.WHEAT_SEEDS, count: 4 }, { id: I.APPLE, count: 2 }, { id: I.LEATHER, count: 1 },
     { id: I.REDSTONE_DUST, count: 2 }, { id: I.GOLD_NUGGET, count: 2 },
+    { id: I.BEETROOT_SEEDS, count: 2 }, { id: I.MELON_SEEDS, count: 1 }, { id: I.PUMPKIN_SEEDS, count: 1 },
   ];
   const count = 3 + Math.floor(rng() * 3);
   for (let i = 0; i < count; i++) {

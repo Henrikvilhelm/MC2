@@ -42,6 +42,13 @@ export const B = {
   COMPARATOR: 240, COMPARATOR_SUB: 241, OBSERVER: 242, OBSERVER_ON: 243,
   PISTON: 244, STICKY_PISTON: 245, PISTON_HEAD: 246,
   END_PORTAL_FRAME: 247, END_PORTAL_FRAME_FILLED: 248, END_CRYSTAL: 249,
+  BEETROOT_CROP_0: 293, BEETROOT_CROP_1: 294, BEETROOT_CROP_2: 295, BEETROOT_CROP_3: 296,
+  NETHER_WART_CROP_0: 297, NETHER_WART_CROP_1: 298, NETHER_WART_CROP_2: 299,
+  MELON_STEM_CROP_0: 300, MELON_STEM_CROP_1: 301, MELON_STEM_CROP_2: 302, MELON_STEM_CROP_3: 303,
+  MELON_STEM_CROP_4: 304, MELON_STEM_CROP_5: 305, MELON_STEM_CROP_6: 306, MELON_STEM_CROP_7: 307,
+  PUMPKIN_STEM_CROP_0: 308, PUMPKIN_STEM_CROP_1: 309, PUMPKIN_STEM_CROP_2: 310, PUMPKIN_STEM_CROP_3: 311,
+  PUMPKIN_STEM_CROP_4: 312, PUMPKIN_STEM_CROP_5: 313, PUMPKIN_STEM_CROP_6: 314, PUMPKIN_STEM_CROP_7: 315,
+  PUMPKIN: 316,
 };
 
 // solid: kollision · opaque: culler nabo-flader & blokerer lys · liquid: væske-pass
@@ -358,21 +365,35 @@ def(B.FARMLAND_WET, 'Agerjord (våd)', {
 });
 
 const CROP_BLOCK_TYPES = [
-  ['WHEAT', 'wheat', 'Hvede'],
-  ['CARROT', 'carrot', 'Gulerod'],
-  ['POTATO', 'potato', 'Kartoffel'],
+  ['WHEAT', 'wheat', 'Hvede', 8],
+  ['CARROT', 'carrot', 'Gulerod', 8],
+  ['POTATO', 'potato', 'Kartoffel', 8],
+  ['BEETROOT', 'beetroot', 'Rødbede', 4],
+  ['MELON_STEM', 'melon_stem', 'Melonstængel', 8],
+  ['PUMPKIN_STEM', 'pumpkin_stem', 'Græskarstængel', 8],
 ];
-for (const [key, type, name] of CROP_BLOCK_TYPES) {
-  for (let stage = 0; stage < 8; stage++) {
+for (const [key, type, name, stages] of CROP_BLOCK_TYPES) {
+  for (let stage = 0; stage < stages; stage++) {
     const id = B[`${key}_CROP_${stage}`];
-    def(id, `${name} (${stage === 7 ? 'moden' : 'vækst ' + stage})`, {
+    def(id, `${name} (${stage === stages - 1 ? 'moden' : 'vækst ' + stage})`, {
       tiles: { top: `${type}_crop_${stage}` },
       solid: false, opaque: false, aoSolid: false, renderType: 'crop',
       hardness: 0.1, drop: 0, needsSupport: true, placeable: false,
-      cropType: type, cropStage: stage, cropHeight: 0.3 + stage * 0.1,
+      cropType: type, cropStage: stage, cropHeight: 0.3 + stage * (0.7 / (stages - 1)),
     });
   }
 }
+for (let stage = 0; stage < 3; stage++) {
+  def(B[`NETHER_WART_CROP_${stage}`], `Nether vorte (vækst ${stage})`, {
+    tiles: { top: `nether_wart_crop_${stage}` }, solid: false, opaque: false, aoSolid: false,
+    renderType: 'crop', hardness: 0.1, drop: 0, needsSupport: true, placeable: false,
+    cropType: 'nether_wart', cropStage: stage, cropHeight: 0.3 + stage * 0.3,
+  });
+}
+def(B.PUMPKIN, 'Græskar', {
+  tiles: { top: 'pumpkin_top', side: 'pumpkin_side', bottom: 'pumpkin_top' },
+  hardness: 1, toolKind: 'axe',
+});
 
 // ---- Brygning og ingredienser (ID 231-234) ----
 def(B.BREWING_STAND, 'Bryggestand', {
@@ -387,10 +408,11 @@ def(B.MELON, 'Melon', {
   tiles: { top: 'melon_top', side: 'melon_side', bottom: 'melon_top' },
   hardness: 1, toolKind: 'axe', drop: 267, dropMin: 3, dropMax: 7, // melon slices
 });
-def(B.NETHER_WART, 'Nether vorte', {
+def(B.NETHER_WART, 'Nether vorte (moden)', {
   tiles: { top: 'nether_wart' }, solid: false, opaque: false, aoSolid: false,
-  renderType: 'cross', hardness: 0.1, needsSupport: true, placeable: false,
-  drop: 259, dropMin: 1, dropMax: 4, // nether wart item
+  renderType: 'crop', hardness: 0.1, needsSupport: true, placeable: false,
+  cropType: 'nether_wart', cropStage: 3, cropHeight: 1,
+  drop: 259, dropMin: 1, dropMax: 4,
 });
 
 // ---- Enchanting, anvil og lapis (ID 235-239) ----
@@ -483,7 +505,7 @@ export const CREATIVE_BLOCKS = [
   B.CLAY, B.TERRACOTTA, B.CONCRETE, B.QUARTZ_ORE, B.QUARTZ_BLOCK, B.NETHER_BRICKS,
   B.RED_NETHER_BRICKS, B.PURPUR_BLOCK, B.PRISMARINE, B.SEA_LANTERN, B.BOOKSHELF,
   B.BONE_BLOCK, B.HAY_BALE, B.SLIME_BLOCK, B.HONEY_BLOCK, B.NOTE_BLOCK, B.MAGMA_BLOCK, B.BEE_NEST,
-  B.FARMLAND, B.BREWING_STAND, B.SUGAR_CANE, B.MELON,
+  B.FARMLAND, B.BREWING_STAND, B.SUGAR_CANE, B.MELON, B.PUMPKIN,
   B.ENCHANTING_TABLE, B.ANVIL, B.LAPIS_ORE, B.LAPIS_BLOCK, B.IRON_BLOCK,
   B.COMPARATOR, B.OBSERVER, B.PISTON, B.STICKY_PISTON,
   B.END_PORTAL_FRAME, B.END_CRYSTAL, ...BIOME_BLOCK_IDS,

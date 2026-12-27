@@ -1,6 +1,6 @@
 // redstone.js — wire, repeaters, torches, lamps, crafters, comparators,
 // observers og enkle pistons. Dynamisk retning/tilstand ligger i world.redstoneStates,
-// så blok-ID'erne kan forblive inden for chunk-formatets Uint8-område.
+// så blok-ID'erne kan forblive inden for chunk-formatets Uint16-område.
 
 import {
   B, BLOCKS, repeaterDir, isRepeaterOn, repeaterId,

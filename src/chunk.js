@@ -10,7 +10,7 @@ export const SEA_LEVEL = 28;
 export class Chunk {
   constructor(cx, cz) {
     this.cx = cx; this.cz = cz;
-    this.blocks = new Uint8Array(CHUNK * CHUNK * WORLD_H);
+    this.blocks = new Uint16Array(CHUNK * CHUNK * WORLD_H);
     this.light = new Uint8Array(CHUNK * CHUNK * WORLD_H);      // skylight (kolonne)
     this.blockLight = new Uint8Array(CHUNK * CHUNK * WORLD_H); // blok-lys (BFS fra lyskilder)
     this.generated = false;
