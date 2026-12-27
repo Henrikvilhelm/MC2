@@ -61,6 +61,8 @@ export function saveGame(game) {
       seed: game.baseSeed,
       dim: game.dim,
       dimPositions: game.dimPositions,
+      dragonDefeated: !!game.dragonDefeated,
+      playerCrystals: [...(game.playerCrystals || [])],
       timeOfDay: game.timeOfDay,
       weather: game.weather ? {
         mode: game.weather.mode,

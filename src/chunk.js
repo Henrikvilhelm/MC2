@@ -17,6 +17,7 @@ export class Chunk {
     this.dirty = true;
     this.meshData = null;
     this.glMesh = null;
+    this.lootContainers = new Map(); // genereret loot: world posKey -> slots
   }
   static idx(x, y, z) { return x + CHUNK * z + CHUNK * CHUNK * y; }
   get(x, y, z) {

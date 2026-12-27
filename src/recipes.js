@@ -139,6 +139,9 @@ shaped(['PPP', 'PRP', 'PPP'], { P: B.PLANKS, R: I.REDSTONE_DUST }, B.NOTE_BLOCK)
 shaped(['MM', 'MM'], { M: I.MAGMA_CREAM }, B.MAGMA_BLOCK);
 shapeless([B.MAGMA_BLOCK], I.MAGMA_CREAM, 4);
 
+// Nye opskrifter skal appendes: unlocked gemmes som listeindekser i saves.
+shaped(['GGG', 'GEG', 'GTG'], { G: B.GLASS, E: I.EYE_OF_ENDER, T: I.GHAST_TEAR }, B.END_CRYSTAL);
+
 // ---- Smelting (ovn) ----
 // SMELTING[inputId] = { result, count } · FUELS[id] = brændetid i sekunder
 export const SMELTING = {

@@ -36,6 +36,7 @@ export const B = {
   // Redstone-batch: retning og analog/dynamisk tilstand ligger i world.redstoneStates.
   COMPARATOR: 240, COMPARATOR_SUB: 241, OBSERVER: 242, OBSERVER_ON: 243,
   PISTON: 244, STICKY_PISTON: 245, PISTON_HEAD: 246,
+  END_PORTAL_FRAME: 247, END_PORTAL_FRAME_FILLED: 248, END_CRYSTAL: 249,
 };
 
 // solid: kollision · opaque: culler nabo-flader & blokerer lys · liquid: væske-pass
@@ -412,6 +413,22 @@ def(B.PISTON_HEAD, 'Piston-hoved', {
   hardness: Infinity, drop: 0, placeable: false, opaque: false, aoSolid: false,
 });
 
+// ---- Stronghold og End-krystaller (ID 247–249) ----
+for (const id of [B.END_PORTAL_FRAME, B.END_PORTAL_FRAME_FILLED]) {
+  const filled = id === B.END_PORTAL_FRAME_FILLED;
+  def(id, filled ? 'End-portal frame (med eye)' : 'End-portal frame', {
+    tiles: { top: filled ? 'end_frame_filled' : 'end_frame', side: 'end_frame_side', bottom: 'end_stone' },
+    hardness: 3, toolKind: 'pickaxe', toolRequired: 'pickaxe', drop: B.END_PORTAL_FRAME,
+    interactive: 'end_frame', placeable: !filled, emissive: filled, lightEmit: filled ? 2 : 0,
+  });
+}
+def(B.END_CRYSTAL, 'End-krystal', {
+  tiles: { top: 'end_crystal', side: 'end_crystal', bottom: 'end_crystal' },
+  hardness: 1, drop: B.END_CRYSTAL, interactive: 'end_crystal', needsSupport: true,
+  solid: false, opaque: false, aoSolid: false, transparent: true, pass: 'glass', renderType: 'cross',
+  emissive: true, lightEmit: 15,
+});
+
 export function isComparator(id) { return id === B.COMPARATOR || id === B.COMPARATOR_SUB; }
 export function isObserver(id) { return id === B.OBSERVER || id === B.OBSERVER_ON; }
 export function isPiston(id) { return id === B.PISTON || id === B.STICKY_PISTON; }
@@ -437,6 +454,7 @@ export const CREATIVE_BLOCKS = [
   B.FARMLAND, B.BREWING_STAND, B.SUGAR_CANE, B.MELON,
   B.ENCHANTING_TABLE, B.ANVIL, B.LAPIS_ORE, B.LAPIS_BLOCK, B.IRON_BLOCK,
   B.COMPARATOR, B.OBSERVER, B.PISTON, B.STICKY_PISTON,
+  B.END_PORTAL_FRAME, B.END_CRYSTAL,
 ];
 
 // Redstone-komponenter (registreres i world.redstoneComponents)

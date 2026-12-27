@@ -61,3 +61,38 @@ export function detectPortalFrame(world, cx, cy, cz) {
   }
   return null;
 }
+
+// Finder en 5x5 End-portalramme med afskårne hjørner (12 frames).
+// Returnerer center, interior og antal fyldte frames; complete er true ved 12 eyes.
+export function detectEndPortalFrame(world, cx, cy, cz) {
+  for (let oy = -1; oy <= 1; oy++) {
+    for (let ox = -2; ox <= 2; ox++) {
+      for (let oz = -2; oz <= 2; oz++) {
+        const x = cx + ox, y = cy + oy, z = cz + oz;
+        let filled = 0, ok = true;
+        const frames = [], interior = [];
+        for (let dx = -2; dx <= 2 && ok; dx++) {
+          for (let dz = -2; dz <= 2; dz++) {
+            const edge = Math.max(Math.abs(dx), Math.abs(dz));
+            if (edge < 2) continue;
+            if (Math.abs(dx) === 2 && Math.abs(dz) === 2) continue; // hjørnerne er tomme
+            const id = world.getBlock(x + dx, y, z + dz);
+            if (id !== B.END_PORTAL_FRAME && id !== B.END_PORTAL_FRAME_FILLED) { ok = false; break; }
+            frames.push([x + dx, y, z + dz]);
+            if (id === B.END_PORTAL_FRAME_FILLED) filled++;
+          }
+        }
+        if (!ok || frames.length !== 12) continue;
+        for (let dx = -1; dx <= 1 && ok; dx++) {
+          for (let dz = -1; dz <= 1; dz++) {
+            const id = world.getBlock(x + dx, y, z + dz);
+            if (id !== 0 && id !== B.END_PORTAL) { ok = false; break; }
+            interior.push([x + dx, y, z + dz]);
+          }
+        }
+        if (ok) return { x, y, z, frames, interior, filled, complete: filled === 12 };
+      }
+    }
+  }
+  return null;
+}

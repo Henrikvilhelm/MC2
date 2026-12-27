@@ -15,7 +15,7 @@ import {
   directionFromLook, toggleComparator,
 } from './redstone.js';
 import { I, ITEMS, getItemDef, TIER_ORDER, toolMaxDur } from './items.js';
-import { detectPortalFrame } from './portal.js';
+import { detectPortalFrame, detectEndPortalFrame } from './portal.js';
 import { createFurnaceState, tickFurnace } from './furnace.js';
 import {
   CROP_TYPES, cropInfo, cropDrops, cropGrowthChance, zombieCropDrop,
@@ -1688,7 +1688,7 @@ export function runTests(game) {
 
   test('Enchanting: registry, opskrifter, tilbud og 15-bookshelf-cap', () => {
     assert(B.ENCHANTING_TABLE === 235 && B.IRON_BLOCK === 239 && I.LAPIS_LAZULI === 270 && I.LEATHER_BOOTS === 275, 'nye ID-er');
-    assert(RECIPES.length === 103, '99 gamle + 4 redstone-opskrifter: ' + RECIPES.length);
+    assert(RECIPES.length === 104, '103 gamle + 1 end-crystal-opskrift: ' + RECIPES.length);
     for (const id of [B.ENCHANTING_TABLE, B.ANVIL, B.LAPIS_ORE, B.LAPIS_BLOCK, B.IRON_BLOCK])
       assert(BLOCKS[id] && tileIndex[BLOCKS[id].tiles.top] !== undefined, 'mangler tekstur: ' + id);
     const P = id => ({ id, count: 1 });
@@ -2176,6 +2176,83 @@ export function runTests(game) {
       game.applyPistonEvents();
       assert(game.player.pos[0] === 7.5, 'entity i tom piston-front skal flyttes med hovedet');
     } finally { for (const k of keys) game[k] = saved[k]; }
+  });
+
+  // ---- Village, stronghold og End-krystaller ----
+  test('Structures: village har huse, brønd og deterministisk loot', () => {
+    const w = new World(12345); w.tileIndex = tileIndex;
+    const v = w.gen.villageCenter();
+    const cx = Math.floor(v.x / CHUNK), cz = Math.floor(v.z / CHUNK);
+    for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) w.ensureChunk(cx + dx, cz + dz);
+    assert(w.getBlock(v.x, v.y + 1, v.z) === B.WATER, 'village skal have en vandbrønd');
+    const chestKey = `${v.x - 5},${v.y + 1},${v.z - 5}`;
+    assert(w.getBlock(v.x - 5, v.y + 1, v.z - 5) === B.CHEST, 'village-hus skal have kiste');
+    const chest = w.containers.get(chestKey);
+    assert(chest && chest.slots.some(Boolean), 'genereret village-kiste skal have loot');
+    assert(w.getBlock(v.x - 6, v.y + 1, v.z - 3) === B.DOOR_CLOSED, 'village-hus skal have dør');
+    const v2 = new World(12345).gen.villageCenter();
+    assert(v2.x === v.x && v2.y === v.y && v2.z === v.z, 'village-center skal være deterministisk');
+  });
+
+  test('Structures: stronghold har 12 frames og aktiverer End-portalen', () => {
+    const w = new World(12345); w.tileIndex = tileIndex;
+    const s = w.gen.strongholdCenter(), cx = Math.floor(s.x / CHUNK), cz = Math.floor(s.z / CHUNK);
+    for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) w.ensureChunk(cx + dx, cz + dz);
+    let frame = detectEndPortalFrame(w, s.x, s.y + 1, s.z);
+    assert(frame && frame.frames.length === 12 && frame.interior.length === 9 && !frame.complete, 'stronghold skal have 12 frames og 3x3 interior');
+    for (const [x, y, z] of frame.frames) if (w.getBlock(x, y, z) === B.END_PORTAL_FRAME) w.setBlock(x, y, z, B.END_PORTAL_FRAME_FILLED);
+    frame = detectEndPortalFrame(w, s.x, s.y + 1, s.z);
+    assert(frame.complete, 'alle 12 Eyes skal give complete frame');
+    const keys = ['world', 'ui', 'sfx'], saved = {}; for (const k of keys) saved[k] = game[k];
+    try {
+      game.world = w; game.ui = { toastMsg() {} }; game.sfx = { tone() {} };
+      assert(game.tryActivateEndPortal(s.x, s.y + 1, s.z), 'komplet stronghold-portal skal aktiveres');
+      for (const [x, y, z] of frame.interior) assert(w.getBlock(x, y, z) === B.END_PORTAL, 'portalinterior skal fyldes');
+    } finally { for (const k of keys) game[k] = saved[k]; }
+  });
+
+  test('End-krystaller: registry, healing, break og fire-krystal respawn', () => {
+    const w = new World(654, 'end'); w.tileIndex = tileIndex;
+    for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) w.ensureChunk(dx, dz);
+    assert(w.endCrystals.size >= 4, 'End skal generere mindst fire krystaller');
+    const keys = ['dim', 'world', 'mobs', 'renderer', 'endCrystalTimer', 'ui', 'sfx', 'dragonDefeated', 'playerCrystals'];
+    const saved = {}; for (const k of keys) saved[k] = game[k];
+    try {
+      const first = [...w.endCrystals.keys()][0].split(',').map(Number);
+      const dragon = { type: 'dragon', pos: [first[0] + 0.5, first[1] + 0.5, first[2] + 0.5], health: 50, dead: false, def: { health: 200 } };
+      game.dim = 'end'; game.world = w; game.mobs = { mobs: [dragon] }; game.renderer = null; game.endCrystalTimer = 0;
+      game.tickEndCrystals(0.5);
+      assert(dragon.health > 50, 'levende krystal skal helbrede dragen');
+      for (const k of [...w.endCrystals.keys()]) { const [x, y, z] = k.split(',').map(Number); w.setBlock(x, y, z, 0); }
+      assert(w.endCrystals.size === 0, 'break skal fjerne krystaller fra registry');
+      dragon.health = 50; game.endCrystalTimer = 0; game.tickEndCrystals(0.5);
+      assert(dragon.health === 50, 'uden krystaller må dragen ikke helbredes');
+      game.mobs = { mobs: [] }; game.dragonDefeated = true; game.playerCrystals = new Set();
+      game.ui = { toastMsg() {} }; game.sfx = { mobSound() {} };
+      for (let i = 0; i < 4; i++) {
+        const x = i + 1, y = 40, z = 1;
+        w.setBlock(x, y, z, B.END_CRYSTAL); game.onEndCrystalPlaced(x, y, z);
+      }
+      assert(!game.dragonDefeated && game.mobs.mobs.some(m => m.type === 'dragon'), 'fire spillerplacerede krystaller skal respawne dragen');
+    } finally { for (const k of keys) game[k] = saved[k]; }
+  });
+
+  test('Structures: ID-er, teksturer, kreativt indhold og crystal-opskrift', () => {
+    assert(B.END_PORTAL_FRAME === 247 && B.END_PORTAL_FRAME_FILLED === 248 && B.END_CRYSTAL === 249, 'structure-ID-er');
+    for (const id of [B.END_PORTAL_FRAME, B.END_PORTAL_FRAME_FILLED, B.END_CRYSTAL]) {
+      assert(BLOCKS[id] && tileIndex[BLOCKS[id].tiles.top] !== undefined, 'mangler structure-tekstur: ' + id);
+      assert(CREATIVE_BLOCKS.includes(id) || id === B.END_PORTAL_FRAME_FILLED, 'structure skal være i creative registry');
+    }
+    assert(BLOCKS[B.END_PORTAL_FRAME].interactive === 'end_frame' && BLOCKS[B.END_CRYSTAL].interactive === 'end_crystal', 'structure-interaktioner');
+    const P = id => ({ id, count: 1 }), G = P(B.GLASS);
+    const recipe = [G, G, G, G, P(I.EYE_OF_ENDER), G, G, P(I.GHAST_TEAR), G];
+    assert(matchRecipe(recipe, 3)?.result === B.END_CRYSTAL, 'end-crystal-opskrift');
+    assert(RECIPES.length === 104, 'structure-opskriftstæller');
+    // Gamle saves gemmer unlocked som indekser. Den nye opskrift skal derfor
+    // ligge sidst, så v4/v5-saves ikke pludselig låser andre opskrifter op.
+    assert(RECIPES[76]?.result === B.DIORITE && RECIPES[77]?.result === B.ANDESITE &&
+      RECIPES[102]?.result === I.MAGMA_CREAM && RECIPES[103]?.result === B.END_CRYSTAL,
+      'end-crystal må ikke forskubbe gamle unlocked-indekser');
   });
 
   return results;

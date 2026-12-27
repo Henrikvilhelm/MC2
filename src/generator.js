@@ -5,6 +5,7 @@
 import { Perlin, makeRNG, hash3 } from './noise.js';
 import { B, BLOCKS } from './blocks.js';
 import { CHUNK, WORLD_H, SEA_LEVEL } from './chunk.js';
+import { decorateStructures, decorateEndCrystals, getVillageCenter, getStrongholdCenter } from './structures.js';
 
 export class Generator {
   constructor(seed, dim = 'overworld') {
@@ -115,6 +116,7 @@ export class Generator {
     this.addOres(chunk);
     this.decorate(chunk);
     this.decoratePlants(chunk);
+    decorateStructures(this, chunk);
   }
 
   addOres(chunk) {
@@ -337,6 +339,9 @@ export class Generator {
   }
 
   // ================= END =================
+  villageCenter() { return getVillageCenter(this); }
+  strongholdCenter() { return getStrongholdCenter(this); }
+
   endIslandHeight(wx, wz) {
     return 38 + Math.floor(this.hills.fbm2(wx * 0.09, wz * 0.09, 2) * 3);
   }
@@ -368,6 +373,7 @@ export class Generator {
       chunk.set(lx, h + 2, lz, B.END_STONE);
       chunk.set(lx, h + 3, lz, B.DRAGON_EGG);
     }
+    decorateEndCrystals(this, chunk);
   }
 }
 

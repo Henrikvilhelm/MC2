@@ -47,6 +47,7 @@ export class World {
     this.containers = new Map();       // "x,y,z" -> { kind, blockId, slots: [...] } (kiste m.m.)
     this.crops = new Map();            // "x,y,z" -> crop-blok-id (vækststadie)
     this.farmland = new Map();         // "x,y,z" -> tør/våd farmland
+    this.endCrystals = new Map();      // "x,y,z" -> END_CRYSTAL (genopbygges fra chunks)
   }
 
   static key(cx, cz) { return (cx + 32768) * 65536 + (cz + 32768); }
@@ -82,9 +83,17 @@ export class World {
             const fk = World.posKey(cx * CHUNK + x, y, cz * CHUNK + z);
             if (!this.furnaces.has(fk)) this.furnaces.set(fk, createFurnaceState());
           }
+          if (id === B.END_CRYSTAL) this.endCrystals.set(farmingKey, id);
           if (CONTAINER_SIZES[id]) {
             const ck = World.posKey(cx * CHUNK + x, y, cz * CHUNK + z);
-            if (!this.containers.has(ck)) this.containers.set(ck, createContainer(id));
+            if (!this.containers.has(ck)) {
+              const container = createContainer(id);
+              const loot = chunk.lootContainers && chunk.lootContainers.get(ck);
+              if (loot) for (let i = 0; i < Math.min(loot.length, container.slots.length); i++) {
+                if (loot[i]) container.slots[i] = { ...loot[i] };
+              }
+              this.containers.set(ck, container);
+            }
           }
         }
     computeLight(chunk);
@@ -224,6 +233,7 @@ export class World {
     this.updateEmissiveReg(chunk, idx, lx, wy, lz, oldId, id);
     this.updateRedstoneReg(wx, wy, wz, oldId, id);
     this.updateFarmingReg(wx, wy, wz, oldId, id);
+    this.updateEndCrystalReg(wx, wy, wz, oldId, id);
     computeLightColumn(chunk, lx, lz);
     if (this.deferLight) this.queueLightAround(wx, wz);
     else this.updateBlockLightAround(wx, wy, wz);
@@ -269,6 +279,7 @@ export class World {
     this.updateEmissiveReg(chunk, idx, lx, wy, lz, oldId, id);
     this.updateRedstoneReg(wx, wy, wz, oldId, id);
     this.updateFarmingReg(wx, wy, wz, oldId, id);
+    this.updateEndCrystalReg(wx, wy, wz, oldId, id);
     computeLightColumn(chunk, lx, lz);
     if (this.deferLight) this.queueLightAround(wx, wz);
     else this.updateBlockLightAround(wx, wy, wz);
@@ -301,6 +312,13 @@ export class World {
     if (isRedstoneComponent(oldId)) this.redstoneComponents.delete(k);
     if (isRedstoneComponent(newId)) this.redstoneComponents.set(k, newId);
     if (oldId !== newId && isRedstoneComponent(oldId) && !isRedstoneComponent(newId)) this.redstoneStates.delete(k);
+  }
+
+  updateEndCrystalReg(wx, wy, wz, oldId, newId) {
+    if (oldId !== B.END_CRYSTAL && newId !== B.END_CRYSTAL) return;
+    const k = World.posKey(wx, wy, wz);
+    if (newId === B.END_CRYSTAL) this.endCrystals.set(k, newId);
+    else this.endCrystals.delete(k);
   }
 
   updateFarmingReg(wx, wy, wz, oldId, newId) {
@@ -455,7 +473,7 @@ export class World {
       const dx = chunk.cx - pcx, dz = chunk.cz - pcz;
       if (Math.max(Math.abs(dx), Math.abs(dz)) > unloadDist) {
         // Crop/farmland-registre genopbygges fra blocks + edits ved næste ensureChunk.
-        for (const registry of [this.crops, this.farmland]) {
+        for (const registry of [this.crops, this.farmland, this.endCrystals]) {
           for (const pos of registry.keys()) {
             const parts = pos.split(',');
             if (Math.floor(Number(parts[0]) / CHUNK) === chunk.cx &&

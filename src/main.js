@@ -17,7 +17,7 @@ import { MobManager, Mob, MOB_TYPES, deserializeMob } from './mobs.js';
 import { getItemDef, isPlaceableBlock, I, TIER_ORDER, CREATIVE_ITEMS, toolMaxDur } from './items.js';
 import { matchRecipe, consumeGrid, patternCells, RECIPES } from './recipes.js';
 import { tickFurnace, createFurnaceState, isSmeltable, isFuel } from './furnace.js';
-import { detectPortalFrame } from './portal.js';
+import { detectPortalFrame, detectEndPortalFrame } from './portal.js';
 import { directionFromLook, isDirectionalComponent, prepareComponent, toggleComparator } from './redstone.js';
 import {
   cropInfo, cropDrops, cropStageId, cropGrowthChance, zombieCropDrop,
@@ -94,6 +94,8 @@ class Game {
     this.dim = 'overworld';
     this.dimPositions = {};
     this.dragonDefeated = false; // Dragen respawner ikke efter nederlag
+    this.playerCrystals = new Set(); // spillerplacerede End-krystaller til respawn
+    this.endCrystalTimer = 0;
     this.pendingEdits = null;
     this.pendingRedstoneStates = null;
     this.craft = { grid: new Array(9).fill(null), result: null };
@@ -187,6 +189,9 @@ class Game {
     this.baseSeed = seed >>> 0;
     this.worlds = {};
     this.mobsByDim = {};
+    this.dragonDefeated = !!(save && save.dragonDefeated);
+    this.playerCrystals = new Set((save && save.playerCrystals) || []);
+    this.endCrystalTimer = 0;
     this.pendingEdits = (save && save.edits) || null;
     this.pendingFurnaces = (save && save.furnaces) || null;
     this.pendingContainers = (save && save.containers) || null;
@@ -1245,6 +1250,22 @@ class Game {
         toggleComparator(this.world, hit.x, hit.y, hit.z);
         this.sfx.click();
         return true;
+      case 'end_frame': {
+        if (hit.id === B.END_PORTAL_FRAME && held && held.id === I.EYE_OF_ENDER) {
+          if (this.world.setBlock(hit.x, hit.y, hit.z, B.END_PORTAL_FRAME_FILLED)) {
+            this.inventory.consumeSelected();
+            this.sfx.click();
+            this.tryActivateEndPortal(hit.x, hit.y, hit.z);
+          }
+          return true;
+        }
+        if (hit.id === B.END_PORTAL_FRAME_FILLED) this.tryActivateEndPortal(hit.x, hit.y, hit.z);
+        else this.ui.toastMsg('Brug Eye of Ender på rammen (12 frames)');
+        return true;
+      }
+      case 'end_crystal':
+        this.ui.toastMsg('End-krystallen heler dragen, så længe den står');
+        return true;
       case 'trapdoor': {
         const newId = hit.id === B.TRAPDOOR_CLOSED ? B.TRAPDOOR_OPEN : B.TRAPDOOR_CLOSED;
         this.world.setBlock(hit.x, hit.y, hit.z, newId);
@@ -1402,6 +1423,7 @@ class Game {
       if (CONTAINER_SIZES[placeId]) {
         this.world.containers.set(World.posKey(px, py, pz), createContainer(placeId));
       }
+      if (placeId === B.END_CRYSTAL) this.onEndCrystalPlaced(px, py, pz);
       this.inventory.consumeSelected();
       this.sfx.place();
       this.player.swing = 1;
@@ -2370,6 +2392,61 @@ class Game {
   }
 
   // ---- Portaler & dimensioner ----
+  tryActivateEndPortal(wx, wy, wz) {
+    const frame = detectEndPortalFrame(this.world, wx, wy, wz);
+    if (!frame) { this.ui.toastMsg('Ugyldig End-portalramme'); return false; }
+    if (!frame.complete) {
+      this.ui.toastMsg(`End-portalen mangler Eyes: ${frame.filled}/12`);
+      return false;
+    }
+    this.world.deferLight = true;
+    try { for (const [x, y, z] of frame.interior) this.world.setBlock(x, y, z, B.END_PORTAL); }
+    finally { this.world.deferLight = false; }
+    this.sfx.tone({ freq: 220, dur: 0.6, gain: 0.18, slideTo: 660, type: 'sawtooth' });
+    this.ui.toastMsg('Stronghold-portalen til End er åbnet!');
+    return true;
+  }
+
+  onEndCrystalPlaced(x, y, z) {
+    if (this.dim !== 'end') return;
+    this.playerCrystals.add(World.posKey(x, y, z));
+    if (!this.dragonDefeated || !this.mobs || this.mobs.mobs.some(m => m.type === 'dragon' && !m.dead)) return;
+    let nearby = 0;
+    for (const k of this.playerCrystals) {
+      const [cx, cy, cz] = k.split(',').map(Number);
+      if (Math.hypot(cx, cz) > 16 || this.world.getBlock(cx, cy, cz) !== B.END_CRYSTAL) continue;
+      nearby++;
+    }
+    if (nearby < 4) return;
+    this.dragonDefeated = false;
+    this.mobs.mobs.push(new Mob('dragon', 0.5, 50, 0.5));
+    this.onDragonSpawn();
+    this.ui.toastMsg('Fire krystaller har genkaldt Ender-dragen!');
+  }
+
+  tickEndCrystals(dt) {
+    if (this.dim !== 'end' || !this.world || !this.mobs) return;
+    this.endCrystalTimer += dt;
+    if (this.endCrystalTimer < 0.5) return;
+    const step = Math.min(1, this.endCrystalTimer);
+    this.endCrystalTimer = 0;
+    const dragon = this.mobs.mobs.find(m => m.type === 'dragon' && !m.dead);
+    if (!dragon || dragon.health >= dragon.def.health) return;
+    for (const [k] of this.world.endCrystals) {
+      const [x, y, z] = k.split(',').map(Number);
+      const chunk = this.world.getChunk(Math.floor(x / CHUNK), Math.floor(z / CHUNK));
+      if (!chunk || !chunk.generated) continue;
+      if (this.world.getBlock(x, y, z) !== B.END_CRYSTAL) { this.world.endCrystals.delete(k); continue; }
+      const distance = Math.hypot(dragon.pos[0] - x - 0.5, dragon.pos[1] - y - 0.5, dragon.pos[2] - z - 0.5);
+      if (distance > 32) continue;
+      dragon.health = Math.min(dragon.def.health, dragon.health + step * 2);
+      if (this.renderer) {
+        this.renderer.spawnBreakParticles(x + 0.5, y + 0.5, z + 0.5, B.END_CRYSTAL, 2);
+        this.renderer.spawnBreakParticles(dragon.pos[0], dragon.pos[1] + 1, dragon.pos[2], B.END_CRYSTAL, 2);
+      }
+    }
+  }
+
   tryActivatePortal(wx, wy, wz, kind) {
     const frame = detectPortalFrame(this.world, wx, wy, wz);
     if (!frame) {
@@ -2623,7 +2700,7 @@ class Game {
         if (this.magmaTimer > 0.5) { this.magmaTimer = 0; this.player.damage(1, 'magma'); }
       } else this.magmaTimer = 0;
 
-      if (this.mobs) this.mobs.update(dt, this);
+      if (this.mobs) { this.mobs.update(dt, this); this.tickEndCrystals(dt); }
       // Boss-helbredsbar for Ender-dragen
       if (this.ui.updateBossBar) {
         const dragon = this.mobs ? this.mobs.mobs.find(m => m.type === 'dragon' && !m.dead) : null;
@@ -2691,6 +2768,10 @@ class Game {
       this.targetMob ? `Mob: ${this.targetMob.def.name} (${this.targetMob.health} hp)` : '',
       `Chunks: ${this.world.chunks.size}  Mobs: ${this.mobs ? this.mobs.mobs.length : 0}  Partikler: ${this.renderer ? this.renderer.particles.length : 0}`,
     ];
+    if (this.dim === 'overworld' && this.world.gen.villageCenter) {
+      const v = this.world.gen.villageCenter(), s = this.world.gen.strongholdCenter();
+      lines.push(`Village: ${v.x}, ${v.y}, ${v.z} · Stronghold: ${s.x}, ${s.y}, ${s.z}`);
+    }
     this.ui.updateDebug(lines.filter(Boolean).join('\n'));
   }
 }
