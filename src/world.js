@@ -40,6 +40,7 @@ export class World {
     this.redstoneStates = new Map();      // retning/analog/puls/piston pr. position
     this.blockUpdates = [];               // observer-events fra setBlock/setBlockRaw
     this.pistonEvents = [];               // entity-flyt der afvikles af Game
+    this.redstoneEvents = [];
     this._inRedstone = false;
     this.redstoneTimer = 0;
     this.deferLight = false;   // batch-tilstand: udsæt lys-genberegning (bruges ved portal-byg m.m.)
@@ -498,7 +499,12 @@ export class World {
   serializeRedstoneStates() {
     const out = {};
     for (const [k, st] of this.redstoneStates) {
-      if (!st || !st.kind || !Array.isArray(st.dir)) continue;
+      if (!st || !st.kind) continue;
+      if (st.kind === 'door') {
+        out[k] = { kind: st.kind, powered: !!st.powered };
+        continue;
+      }
+      if (!Array.isArray(st.dir)) continue;
       // Kun JSON-enkle felter; ingen Map/event-objekter i save-filen.
       out[k] = { ...st, dir: [...st.dir] };
     }
@@ -509,6 +515,10 @@ export class World {
     this.redstoneStates = new Map();
     if (!obj) return;
     for (const [k, o] of Object.entries(obj)) {
+      if (o && o.kind === 'door') {
+        this.redstoneStates.set(k, { kind: 'door', powered: !!o.powered });
+        continue;
+      }
       if (!o || !['comparator', 'observer', 'piston'].includes(o.kind) || !Array.isArray(o.dir) || o.dir.length < 3) continue;
       const dir = o.dir.slice(0, 3).map(Number);
       if (dir.some(n => !Number.isFinite(n))) continue;

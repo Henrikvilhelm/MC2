@@ -1314,10 +1314,7 @@ class Game {
         this.world.setBlock(hit.x, hit.y, hit.z, B.TNT_LIT);
         this.sfx.hiss();
         this.ui.toastMsg('TNT antændt — løb!');
-        this.pendingTasks.push({
-          time: 3.0,
-          fn: () => this.explode(hit.x, hit.y, hit.z, 4, 'explosion', true),
-        });
+        this.scheduleTNT(hit.x, hit.y, hit.z, true);
         return true;
       }
       case 'lever': {
@@ -2014,6 +2011,30 @@ class Game {
     for (const e of events) {
       moveEntity(this.player, e);
       if (this.mobs) for (const mob of this.mobs.mobs) moveEntity(mob, e);
+    }
+  }
+
+  scheduleTNT(x, y, z, playerCredit = false) {
+    const world = this.world;
+    this.pendingTasks.push({
+      time: 3.0,
+      fn: () => {
+        if (this.world === world && world.getBlock(x, y, z) === B.TNT_LIT) {
+          this.explode(x, y, z, 4, 'explosion', playerCredit);
+        }
+      },
+    });
+  }
+
+  applyRedstoneEvents() {
+    if (!this.world || !this.world.redstoneEvents || !this.world.redstoneEvents.length) return;
+    const events = this.world.redstoneEvents.splice(0);
+    for (const e of events) {
+      if (e.type === 'door') this.sfx.door(e.open);
+      else if (e.type === 'tnt' && this.world.getBlock(e.x, e.y, e.z) === B.TNT_LIT) {
+        this.sfx.hiss();
+        this.scheduleTNT(e.x, e.y, e.z, false);
+      }
     }
   }
 
@@ -2717,6 +2738,7 @@ class Game {
 
     // Piston-events flytter entities efter world/AI; kollision håndteres næste frame.
     if (this.world && this.player) this.applyPistonEvents();
+    if (this.world && this.player) this.applyRedstoneEvents();
     // Ovne tikker i alle tilstande (også mens ovn-UI er åben)
     if (this.world && this.player) this.tickFurnaces(dt);
     if (this.world && this.player) this.tickBrews(dt);

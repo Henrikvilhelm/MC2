@@ -42,11 +42,13 @@ function kindOf(id) {
   if (isComparator(id)) return 'comparator';
   if (isObserver(id)) return 'observer';
   if (isPiston(id)) return 'piston';
+  if (id === B.DOOR_CLOSED || id === B.DOOR_OPEN) return 'door';
   return '';
 }
 
 function newState(id, dir) {
   const kind = kindOf(id);
+  if (kind === 'door') return { kind, powered: false };
   const d = normDir(dir, kind === 'comparator');
   if (kind === 'comparator') return { kind, dir: d, subtract: id === B.COMPARATOR_SUB, output: 0 };
   if (kind === 'observer') return { kind, dir: d, pulse: 0, observed: null };
@@ -164,6 +166,11 @@ function queueUpdate(world, x, y, z, oldId, newId) {
     if (!world.blockUpdates) world.blockUpdates = [];
     world.blockUpdates.push({ x, y, z, oldId, newId });
   }
+}
+
+function emitEvent(world, event) {
+  if (!world.redstoneEvents) world.redstoneEvents = [];
+  world.redstoneEvents.push(event);
 }
 
 function processBlockUpdates(world) {
@@ -457,6 +464,22 @@ export function recomputeRedstone(world) {
           const now = blockPowered(world, x, y, z, signals, true);
           if (now && !c.powered) tryCraftCrafter(c);
           c.powered = now;
+        } else if (id === B.DOOR_CLOSED || id === B.DOOR_OPEN) {
+          const st = ensureState(world, x, y, z, id);
+          const now = blockPowered(world, x, y, z, signals, true);
+          if (now !== st.powered) {
+            const next = now ? B.DOOR_OPEN : B.DOOR_CLOSED;
+            if (id !== next) {
+              if (!raw(world, x, y, z, next, true)) continue;
+              emitEvent(world, { type: 'door', x, y, z, open: now });
+              changed = true;
+            }
+            st.powered = now;
+          }
+        } else if (id === B.TNT && blockPowered(world, x, y, z, signals, true)) {
+          if (!raw(world, x, y, z, B.TNT_LIT, true)) continue;
+          emitEvent(world, { type: 'tnt', x, y, z });
+          changed = true;
         }
       }
 
