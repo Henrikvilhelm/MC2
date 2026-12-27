@@ -31,7 +31,7 @@ const HUNGER_PX = [
 // Splash-tekster til hovedmenuen (som Minecrafts gule roterede tekst)
 const SPLASHES = [
   'Nu med TNT!', '100% procedurel!', 'Ingen build-step!', 'WebGL2 power!',
-  'Også med redstone!', 'Free look!', '35 tests bestået!', 'Nu med Vibrant Visuals!',
+  'Også med redstone!', 'Free look!', '60 tests bestået!', 'Nu med Vibrant Visuals!', 'Nu med landbrug!',
   'Blokken er større!', 'Husk at spise!', 'Nether venter!', 'Crafting since 2025!',
   'Armen er 3D!', 'Lavet fra bunden!', 'Ingen eksterne assets!',
 ];
@@ -58,6 +58,12 @@ const CREATIVE_TABS = [
   { name: 'Dimensioner', icon: B.OBSIDIAN, ids: [B.OBSIDIAN, B.NETHERRACK, B.SOUL_SAND, B.LAVA, B.WATER, B.END_STONE, B.DRAGON_EGG, I.ENDER_PEARL, I.EYE_OF_ENDER] },
   { name: 'Værktøj', icon: I.DIAMOND_PICKAXE, ids: [I.WOOD_PICKAXE, I.STONE_PICKAXE, I.IRON_PICKAXE, I.DIAMOND_PICKAXE, I.WOOD_AXE, I.STONE_AXE, I.IRON_AXE, I.DIAMOND_AXE, I.WOOD_SHOVEL, I.STONE_SHOVEL, I.IRON_SHOVEL, I.DIAMOND_SHOVEL, I.WOOD_SWORD, I.STONE_SWORD, I.IRON_SWORD, I.DIAMOND_SWORD, I.FLINT_STEEL, I.SHEARS, I.BOW, I.ARROW, I.CLOCK, I.COMPASS] },
   { name: 'Mad', icon: I.COOKED_BEEF, ids: [I.RAW_BEEF, I.COOKED_BEEF, I.RAW_PORKCHOP, I.COOKED_PORKCHOP, I.RAW_CHICKEN, I.COOKED_CHICKEN, I.RAW_MUTTON, I.COOKED_MUTTON, I.APPLE, I.ROTTEN_FLESH, I.GOLDEN_APPLE] },
+  {
+    name: 'Landbrug', icon: I.WHEAT_SEEDS, ids: [
+      B.FARMLAND, I.WHEAT_SEEDS, I.WHEAT, I.CARROT, I.POTATO, I.BREAD, I.BAKED_POTATO,
+      I.WOOD_HOE, I.STONE_HOE, I.IRON_HOE, I.DIAMOND_HOE,
+    ],
+  },
   {
     name: 'Diverse', icon: I.DIAMOND, ids: [
       I.STICK, I.COAL, I.IRON_INGOT, I.GOLD_INGOT, I.DIAMOND, I.FLINT, I.MAGMA_CREAM,
@@ -570,7 +576,7 @@ export class UI {
     const body = this.el.invBody;
     body.innerHTML = '';
     if (inv.mode === 'creative') {
-      // Fuldskærms-panel som MC's creative inventory
+      // Centreret MC-panel (ikke fullscreen)
       const panel = this.el.inventory.querySelector('.panel');
       if (panel) panel.classList.add('cc-full');
       // GUI-scale som i MC: centreret vindue, alle mål udledes af vinduets størrelse

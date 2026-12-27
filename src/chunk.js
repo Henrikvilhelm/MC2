@@ -163,15 +163,17 @@ export function generateMeshData(world, chunk, tileIndex) {
           continue;
         }
 
-        if (def.renderType === 'cross') {
-          // To diagonale kvadrater (begge veje) — fakkel, håndtag, knap m.m.
+        if (def.renderType === 'cross' || def.renderType === 'crop') {
+          // To diagonale kvadrater (begge veje). Crops bruger samme geometri,
+          // men cropHeight lader planten vokse fra 0,3 til 1,0 blok.
           const uv = tileUV(bt.side);
           const sky = em ? 1 : getL(x, y, z) / 15;
           const block = em ? 1 : getBL(x, y, z) / 15;
           const light = [0.95, 0.95, 0.95, 0.95];
           const uvs = [[0, 1], [0, 0], [1, 0], [1, 1]];
-          const q1 = [[x + 0.15, y, z + 0.15], [x + 0.15, y + 1, z + 0.15], [x + 0.85, y + 1, z + 0.85], [x + 0.85, y, z + 0.85]];
-          const q2 = [[x + 0.85, y, z + 0.15], [x + 0.85, y + 1, z + 0.15], [x + 0.15, y + 1, z + 0.85], [x + 0.15, y, z + 0.85]];
+          const ch = def.renderType === 'crop' ? (def.cropHeight || 1) : 1;
+          const q1 = [[x + 0.15, y, z + 0.15], [x + 0.15, y + ch, z + 0.15], [x + 0.85, y + ch, z + 0.85], [x + 0.85, y, z + 0.85]];
+          const q2 = [[x + 0.85, y, z + 0.15], [x + 0.85, y + ch, z + 0.15], [x + 0.15, y + ch, z + 0.85], [x + 0.15, y, z + 0.85]];
           pushQuad(buf, q1, uvs, uv, light, sky, block, em, null);
           pushQuad(buf, [q1[0], q1[3], q1[2], q1[1]], uvs, uv, light, sky, block, em, null); // bagside
           pushQuad(buf, q2, uvs, uv, light, sky, block, em, null);

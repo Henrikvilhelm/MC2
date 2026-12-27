@@ -10,7 +10,7 @@ import { Inventory } from './inventory.js';
 import { Renderer } from './renderer.js';
 import { UI } from './ui.js';
 import { Sfx, materialOf } from './audio.js';
-import { saveGame, loadGame, clearSave } from './save.js';
+import { saveGame, loadGame, clearSave, weatherFromSave } from './save.js';
 import { generateMeshData, CHUNK, WORLD_H } from './chunk.js';
 import { runTests } from './tests.js';
 import { MobManager, Mob, MOB_TYPES, deserializeMob } from './mobs.js';
@@ -18,6 +18,10 @@ import { getItemDef, isPlaceableBlock, I, TIER_ORDER, CREATIVE_ITEMS, toolMaxDur
 import { matchRecipe, consumeGrid, patternCells, RECIPES } from './recipes.js';
 import { tickFurnace, createFurnaceState, isSmeltable, isFuel } from './furnace.js';
 import { detectPortalFrame } from './portal.js';
+import {
+  cropInfo, cropDrops, cropStageId, cropGrowthChance, zombieCropDrop,
+  isFarmlandBlock, isHydratedFarmland, updateFarmlandHydration,
+} from './farming.js';
 
 function parseSeed(str) {
   if (!str || !str.trim()) return (Math.random() * 0x7fffffff) | 0;
@@ -93,6 +97,7 @@ class Game {
     this.travelCooldown = 0;
     this.lavaTimer = 0;
     this.magmaTimer = 0;
+    this.farmingTimer = 0;
     this.sky = { sunDir: [0, 1, 0], day: 1, timeOfDay: 0.3, fogNear: 60, fogFar: 120 };
 
     try {
@@ -190,13 +195,16 @@ class Game {
     this.unlockTimer = 0;
     this.furnaceOpen = null;
     this.eatCooldown = 0;
-    this.weather = { mode: 'clear', timer: 90 + Math.random() * 120, intensity: 0, thunderTimer: 15 + Math.random() * 20 };
+    this.weather = weatherFromSave(save && save.weather) || {
+      mode: 'clear', timer: 90 + Math.random() * 120, intensity: 0, thunderTimer: 15 + Math.random() * 20,
+    };
     this.weatherDrops = null;
     this.pendingTasks = [];
     this.portalTimer = 0;
     this.travelCooldown = 0;
     this.lavaTimer = 0;
     this.magmaTimer = 0;
+    this.farmingTimer = 0;
   }
 
   pregenerate() {
@@ -491,9 +499,10 @@ class Game {
       } else if (e.button === 1) {
         e.preventDefault();
         if (this.target && this.player.mode === 'creative') {
-          this.inventory.hotbar[this.inventory.selected] = { id: this.target.id, count: Infinity };
+          const pickId = this.pickItemForBlock(this.target.id);
+          this.inventory.hotbar[this.inventory.selected] = { id: pickId, count: Infinity };
           this.ui.refreshHotbar();
-          this.ui.showSelName(getItemDef(this.target.id).name);
+          this.ui.showSelName(getItemDef(pickId).name);
         }
       }
     });
@@ -600,11 +609,24 @@ class Game {
     return { time: Math.max(0.05, time), canDrop };
   }
 
+  pickItemForBlock(id) {
+    const crop = cropInfo(id);
+    if (crop) return crop.seed;
+    if (id === B.FARMLAND_WET) return B.FARMLAND;
+    return id;
+  }
+
   breakBlock(hit) {
     const id = this.world.getBlock(hit.x, hit.y, hit.z);
     if (!id || BLOCKS[id].hardness === Infinity) return;
     const def = BLOCKS[id];
+    const crop = cropInfo(id);
     const info = this.player.mode === 'survival' ? this.breakInfo(def) : { canDrop: false };
+    // Når farmland fjernes, høstes/droppes croppen ovenover først.
+    if (isFarmlandBlock(id)) {
+      const aboveId = this.world.getBlock(hit.x, hit.y + 1, hit.z);
+      if (cropInfo(aboveId)) this.breakBlock({ x: hit.x, y: hit.y + 1, z: hit.z, id: aboveId });
+    }
     // Tøm ovnen (input/brændsel/output) før den fjernes
     if (id === B.FURNACE || id === B.FURNACE_LIT) this.spillFurnace(hit.x, hit.y, hit.z);
     if (CONTAINER_SIZES[id]) this.spillContainer(hit.x, hit.y, hit.z);
@@ -612,26 +634,35 @@ class Game {
     if (this.renderer) this.renderer.spawnBreakParticles(hit.x, hit.y, hit.z, id, 16);
     this.sfx.breakBlock(materialOf(id, BLOCKS));
     if (this.player.mode === 'survival' && info.canDrop) {
-      let dropId = def.drop, count = def.dropCount || 1;
-      if (def.dropAlt && Math.random() < def.dropAlt.chance) { dropId = def.dropAlt.id; count = 1; }
-      if (def.dropAlts) for (const alt of def.dropAlts) {
-        if (Math.random() < alt.chance) { dropId = alt.id; count = 1; }
+      if (crop) {
+        const drops = cropDrops(id);
+        for (const drop of drops) {
+          if (drop.id && drop.count > 0) this.inventory.addItem(drop.id, drop.count);
+        }
+        if (drops.length) this.sfx.pickup();
+      } else {
+        let dropId = def.drop, count = def.dropCount || 1;
+        if (def.dropAlt && Math.random() < def.dropAlt.chance) { dropId = def.dropAlt.id; count = 1; }
+        if (def.dropAlts) for (const alt of def.dropAlts) {
+          if (Math.random() < alt.chance) { dropId = alt.id; count = 1; }
+        }
+        // Saks på blade giver hele blokken (og slider saksen)
+        const heldStack = this.inventory.selectedItem();
+        const usedShears = id === B.LEAVES && heldStack && heldStack.id === I.SHEARS;
+        if (usedShears) { dropId = B.LEAVES; count = 1; }
+        if (dropId) {
+          this.inventory.addItem(dropId, count);
+          this.sfx.pickup();
+        }
+        // Græs er MC2's kilde til de første frø; moden hvede giver derefter både hvede og frø.
+        if (id === B.GRASS && Math.random() < 0.35) {
+          const seeds = 1 + Math.floor(Math.random() * 2);
+          this.inventory.addItem(I.WHEAT_SEEDS, seeds);
+          this.ui.toastMsg('+ ' + seeds + ' Hvedefrø');
+        }
+        this.useToolDurability(false);
+        if (usedShears) this.slideDur(heldStack);
       }
-      // Saks på blade giver hele blokken (og slider saksen)
-      const heldStack = this.inventory.selectedItem();
-      const usedShears = id === B.LEAVES && heldStack && heldStack.id === I.SHEARS;
-      if (usedShears) { dropId = B.LEAVES; count = 1; }
-      if (dropId) {
-        this.inventory.addItem(dropId, count);
-        this.sfx.pickup();
-      }
-      // Bonus: hvede fra græs (bruges til avl)
-      if (id === B.GRASS && Math.random() < 0.25) {
-        this.inventory.addItem(I.WHEAT, 1);
-        this.ui.toastMsg('+ Hvede');
-      }
-      this.useToolDurability(false);
-      if (usedShears) this.slideDur(heldStack);
       this.ui.refreshHotbar();
     }
     this.player.swing = 1;
@@ -750,6 +781,38 @@ class Game {
     this.ui.refreshHotbar();
   }
 
+  // Hoe: højreklik på toppen af græs/jord for at lave farmland.
+  tillSoil(hit, held) {
+    if (!hit || !held || hit.ny !== 1) return false;
+    const heldDef = getItemDef(held.id);
+    if (!heldDef.tool || heldDef.tool.kind !== 'hoe') return false;
+    const id = this.world.getBlock(hit.x, hit.y, hit.z);
+    if (id !== B.GRASS && id !== B.DIRT) return false;
+    const above = this.world.getBlock(hit.x, hit.y + 1, hit.z);
+    if (above !== 0 && !BLOCKS[above].liquid) return false;
+    if (!this.world.setBlock(hit.x, hit.y, hit.z, B.FARMLAND)) return false;
+    if (this.player.mode === 'survival') this.slideDur(held);
+    this.sfx.place();
+    this.player.swing = 1;
+    return true;
+  }
+
+  // Seeds/carrot/potato plantes direkte på farmland via item-def.crop.
+  plantCrop(hit, heldDef) {
+    if (!hit || !heldDef || !heldDef.crop || hit.ny !== 1) return false;
+    const soil = this.world.getBlock(hit.x, hit.y, hit.z);
+    if (!isFarmlandBlock(soil)) return false;
+    const y = hit.y + 1;
+    if (this.world.getBlock(hit.x, y, hit.z) !== 0) return false;
+    const stageId = cropStageId(heldDef.crop, 0);
+    if (!stageId || !this.world.setBlock(hit.x, y, hit.z, stageId)) return false;
+    this.inventory.consumeSelected();
+    this.sfx.place();
+    this.player.swing = 1;
+    this.ui.refreshHotbar();
+    return true;
+  }
+
   onRightClick() {
     const hit = this.target;
     const held = this.inventory ? this.inventory.selectedItem() : null;
@@ -803,6 +866,11 @@ class Game {
         mob.pos[0], mob.pos[1] + mob.def.height + 0.4, mob.pos[2], B.REDSTONE_BLOCK, 8);
       this.ui.refreshHotbar();
       return;
+    }
+    // Landbrug har prioritet over almindelig blokplacering.
+    if (hit && !this.targetMob && held && heldDef) {
+      if (heldDef.tool && heldDef.tool.kind === 'hoe' && this.tillSoil(hit, held)) return;
+      if (heldDef.crop && this.plantCrop(hit, heldDef)) return;
     }
     // Interaktion med blok foran (ovn, crafting-bord, håndtag, portal...) har prioritet
     if (hit && !this.targetMob && BLOCKS[hit.id].interactive && (!heldDef || !heldDef.isBlock || sneaking)) {
@@ -1063,6 +1131,14 @@ class Game {
     if (this.player.mode === 'survival' && mob.def.drop2) {
       this.inventory.addItem(mob.def.drop2.id, mob.def.drop2.count || 1);
       this.ui.toastMsg('+ ' + getItemDef(mob.def.drop2.id).name);
+    }
+    // Sjældent zombie-drop gør carrot/potato-farms mulige i en frisk survival-verden.
+    if (this.player.mode === 'survival' && mob.type === 'zombie') {
+      const cropDrop = zombieCropDrop();
+      if (cropDrop) {
+        this.inventory.addItem(cropDrop, 1);
+        this.ui.toastMsg('+ ' + getItemDef(cropDrop).name);
+      }
     }
     // Lille slime dropper slimeball
     if (this.player.mode === 'survival' && mob.type === 'slime' && mob.scale <= 0.4) {
@@ -1650,6 +1726,54 @@ class Game {
     this.ui.refreshHotbar();
   }
 
+  // ---- Landbrug: vækst og hydration ----
+  // Flyt én crop et stadium op. Bruges både af tickFarming og deterministiske tests.
+  growCropAt(x, y, z) {
+    const id = this.world.getBlock(x, y, z);
+    const info = cropInfo(id);
+    if (!info || info.mature) return false;
+    if (!isFarmlandBlock(this.world.getBlock(x, y - 1, z))) return false;
+    const next = cropStageId(info.type, info.stage + 1);
+    return !!next && this.world.setBlock(x, y, z, next);
+  }
+
+  tickFarming(dt) {
+    if (!this.world || !this.player) return;
+    this.farmingTimer = (this.farmingTimer || 0) + dt;
+    if (this.farmingTimer < 1) return;
+    const step = Math.min(5, this.farmingTimer);
+    this.farmingTimer = 0;
+    const px = this.player.pos[0], pz = this.player.pos[2];
+    const raining = this.dim === 'overworld' && this.weather &&
+      this.weather.mode === 'rain' && this.weather.intensity > 0.4;
+
+    for (const [key] of this.world.farmland) {
+      const [x, y, z] = key.split(',').map(Number);
+      if (Math.abs(x - px) > 64 || Math.abs(z - pz) > 64) continue;
+      if (!isFarmlandBlock(this.world.getBlock(x, y, z))) {
+        this.world.farmland.delete(key);
+        continue;
+      }
+      updateFarmlandHydration(this.world, x, y, z, raining);
+    }
+
+    for (const [key] of this.world.crops) {
+      const [x, y, z] = key.split(',').map(Number);
+      if (Math.abs(x - px) > 64 || Math.abs(z - pz) > 64) continue;
+      const id = this.world.getBlock(x, y, z);
+      const info = cropInfo(id);
+      if (!info) { this.world.crops.delete(key); continue; }
+      if (info.mature) continue;
+      const soil = this.world.getBlock(x, y - 1, z);
+      if (!isFarmlandBlock(soil)) continue;
+      const day = this.dim === 'overworld' && this.sky ? this.sky.day : 1;
+      const light = Math.max(this.world.getLight(x, y, z) * day, this.world.getBlockLight(x, y, z));
+      if (light < 9) continue;
+      const chance = cropGrowthChance(info, isHydratedFarmland(soil)) * step;
+      if (Math.random() < chance) this.growCropAt(x, y, z);
+    }
+  }
+
   // ---- Portaler & dimensioner ----
   tryActivatePortal(wx, wy, wz, kind) {
     const frame = detectPortalFrame(this.world, wx, wy, wz);
@@ -1921,6 +2045,7 @@ class Game {
     // Ovne tikker i alle tilstande (også mens ovn-UI er åben)
     if (this.world && this.player) this.tickFurnaces(dt);
     if (this.world && this.player) this.tickHoppers(dt);
+    if (this.world && this.player) this.tickFarming(dt);
     if (this.world && this.player) this.updateProjectiles(dt);
     if (this.player) this.tickWeather(dt);
 

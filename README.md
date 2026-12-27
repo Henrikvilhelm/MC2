@@ -37,6 +37,8 @@ Det kan også hosts gratis på GitHub Pages, Netlify, Cloudflare Pages osv. — 
 | Højre klik med spawn-æg (kreativ) | Spawn den pågældende mob |
 | Højre klik på nodeblok | Spil en positionsbestemt tone |
 | Højre klik på bistade med saks | Høst 3 honeycomb (bistadet bliver tomt) |
+| Højre klik med hoe på græs/jord | Lav farmland (agerjord) |
+| Højre klik med frø/gulerod/kartoffel på farmland | Plant afgrøden |
 | Middle klik | Pick block (kreativ) |
 | 1–9 / musehjul | Vælg hotbar-slot |
 | E | Inventory (med 2×2-crafting) |
@@ -70,23 +72,23 @@ Det kan også hosts gratis på GitHub Pages, Netlify, Cloudflare Pages osv. — 
 - **Inventory**: hotbar (9), lager (27), stakke op til 64, kreativ-palette
 - **Partikler** når blokke ødelægges, crack-overlay mens man graver, blok-highlight
 - **Procedurel lyd**: grave-, placer-, skridt-, splash-, skades-, spise-, dør-, torden- og eksplosionslyde
-- **Gem/load** til localStorage (seed, spiller, inventory, dimension, blok-ændringer, ovne, containere (kister/craftere/hoppere), oplåste opskrifter og mobs pr. dimension) + autosave — format v5
+- **Gem/load** til localStorage (seed, spiller, inventory, dimension, blok-ændringer, ovne, containere (kister/craftere/hoppere), oplåste opskrifter, mobs pr. dimension og vejr) + autosave — format v5
 - **Førstepersons-arm**: 3D-arm med ærme og hånd når du holder ingenting eller items; holder du en blok, vises blokken i stedet (større, som i MC)
 
 ### Menu og UI (Minecraft-udseende)
 - **Startmenu som MC Java Edition**: live 3D-panorama bag menuen (rigtig verden der roterer langsomt), sten-logo, splash-tekster, knapperne Singleplayer / Multiplayer / Minecraft Realms / Options... / Quit Game
 - **MC-authentisk UI**: lysegrå paneler (#c6c6c6) med MC-kanter, inset-slots, sten-knapper med gul hover-tekst og pixel-font med text-shadow
-- **Kreativ inventory som MC**: fuld skærm, store kategorifaner med 3D-ikoner der flyder over kanten, rund knap øverst til højre, bredt "Search Items"-felt (søg på tværs af alle faner), 9-kolonne gitter med tomme slots, scrollbar med pile og musehjul, hotbar nederst. Alt skalerer med vinduet som MC's GUI-scale
+- **Kreativ inventory som MC**: centreret vindue (ikke fullscreen), store kategorifaner med 3D-ikoner der flyder over kanten, rund knap øverst til højre, bredt "Search Items"-felt (søg på tværs af alle faner), 9-kolonne gitter med tomme slots, scrollbar med pile og musehjul, hotbar nederst. Alt skalerer med vinduet som MC's GUI-scale
 - **Pause-menu** med "Tilbage til spil" over den rigtige verden
 
 ### Crafting, ovn og items
 - **Crafting**: 2×2-gitters i inventory, 3×3 ved crafting-bord (højre klik). Både shaped (mønstre) og shapeless opskrifter — shaped må **spejles horisontalt** som i MC
 - **Recipe book**: knap i inventory og crafting-bord åbner et sidepanel med oplåste opskrifter i kategorifaner. Opskrifter **låses op løbende** når du samler ingredienser (MC Java-stil). Klik på en opskrift for at **auto-placere ingredienserne** i gitteret (hvis du har materialerne)
-- **78 opskrifter** på tværs af kategorier: byggeblokke, decoration, redstone, transportation, mad, værktøj, utilities, combat og materialer
+- **83 opskrifter** på tværs af kategorier: byggeblokke, decoration, redstone, transportation, landbrug, mad, værktøj, utilities, combat og materialer
 - **Ovn**: smelt malm til barrer, steg kød, lav glas af sand. Brændsel: kul (80 s), planker, stammer, pinde. Tændt ovn lyser op
 - **Items**: pinde, kul, jern/guld-barrer, diamanter, flint, flint-og-stål, redstone-støv, ender-perler, eye of ender, magma-creme
-- **Mad**: råt og stegt okse-/svine-/fårekød og kylling, æbler (fra blade), rådnende kød (fra zombier)
-- **Værktøj i 4 tiers** (træ, sten, jern, diamant) × 4 typer (hakke, økse, skovl, sværd) — med **holdbarhed** der slides ved brug og vises som bjælke
+- **Mad**: råt og stegt okse-/svine-/fårekød og kylling, æbler (fra blade), rådnende kød (fra zombier), brød, gulerødder, kartofler og bagte kartofler
+- **Værktøj i 4 tiers** (træ, sten, jern, diamant) × 5 typer (hakke, økse, skovl, sværd, luge/hoe) — med **holdbarhed** der slides ved brug og vises som bjælke
 - **Værktøjskrav**: malm kræver hakke for at droppe; højere tier = hurtigere (diamant er 8× hurtigere end hånd)
 
 ### Udvidede blokke
@@ -96,6 +98,15 @@ Det kan også hosts gratis på GitHub Pages, Netlify, Cloudflare Pages osv. — 
 - **Nodeblok** spiller en tone ved højreklik; **magma-blok** lyser svagt og skader lidt i survival; **havlampe** lyser som glowstone
 - **Bistade** høstes med saks og giver 3 honeycomb én gang (den genvokser ikke endnu)
 - **Nye materialer**: kvarts, lerkugler, mursten, Nether-mursten, honeycomb, prismarine-skår/-krystaller, papir og bøger — med opskrifter og smelting til de nye blokke
+
+### Landbrug
+- **ID-er (196–230)**: 26 farmland/crop-blokke bruger ID 196–221 og ni nye items bruger 222–230. Blokke og items deler namespace; `getItemDef()` slår begge registre op, og tests afviser kollisioner. Alle tidligere publicerede ID-er er uændrede
+- **Farmland** laves med en hoe på græs eller jord og dropper dirt ved ødelæggelse. Vand inden for fire blokke (samme niveau eller ét over) samt regn med fri vej opad gør jorden våd; solide blokke, glas og væsker blokerer regn
+- **Hvede, gulerødder og kartofler** har otte synlige vækststadier. Crops kræver farmland og lys niveau 9; våd jord giver 2,5× hurtigere vækst. Væksten er bevidst accelereret i forhold til vanilla for at være playable i browseren
+- **Hvedefrø** droppes fra græs og plantes separat fra det eksisterende hvede-item. Umoden hvede giver frø; moden hvede giver 1 wheat + 1–4 frø. Modne gulerødder/kartofler giver 1–4 af afgrøden, som også kan genplantes
+- **Første carrots/potatoes** kan droppes sjældent fra zombier (2,5 % samlet chance fordelt på carrot, potato og baked potato), så begge farms kan startes i survival uden creative
+- **Fire hoe-tier**, bread-opskrift (3 hvede) og bagte kartofler i ovnen. Crop-stadier og hydration gemmes som blok-ID'er i det eksisterende save-format v5; vejr gemmes også, så regnhydrering overlever reload
+- Kreativ-fanen **Landbrug** samler farmland, frø, afgrøder, mad og hoes. Pick block på crops/våd jord giver altid et placerbart item
 
 ### Redstone og mekanik
 - **Redstone-wire** der forbinder til naboer og transporterer signal op til 15 blokke
@@ -117,7 +128,7 @@ Det kan også hosts gratis på GitHub Pages, Netlify, Cloudflare Pages osv. — 
 
 ### Mobs
 - **Dyr**: grise, får, køer og kyllinger vandrer rundt i dagslys, dropper kød — og **flygter når de rammes**
-- **Avl**: højreklik gris/får/ko med **hvede** (droppes fra græsblokke) → kærlighedstilstand; to kærlige dyr finder hinanden og får en **baby** (halv størrelse), der vokser op over 120 sekunder
+- **Avl**: højreklik gris/får/ko med **hvede** (høstes fra moden hvede) → kærlighedstilstand; to kærlige dyr finder hinanden og får en **baby** (halv størrelse), der vokser op over 120 sekunder
 - **Zombier**: spawner i mørke, jagter spilleren om natten, angriber, brænder op i dagslys og dropper rådnende kød
 - **Skeletter**: brænder i dagslys, holder afstand og **skyder pile** med frit sigte
 - **Creepers**: forfølger spilleren, antænder fuse tæt på og **eksploderer** (ødelægger blokke)
@@ -145,6 +156,7 @@ src/
   blocks.js         — blok-registry og komponent-definitioner
   items.js          — item-registry (items 100+, mad, værktøj med tiers og holdbarhed)
   recipes.js        — crafting-opskrifter, smelting og brændsel
+  farming.js        — crops, vækststadier, hydration og høst-regler (ren, testbar)
   furnace.js        — ovn-logik (ren, testbar)
   redstone.js       — redstone-signalpropagation og komponent-logik
   portal.js         — portal-ramme-detektion
@@ -159,19 +171,19 @@ src/
   renderer.js       — alle shadere og render-passes
   audio.js          — WebAudio-syntese
   ui.js             — hotbar, hjerter, sult, inventory, crafting, ovn, menuer, debug
-  save.js           — localStorage gem/load (format v5: dimensioner, ovne, containere, mobs, opskrifter)
+  save.js           — localStorage gem/load (format v5: dimensioner, ovne, containere, mobs, opskrifter, vejr)
   tests.js          — selv-tests (?test=1)
 ```
 
 ## Tests
 
-Åbn `index.html?test=1` — en selv-test-suite med **54 tests** kører og viser PASS/FAIL direkte på siden
+Åbn `index.html?test=1` — en selv-test-suite med **60 tests** kører og viser PASS/FAIL direkte på siden
 (tester støj-determinisme, terrængenerering, mesh-integritet, raycast, kollision, inventory-stakke,
 save/load-roundtrip, item-registry, crafting-matching, ovn/smelting, mad/sult, holdbarhed,
 lys-motor, redstone-logik, portal-detektion, dør, mob-serialisering, TNT, nether/end-generering,
 crafting-udvidelsen (spejling, recipe book, kiste, repeater, crafter, hopper) samt mob-udvidelsen
 (nye typer og spawn-æg, slime-deling, zombificeret grisemands gruppe-aggro, avl og baby-vækst,
-hop over 1-blok trin og Ender-dragens flyve-AI) samt de udvidede blokke (registry, teksturer, opskrifter, slime-bounce og honey-fysik).
+hop over 1-blok trin og Ender-dragens flyve-AI), de udvidede blokke (registry, teksturer, opskrifter, slime-bounce og honey-fysik) samt landbrug (ID-kollisionscheck, registry, hydration inkl. glastag, drops, zombie-startitems, save/vejr-roundtrip og hele survival-loopet fra tilling til høst).
 
 Andre nyttige URL-parametre:
 - `?play=1&seed=123&mode=survival&render=8` — start direkte uden menu
@@ -183,8 +195,8 @@ Andre nyttige URL-parametre:
 ## Ikke implementeret (endnu)
 
 Dette er en selvstændig klon, ikke en komplet Minecraft-genimplementering. Mangler bl.a.:
-- **Redstone**: comparators, pistons; døre/TNT aktiveres ikke af redstone-signal (repeaters, crafter og hoppere er implementeret)
-- **Landbrug**: rigtige afgrøder med vækst (hvede droppes fra græs og bruges til avl)
+- **Redstone**: comparators, observers, pistons; døre/TNT aktiveres ikke af redstone-signal (repeaters, crafter og hoppere er implementeret)
+- **Landbrug**: beetroot, melon/pumpkin, sugar cane og farmland decay over tid
 - Fiskning, både
 - **Enchanting, brewing og potions** (blaze-stang og ghast-tåre har endnu ingen crafting-brug)
 - Rigtige strongholds med end-portal-rammer (End-portalen aktiveres på en obsidian-ramme med eye of ender — en forenkling) og end-crystals der heler dragen

@@ -6,6 +6,7 @@ import { Generator, computeLight, computeLightColumn } from './generator.js';
 import { BLOCKS, B, isRedstoneComponent } from './blocks.js';
 import { recomputeRedstone } from './redstone.js';
 import { createFurnaceState, serializeFurnace, deserializeFurnace } from './furnace.js';
+import { isCropBlock, isFarmlandBlock } from './farming.js';
 
 // Container-blokke: blok-id -> antal slots
 export const CONTAINER_SIZES = { [B.CHEST]: 27, [B.CRAFTER]: 10, [B.HOPPER]: 5 };
@@ -34,6 +35,8 @@ export class World {
     this.deferLight = false;   // batch-tilstand: udsæt lys-genberegning (bruges ved portal-byg m.m.)
     this.furnaces = new Map();         // "x,y,z" -> ovn-tilstand (input/fuel/output/burn/cook)
     this.containers = new Map();       // "x,y,z" -> { kind, blockId, slots: [...] } (kiste m.m.)
+    this.crops = new Map();            // "x,y,z" -> crop-blok-id (vækststadie)
+    this.farmland = new Map();         // "x,y,z" -> tør/våd farmland
   }
 
   static key(cx, cz) { return (cx + 32768) * 65536 + (cz + 32768); }
@@ -62,6 +65,9 @@ export class World {
           if (isRedstoneComponent(id)) {
             this.redstoneComponents.set(World.posKey(cx * CHUNK + x, y, cz * CHUNK + z), id);
           }
+          const farmingKey = World.posKey(cx * CHUNK + x, y, cz * CHUNK + z);
+          if (isCropBlock(id)) this.crops.set(farmingKey, id);
+          if (isFarmlandBlock(id)) this.farmland.set(farmingKey, id);
           if (id === B.FURNACE || id === B.FURNACE_LIT) {
             const fk = World.posKey(cx * CHUNK + x, y, cz * CHUNK + z);
             if (!this.furnaces.has(fk)) this.furnaces.set(fk, createFurnaceState());
@@ -205,6 +211,7 @@ export class World {
     chunk.dirty = true;
     this.updateEmissiveReg(chunk, idx, lx, wy, lz, oldId, id);
     this.updateRedstoneReg(wx, wy, wz, oldId, id);
+    this.updateFarmingReg(wx, wy, wz, oldId, id);
     computeLightColumn(chunk, lx, lz);
     if (this.deferLight) this.queueLightAround(wx, wz);
     else this.updateBlockLightAround(wx, wy, wz);
@@ -246,6 +253,7 @@ export class World {
     chunk.dirty = true;
     this.updateEmissiveReg(chunk, idx, lx, wy, lz, oldId, id);
     this.updateRedstoneReg(wx, wy, wz, oldId, id);
+    this.updateFarmingReg(wx, wy, wz, oldId, id);
     computeLightColumn(chunk, lx, lz);
     if (this.deferLight) this.queueLightAround(wx, wz);
     else this.updateBlockLightAround(wx, wy, wz);
@@ -266,6 +274,18 @@ export class World {
     const k = World.posKey(wx, wy, wz);
     if (isRedstoneComponent(oldId)) this.redstoneComponents.delete(k);
     if (isRedstoneComponent(newId)) this.redstoneComponents.set(k, newId);
+  }
+
+  updateFarmingReg(wx, wy, wz, oldId, newId) {
+    const k = World.posKey(wx, wy, wz);
+    if (isCropBlock(oldId) || isCropBlock(newId)) {
+      if (isCropBlock(newId)) this.crops.set(k, newId);
+      else this.crops.delete(k);
+    }
+    if (isFarmlandBlock(oldId) || isFarmlandBlock(newId)) {
+      if (isFarmlandBlock(newId)) this.farmland.set(k, newId);
+      else this.farmland.delete(k);
+    }
   }
 
   nearRedstone(wx, wy, wz) {
@@ -405,6 +425,14 @@ export class World {
     for (const [key, chunk] of this.chunks) {
       const dx = chunk.cx - pcx, dz = chunk.cz - pcz;
       if (Math.max(Math.abs(dx), Math.abs(dz)) > unloadDist) {
+        // Crop/farmland-registre genopbygges fra blocks + edits ved næste ensureChunk.
+        for (const registry of [this.crops, this.farmland]) {
+          for (const pos of registry.keys()) {
+            const parts = pos.split(',');
+            if (Math.floor(Number(parts[0]) / CHUNK) === chunk.cx &&
+                Math.floor(Number(parts[2]) / CHUNK) === chunk.cz) registry.delete(pos);
+          }
+        }
         this.chunks.delete(key);
         this.unloadedQueue.push(chunk);
       }

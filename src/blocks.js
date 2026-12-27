@@ -22,6 +22,15 @@ export const B = {
   PURPUR_BLOCK: 83, PRISMARINE: 84, SEA_LANTERN: 85, BOOKSHELF: 86,
   BONE_BLOCK: 87, HAY_BALE: 88, SLIME_BLOCK: 89, HONEY_BLOCK: 90,
   NOTE_BLOCK: 91, MAGMA_BLOCK: 92, BEE_NEST: 93, BEE_NEST_EMPTY: 94,
+  // Fælles blok/item-namespace: publicerede items slutter ved 195.
+  // Nye blokke starter derfor ved 196; getItemDef slår registry op før ID-interval.
+  FARMLAND: 196, FARMLAND_WET: 197,
+  WHEAT_CROP_0: 198, WHEAT_CROP_1: 199, WHEAT_CROP_2: 200, WHEAT_CROP_3: 201,
+  WHEAT_CROP_4: 202, WHEAT_CROP_5: 203, WHEAT_CROP_6: 204, WHEAT_CROP_7: 205,
+  CARROT_CROP_0: 206, CARROT_CROP_1: 207, CARROT_CROP_2: 208, CARROT_CROP_3: 209,
+  CARROT_CROP_4: 210, CARROT_CROP_5: 211, CARROT_CROP_6: 212, CARROT_CROP_7: 213,
+  POTATO_CROP_0: 214, POTATO_CROP_1: 215, POTATO_CROP_2: 216, POTATO_CROP_3: 217,
+  POTATO_CROP_4: 218, POTATO_CROP_5: 219, POTATO_CROP_6: 220, POTATO_CROP_7: 221,
 };
 
 // solid: kollision · opaque: culler nabo-flader & blokerer lys · liquid: væske-pass
@@ -298,6 +307,35 @@ def(B.BEE_NEST_EMPTY, 'Bistade (tom)', {
   hardness: 0.6, toolKind: 'axe', interactive: 'bee_nest_empty', drop: B.BEE_NEST, placeable: false,
 });
 
+// ---- Landbrug (ID 196-221) ----
+// Farmland er en fuld kollisionsblok i MC2; våd/tør tilstand er separate ID'er,
+// så både hydration og crop-stadier overlever almindelig save/load af edits.
+def(B.FARMLAND, 'Agerjord', {
+  tiles: { top: 'farmland', side: 'dirt', bottom: 'dirt' },
+  hardness: 0.6, toolKind: 'shovel', drop: B.DIRT, farmland: true,
+});
+def(B.FARMLAND_WET, 'Agerjord (våd)', {
+  tiles: { top: 'farmland_wet', side: 'dirt', bottom: 'dirt' },
+  hardness: 0.6, toolKind: 'shovel', drop: B.DIRT, farmland: true, placeable: false,
+});
+
+const CROP_BLOCK_TYPES = [
+  ['WHEAT', 'wheat', 'Hvede'],
+  ['CARROT', 'carrot', 'Gulerod'],
+  ['POTATO', 'potato', 'Kartoffel'],
+];
+for (const [key, type, name] of CROP_BLOCK_TYPES) {
+  for (let stage = 0; stage < 8; stage++) {
+    const id = B[`${key}_CROP_${stage}`];
+    def(id, `${name} (${stage === 7 ? 'moden' : 'vækst ' + stage})`, {
+      tiles: { top: `${type}_crop_${stage}` },
+      solid: false, opaque: false, aoSolid: false, renderType: 'crop',
+      hardness: 0.1, drop: 0, needsSupport: true, placeable: false,
+      cropType: type, cropStage: stage, cropHeight: 0.3 + stage * 0.1,
+    });
+  }
+}
+
 export const MAX_BLOCK_ID = BLOCKS.length - 1;
 
 // Alle blokke der kan ligge i kreativ-inventory
@@ -314,6 +352,7 @@ export const CREATIVE_BLOCKS = [
   B.CLAY, B.TERRACOTTA, B.CONCRETE, B.QUARTZ_ORE, B.QUARTZ_BLOCK, B.NETHER_BRICKS,
   B.RED_NETHER_BRICKS, B.PURPUR_BLOCK, B.PRISMARINE, B.SEA_LANTERN, B.BOOKSHELF,
   B.BONE_BLOCK, B.HAY_BALE, B.SLIME_BLOCK, B.HONEY_BLOCK, B.NOTE_BLOCK, B.MAGMA_BLOCK, B.BEE_NEST,
+  B.FARMLAND,
 ];
 
 // Redstone-komponenter (registreres i world.redstoneComponents)

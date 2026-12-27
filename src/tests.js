@@ -11,9 +11,14 @@ import { vec3 } from './math.js';
 import { MobManager, Mob, rayAABB, MOB_TYPES, serializeMob, deserializeMob } from './mobs.js';
 import { matchRecipe, consumeGrid, SMELTING, FUELS, RECIPES } from './recipes.js';
 import { recomputeRedstone } from './redstone.js';
-import { I, getItemDef, TIER_ORDER, toolMaxDur } from './items.js';
+import { I, ITEMS, getItemDef, TIER_ORDER, toolMaxDur } from './items.js';
 import { detectPortalFrame } from './portal.js';
 import { createFurnaceState, tickFurnace } from './furnace.js';
+import {
+  CROP_TYPES, cropInfo, cropDrops, cropGrowthChance, zombieCropDrop,
+  hasWaterNearby, updateFarmlandHydration,
+} from './farming.js';
+import { saveGame, loadGame, weatherFromSave } from './save.js';
 
 export function runTests(game) {
   const results = [];
@@ -938,6 +943,180 @@ export function runTests(game) {
     const noInput = { forward: false, back: false, left: false, right: false, jump: false, sneak: false, sprint: false };
     for (let i = 0; i < 240 && !falling.onGround; i++) falling.update(1 / 60, noInput);
     assert(falling.onGround && falling.health === 20, 'honey skal fjerne faldskade');
+  });
+
+  // ---- Landbrug ----
+  test('Landbrug: blokke, items, teksturer og opskrifter', () => {
+    const itemIds = new Set(Object.keys(ITEMS).map(Number));
+    for (const def of BLOCKS) {
+      if (!def || def.id === 0) continue;
+      assert(!itemIds.has(def.id), `blok/item-ID-kollision ved ${def.id} (${def.name})`);
+    }
+    assert(B.FARMLAND === 196 && B.POTATO_CROP_7 === 221, 'nye blok-ID-er skal ligge efter publicerede items');
+    assert(I.WHEAT_SEEDS === 222 && I.BAKED_POTATO === 230, 'nye item-ID-er skal være kollisionsfrie');
+    assert(getItemDef(I.DIAMOND).name === 'Diamant' && !getItemDef(I.DIAMOND).isBlock, 'eksisterende item-ID skal bevares');
+    assert(getItemDef(B.WHEAT_CROP_7).isBlock && getItemDef(B.WHEAT_CROP_7).blockId === B.WHEAT_CROP_7, 'højt blok-ID skal slås op som blok');
+    const ids = [B.FARMLAND, B.FARMLAND_WET];
+    for (const def of Object.values(CROP_TYPES)) ids.push(...def.stages);
+    assert(ids.length === 26, '26 farmland/crop-blokke: ' + ids.length);
+    for (const id of ids) {
+      const def = BLOCKS[id];
+      assert(def && def.name, 'mangler blok-definition: ' + id);
+      assert(def.tiles.top && tileIndex[def.tiles.top] !== undefined, 'mangler crop-tekstur: ' + id);
+    }
+    assert(BLOCKS[B.FARMLAND].drop === B.DIRT && BLOCKS[B.FARMLAND_WET].drop === B.DIRT, 'farmland dropper dirt');
+    assert(!BLOCKS[B.FARMLAND_WET].placeable, 'våd farmland er en tilstand, ikke et separat place-item');
+    for (const [type, def] of Object.entries(CROP_TYPES)) {
+      def.stages.forEach((id, stage) => {
+        const info = cropInfo(id);
+        assert(info && info.type === type && info.stage === stage, 'forkert crop-info: ' + id);
+        assert(info.mature === (stage === 7), 'modenhed skal være stadium 7');
+        if (stage > 0) assert(BLOCKS[id].cropHeight > BLOCKS[def.stages[stage - 1]].cropHeight, 'crop skal vokse i højden');
+      });
+    }
+    for (const id of [I.WHEAT_SEEDS, I.BREAD, I.CARROT, I.POTATO, I.BAKED_POTATO])
+      assert(getItemDef(id).name !== 'Ukendt', 'mangler farming-item: ' + id);
+    for (const id of [I.WOOD_HOE, I.STONE_HOE, I.IRON_HOE, I.DIAMOND_HOE]) {
+      assert(getItemDef(id).tool?.kind === 'hoe', 'hoe tool-kind mangler: ' + id);
+      assert(toolMaxDur(id) > 0, 'hoe skal have holdbarhed: ' + id);
+    }
+    const P = (id) => ({ id, count: 1 });
+    assert(matchRecipe([P(I.WHEAT), P(I.WHEAT), P(I.WHEAT)], 3)?.result === I.BREAD, 'bread-opskrift');
+    const hoeGrid = [P(B.PLANKS), P(B.PLANKS), null, null, P(I.STICK), null, null, P(I.STICK), null];
+    assert(matchRecipe(hoeGrid, 3)?.result === I.WOOD_HOE, 'wood hoe-opskrift');
+    assert(SMELTING[I.POTATO].result === I.BAKED_POTATO, 'potato skal kunne bages');
+    assert(game.pickItemForBlock(B.WHEAT_CROP_7) === I.WHEAT_SEEDS, 'pick block på crop skal give frø');
+    assert(game.pickItemForBlock(B.CARROT_CROP_7) === I.CARROT, 'pick block på carrot skal give carrot');
+    assert(game.pickItemForBlock(B.FARMLAND_WET) === B.FARMLAND, 'pick block på våd jord skal give placerbar farmland');
+    assert(RECIPES.length >= 83, 'mindst 83 opskrifter: ' + RECIPES.length);
+  });
+
+  test('Landbrug: vand og regn hydrerer farmland og øger vækst', () => {
+    const w = flatMobWorld(2027);
+    w.setBlockRaw(5, 40, 5, B.FARMLAND);
+    w.setBlockRaw(9, 40, 5, B.WATER); // præcis fire blokke væk
+    assert(hasWaterNearby(w, 5, 40, 5), 'vand inden for fire blokke skal detekteres');
+    assert(updateFarmlandHydration(w, 5, 40, 5), 'tør farmland skal blive våd');
+    assert(w.getBlock(5, 40, 5) === B.FARMLAND_WET, 'farmland skal være våd');
+    w.setBlockRaw(9, 40, 5, 0);
+    assert(updateFarmlandHydration(w, 5, 40, 5), 'våd farmland skal tørre uden vand');
+    assert(w.getBlock(5, 40, 5) === B.FARMLAND, 'farmland skal være tør');
+    w.setBlockRaw(5, 44, 5, B.GLASS);
+    assert(!updateFarmlandHydration(w, 5, 40, 5, true), 'regn må ikke hydrere gennem et glastag');
+    assert(w.getBlock(5, 40, 5) === B.FARMLAND, 'farmland under glas skal forblive tør');
+    w.setBlockRaw(5, 44, 5, 0);
+    assert(updateFarmlandHydration(w, 5, 40, 5, true), 'regn med himmeladgang skal hydrere');
+    assert(w.getBlock(5, 40, 5) === B.FARMLAND_WET, 'regn skal gøre farmland våd');
+    const info = cropInfo(B.WHEAT_CROP_0);
+    assert(cropGrowthChance(info, true) > cropGrowthChance(info, false), 'våd jord skal give hurtigere vækst');
+  });
+
+  test('Landbrug: umodne og modne crops giver korrekte drops', () => {
+    const immature = cropDrops(B.WHEAT_CROP_2, () => 0);
+    assert(immature.length === 1 && immature[0].id === I.WHEAT_SEEDS && immature[0].count === 1, 'umoden hvede giver ét frø');
+    const mature = cropDrops(B.WHEAT_CROP_7, () => 0.999);
+    assert(mature.length === 2 && mature[0].id === I.WHEAT && mature[0].count === 1, 'moden hvede giver one wheat');
+    assert(mature[1].id === I.WHEAT_SEEDS && mature[1].count === 4, 'moden hvede giver op til 4 seeds');
+    const carrots = cropDrops(B.CARROT_CROP_7, () => 0.999);
+    assert(carrots.length === 1 && carrots[0].id === I.CARROT && carrots[0].count === 4, 'modne carrots giver 1-4 og kan genplantes');
+    const potatoes = cropDrops(B.POTATO_CROP_0, () => 0);
+    assert(potatoes.length === 1 && potatoes[0].id === I.POTATO && potatoes[0].count === 1, 'umoden potato giver én kartoffel');
+    assert(zombieCropDrop(() => 0.5) === null, 'zombie skal normalt ikke droppe crops');
+    const seq = (values) => { let i = 0; return () => values[Math.min(i++, values.length - 1)]; };
+    assert(zombieCropDrop(seq([0, 0])) === I.CARROT, 'zombie kan droppe første carrot');
+    assert(zombieCropDrop(seq([0, 0.5])) === I.POTATO, 'zombie kan droppe første potato');
+    assert(zombieCropDrop(seq([0, 0.999])) === I.BAKED_POTATO, 'zombie kan droppe baked potato');
+  });
+
+  test('Landbrug: crop-stadium og hydration overlever save-roundtrip', () => {
+    const w = flatMobWorld(3030);
+    w.setBlock(5, 40, 5, B.FARMLAND_WET);
+    w.setBlock(5, 41, 5, B.WHEAT_CROP_4);
+    const key = '5,41,5';
+    assert(w.crops.get(key) === B.WHEAT_CROP_4, 'crop skal registreres');
+    assert(w.farmland.get('5,40,5') === B.FARMLAND_WET, 'farmland skal registreres');
+    const edits = JSON.parse(JSON.stringify(w.serializeEdits()));
+    const w2 = new World(w.seed);
+    w2.tileIndex = tileIndex;
+    w2.loadEdits(edits);
+    w2.ensureChunk(0, 0);
+    assert(w2.getBlock(5, 41, 5) === B.WHEAT_CROP_4, 'crop-stadium skal genindlæses');
+    assert(w2.getBlock(5, 40, 5) === B.FARMLAND_WET, 'hydration skal genindlæses');
+    assert(w2.crops.get(key) === B.WHEAT_CROP_4 && w2.farmland.get('5,40,5') === B.FARMLAND_WET, 'registre skal genopbygges');
+  });
+
+  test('Save: vejr overlever v5-roundtrip uden at overskrive eksisterende save', () => {
+    const key = 'mc2-save-v2';
+    const previous = localStorage.getItem(key);
+    try {
+      const mock = {
+        worlds: {}, mobsByDim: {}, baseSeed: 42, dim: 'overworld', dimPositions: {},
+        timeOfDay: 0.3, renderDist: 4, unlocked: new Set(),
+        weather: { mode: 'rain', timer: 42, intensity: 0.8, thunderTimer: 9 },
+        player: { serialize: () => ({ mode: 'survival' }) },
+        inventory: { serialize: () => ({ mode: 'survival' }) },
+      };
+      assert(saveGame(mock), 'midlertidig save skal kunne skrives');
+      const loaded = loadGame();
+      assert(loaded && loaded.version === 5, 'save-formatet skal forblive v5');
+      const restored = weatherFromSave(loaded.weather);
+      assert(restored.mode === 'rain' && restored.timer === 42, 'regn og timer skal genindlæses');
+      assert(restored.intensity === 0.8 && restored.thunderTimer === 9, 'regnintensitet og torden skal genindlæses');
+    } finally {
+      if (previous === null) localStorage.removeItem(key);
+      else localStorage.setItem(key, previous);
+    }
+  });
+
+  test('Landbrug: survival-loop till → plant → grow → harvest', () => {
+    const keys = ['world', 'player', 'inventory', 'ui', 'sfx', 'renderer', 'dim', 'sky', 'farmingTimer'];
+    const saved = {};
+    for (const k of keys) saved[k] = game[k];
+    try {
+      const w = flatMobWorld(4040);
+      game.world = w;
+      game.player = new Player(w);
+      game.player.mode = 'survival';
+      game.inventory = new Inventory('survival');
+      game.inventory.selected = 0;
+      game.ui = { toastMsg() {}, refreshHotbar() {} };
+      game.sfx = { place() {}, pickup() {}, breakBlock() {}, click() {} };
+      game.renderer = null;
+      game.dim = 'overworld';
+      game.sky = { day: 1 };
+      game.farmingTimer = 0;
+      w.setBlock(5, 40, 5, B.DIRT);
+      const hit = { x: 5, y: 40, z: 5, nx: 0, ny: 1, nz: 0, id: B.DIRT };
+      const hoe = { id: I.WOOD_HOE, count: 1, dur: toolMaxDur(I.WOOD_HOE) };
+      const maxDur = hoe.dur;
+      game.inventory.hotbar[0] = hoe;
+      assert(game.tillSoil(hit, hoe), 'hoe skal tillere dirt');
+      assert(w.getBlock(5, 40, 5) === B.FARMLAND, 'dirt skal blive farmland');
+      assert(hoe.dur === maxDur - 1, 'tilling skal bruge én durability');
+      hit.id = B.FARMLAND;
+      const seeds = { id: I.WHEAT_SEEDS, count: 2 };
+      game.inventory.hotbar[0] = seeds;
+      assert(game.plantCrop(hit, getItemDef(I.WHEAT_SEEDS)), 'seeds skal plantes på farmland');
+      assert(w.getBlock(5, 41, 5) === B.WHEAT_CROP_0 && seeds.count === 1, 'planting skal sætte stadium 0 og forbruge ét frø');
+      for (let i = 0; i < 7; i++) assert(game.growCropAt(5, 41, 5), 'crop skal kunne vokse stadium ' + i);
+      assert(w.getBlock(5, 41, 5) === B.WHEAT_CROP_7, 'crop skal være moden efter 7 væksttrin');
+      assert(!game.growCropAt(5, 41, 5), 'moden crop skal ikke vokse videre');
+      game.breakBlock({ x: 5, y: 41, z: 5 });
+      assert(w.getBlock(5, 41, 5) === 0, 'høst skal fjerne croppen');
+      assert(game.inventory.countItem(I.WHEAT) === 1, 'høst skal give one wheat');
+      assert(game.inventory.countItem(I.WHEAT_SEEDS) >= 2, 'høst skal give frø ud over det tilbageværende');
+      game.breakBlock({ x: 5, y: 40, z: 5 });
+      assert(game.inventory.countItem(B.DIRT) >= 1, 'farmland skal droppe dirt');
+      // Creative behøver ikke forbruge tool-durability ved tilling.
+      w.setBlock(6, 40, 5, B.DIRT);
+      const creativeHoe = { id: I.WOOD_HOE, count: Infinity, dur: maxDur };
+      game.inventory.hotbar[0] = creativeHoe;
+      game.player.mode = 'creative';
+      assert(game.tillSoil({ x: 6, y: 40, z: 5, nx: 0, ny: 1, nz: 0, id: B.DIRT }, creativeHoe), 'creative kan også tillere');
+      assert(creativeHoe.dur === maxDur, 'creative hoe skal ikke miste holdbarhed');
+    } finally {
+      for (const k of keys) game[k] = saved[k];
+    }
   });
 
   return results;

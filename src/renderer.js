@@ -1242,7 +1242,8 @@ export class Renderer {
       gl.uniform1f(cup.uniforms.uFogEnabled, 0);
       gl.uniform1f(cup.uniforms.uHurt, 0);
       const s = Math.sin(player.swing * Math.PI);
-      const isBlock = item && item.id < 100 && BLOCKS[item.id] && item.id !== 0;
+      const heldDef = item ? getItemDef(item.id) : null;
+      const isBlock = !!(item && heldDef && heldDef.isBlock && BLOCKS[item.id] && item.id !== 0);
 
       if (isBlock) {
         // BLOK: ingen arm — blokken vises STØRRE end før
@@ -1288,7 +1289,7 @@ export class Renderer {
         gl.bindVertexArray(arm.skin.vao);
         gl.drawElements(gl.TRIANGLES, arm.skin.count, gl.UNSIGNED_SHORT, 0);
         // Item/tool i hånden (over næven)
-        if (item && item.id >= 100) {
+        if (item && heldDef && !heldDef.isBlock) {
           const q = this.getItemQuad(item.id);
           gl.bindTexture(gl.TEXTURE_2D, q.tex);
           m = mat4.create();

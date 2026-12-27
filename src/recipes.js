@@ -25,7 +25,7 @@ shaped(['XX', 'XX', 'XX'], { X: B.PLANKS }, B.DOOR_CLOSED, 3);
 // TNT: kul som "krudt" (forenkling — der er ikke gunpowder i spillet)
 shaped(['CSC', 'SCS', 'CSC'], { C: I.COAL, S: B.SAND }, B.TNT);
 
-// ---- Værktøj (4 materialer x 4 typer) ----
+// ---- Værktøj (4 materialer x 5 typer) ----
 const MATERIALS = [
   ['wood', B.PLANKS],
   ['stone', B.COBBLE],
@@ -33,10 +33,10 @@ const MATERIALS = [
   ['diamond', I.DIAMOND],
 ];
 const TOOL_IDS = {
-  wood: { pickaxe: I.WOOD_PICKAXE, axe: I.WOOD_AXE, shovel: I.WOOD_SHOVEL, sword: I.WOOD_SWORD },
-  stone: { pickaxe: I.STONE_PICKAXE, axe: I.STONE_AXE, shovel: I.STONE_SHOVEL, sword: I.STONE_SWORD },
-  iron: { pickaxe: I.IRON_PICKAXE, axe: I.IRON_AXE, shovel: I.IRON_SHOVEL, sword: I.IRON_SWORD },
-  diamond: { pickaxe: I.DIAMOND_PICKAXE, axe: I.DIAMOND_AXE, shovel: I.DIAMOND_SHOVEL, sword: I.DIAMOND_SWORD },
+  wood: { pickaxe: I.WOOD_PICKAXE, axe: I.WOOD_AXE, shovel: I.WOOD_SHOVEL, sword: I.WOOD_SWORD, hoe: I.WOOD_HOE },
+  stone: { pickaxe: I.STONE_PICKAXE, axe: I.STONE_AXE, shovel: I.STONE_SHOVEL, sword: I.STONE_SWORD, hoe: I.STONE_HOE },
+  iron: { pickaxe: I.IRON_PICKAXE, axe: I.IRON_AXE, shovel: I.IRON_SHOVEL, sword: I.IRON_SWORD, hoe: I.IRON_HOE },
+  diamond: { pickaxe: I.DIAMOND_PICKAXE, axe: I.DIAMOND_AXE, shovel: I.DIAMOND_SHOVEL, sword: I.DIAMOND_SWORD, hoe: I.DIAMOND_HOE },
 };
 for (const [tier, mat] of MATERIALS) {
   const M = 'M', S = 'S';
@@ -44,7 +44,11 @@ for (const [tier, mat] of MATERIALS) {
   shaped(['MM', 'MS', '.S'], { M: mat, S: I.STICK }, TOOL_IDS[tier].axe);
   shaped(['M', 'S', 'S'], { M: mat, S: I.STICK }, TOOL_IDS[tier].shovel);
   shaped(['M', 'M', 'S'], { M: mat, S: I.STICK }, TOOL_IDS[tier].sword);
+  shaped(['MM', '.S', '.S'], { M: mat, S: I.STICK }, TOOL_IDS[tier].hoe);
 }
+
+// ---- Landbrug ----
+shaped(['WWW'], { W: I.WHEAT }, I.BREAD);
 
 // ---- Redstone ----
 shaped(['D', 'S'], { D: I.REDSTONE_DUST, S: I.STICK }, B.REDSTONE_TORCH_ON);
@@ -126,6 +130,7 @@ export const SMELTING = {
   [I.RAW_PORKCHOP]: { result: I.COOKED_PORKCHOP, count: 1 },
   [I.RAW_CHICKEN]: { result: I.COOKED_CHICKEN, count: 1 },
   [I.RAW_MUTTON]: { result: I.COOKED_MUTTON, count: 1 },
+  [I.POTATO]: { result: I.BAKED_POTATO, count: 1 },
   [I.ROTTEN_FLESH]: { result: I.LEATHER, count: 1 },
 };
 

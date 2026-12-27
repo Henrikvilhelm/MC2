@@ -1,6 +1,17 @@
-// save.js — gem/load af verden(er) + spiller i localStorage (format v5: + containere + oplåste opskrifter)
+// save.js — gem/load af verden(er) + spiller i localStorage.
+// Format v5 udvides bagudkompatibelt med bl.a. containere, mobs, opskrifter og vejr.
 
 const KEY = 'mc2-save-v2';
+
+export function weatherFromSave(o) {
+  if (!o) return null;
+  return {
+    mode: ['clear', 'rain', 'snow'].includes(o.mode) ? o.mode : 'clear',
+    timer: Number.isFinite(o.timer) ? o.timer : 120,
+    intensity: Number.isFinite(o.intensity) ? o.intensity : 0,
+    thunderTimer: Number.isFinite(o.thunderTimer) ? o.thunderTimer : 20,
+  };
+}
 
 export function saveGame(game) {
   try {
@@ -28,6 +39,12 @@ export function saveGame(game) {
       dim: game.dim,
       dimPositions: game.dimPositions,
       timeOfDay: game.timeOfDay,
+      weather: game.weather ? {
+        mode: game.weather.mode,
+        timer: game.weather.timer,
+        intensity: game.weather.intensity,
+        thunderTimer: game.weather.thunderTimer,
+      } : undefined,
       renderDist: game.renderDist,
       player: game.player.serialize(),
       inventory: game.inventory.serialize(),

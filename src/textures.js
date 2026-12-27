@@ -780,7 +780,73 @@ const PAINTERS = {
     PAINTERS.bee_nest_side(p);
     for (const [x, y] of [[4, 4], [10, 4], [7, 8], [12, 10], [3, 11]]) p.blob(x, y, 1.2, C(70, 44, 24));
   },
+  farmland: (p) => {
+    p.fill(C(112, 76, 48)); p.vary(0.12);
+    for (let y = 1; y < 16; y += 4) {
+      p.rect(0, y, 15, y + 1, C(82, 54, 34));
+      p.rect(0, y + 2, 15, y + 2, C(142, 98, 60));
+    }
+    p.speckle(null, 20, [C(96, 64, 40), C(128, 86, 52)]);
+  },
+  farmland_wet: (p) => {
+    p.fill(C(76, 54, 40)); p.vary(0.10);
+    for (let y = 1; y < 16; y += 4) {
+      p.rect(0, y, 15, y + 1, C(48, 36, 30));
+      p.rect(0, y + 2, 15, y + 2, C(96, 70, 50));
+    }
+    p.speckle(null, 24, [C(58, 48, 40), C(88, 68, 52), C(50, 60, 64)]);
+  },
 };
+
+// Crops deler en procedurel painter pr. type/stadium. Geometrien skaleres også
+// af cropHeight, mens modne planter får aks, rødder hhv. blomster her i teksturen.
+function makeCropPainter(type, stage) {
+  return (p) => {
+    p.fill(C(0, 0, 0, 0));
+    const mature = stage === 7;
+    if (type === 'wheat') {
+      const xs = stage < 2 ? [5, 10] : stage < 5 ? [3, 7, 11] : [2, 5, 8, 11, 14];
+      xs.forEach((x, i) => {
+        const top = 1 + (i % 3);
+        p.rect(x, top + 3, x + 1, 15, mature ? C(142, 132, 48) : C(64, 142, 48));
+        if (stage >= 3) {
+          const head = mature ? C(222, 184, 72) : C(110, 174, 62);
+          p.rect(x - 1, top, x + 2, top + 4, head);
+          p.rect(x - 2, top + 2, x - 1, top + 3, head);
+          p.rect(x + 2, top + 4, x + 3, top + 5, head);
+          if (mature) p.rect(x, top - 1, x + 1, top, C(240, 208, 110));
+        }
+      });
+    } else if (type === 'carrot') {
+      const xs = stage < 2 ? [6, 10] : [3, 6, 9, 12];
+      xs.forEach((x, i) => {
+        const top = 2 + (i % 2) * 2;
+        p.rect(x, top, x + 1, 15, C(48, 132, 44));
+        p.rect(x - 2, top + 2, x - 1, top + 5, C(72, 166, 54));
+        p.rect(x + 2, top + 4, x + 3, top + 7, C(58, 148, 46));
+        if (stage >= 4) p.rect(x - 1, top + 7, x, top + 10, C(86, 180, 62));
+      });
+      if (stage >= 5) {
+        p.rect(5, 13, 11, 15, mature ? C(230, 126, 36) : C(190, 112, 40));
+        p.rect(7, 12, 9, 13, C(240, 148, 48));
+      }
+    } else {
+      const xs = stage < 2 ? [5, 11] : [3, 7, 11, 14];
+      xs.forEach((x, i) => {
+        const top = 3 + (i % 3);
+        p.rect(x, top, x + 1, 15, C(54, 126, 44));
+        p.blob(x - 1, top + 3, 1 + stage * 0.12, C(66, 154, 52));
+        p.blob(x + 2, top + 6, 1 + stage * 0.10, C(82, 170, 60));
+        if (stage >= 5 && i % 2 === 0) {
+          p.rect(x - 1, top, x + 2, top + 2, mature ? C(240, 226, 140) : C(236, 236, 220));
+          p.set(x, top + 1, C(220, 184, 72));
+        }
+      });
+    }
+  };
+}
+for (const type of ['wheat', 'carrot', 'potato'])
+  for (let stage = 0; stage < 8; stage++) PAINTERS[`${type}_crop_${stage}`] = makeCropPainter(type, stage);
 
 function oreBlobs(p, color, count) {
   for (let i = 0; i < count; i++) {

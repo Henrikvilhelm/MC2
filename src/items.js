@@ -1,5 +1,6 @@
-// items.js — item-registry (ids >= 100; blokke bruger deres blok-id som item-id)
-// samt procedurelle item-ikoner til inventory/hotbar.
+// items.js — item-registry i det fælles blok/item-ID-rum.
+// Blokke og items deler ID-namespace; getItemDef slår begge registre op.
+// Samt procedurelle item-ikoner til inventory/hotbar.
 
 import { BLOCKS } from './blocks.js';
 
@@ -19,6 +20,8 @@ export const I = {
   BLAZE_ROD: 183, GHAST_TEAR: 184, GOLD_NUGGET: 185, WHEAT: 186,
   QUARTZ: 187, CLAY_BALL: 188, BRICK: 189, NETHER_BRICK: 190, HONEYCOMB: 191,
   PRISMARINE_SHARD: 192, PRISMARINE_CRYSTAL: 193, PAPER: 194, BOOK: 195,
+  WHEAT_SEEDS: 222, WOOD_HOE: 223, STONE_HOE: 224, IRON_HOE: 225, DIAMOND_HOE: 226,
+  BREAD: 227, CARROT: 228, POTATO: 229, BAKED_POTATO: 230,
 };
 
 export const TIERS = {
@@ -86,6 +89,12 @@ def(I.PRISMARINE_SHARD, 'Prismarine-skår', { icon: 'prismarine_shard' });
 def(I.PRISMARINE_CRYSTAL, 'Prismarine-krystal', { icon: 'prismarine_crystal' });
 def(I.PAPER, 'Papir', { icon: 'paper' });
 def(I.BOOK, 'Bog', { icon: 'book' });
+// ---- Landbrug ----
+def(I.WHEAT_SEEDS, 'Hvedefrø', { icon: 'seeds', crop: 'wheat' });
+def(I.BREAD, 'Brød', { icon: 'bread', food: { hunger: 5 } });
+def(I.CARROT, 'Gulerod', { icon: 'carrot', food: { hunger: 3 }, crop: 'carrot' });
+def(I.POTATO, 'Kartoffel', { icon: 'potato', food: { hunger: 1 }, crop: 'potato' });
+def(I.BAKED_POTATO, 'Bagt kartoffel', { icon: 'baked_potato', food: { hunger: 5 } });
 
 // Maks-holdbarhed for et værktøjs-item (0 hvis ikke værktøj)
 export function toolMaxDur(id) {
@@ -93,11 +102,11 @@ export function toolMaxDur(id) {
   return d && d.tool && d.tool.durability ? d.tool.durability : 0;
 }
 
-// Værktøj: kind = pickaxe|axe|shovel|sword
-const TOOL_NAMES = { pickaxe: 'Hakke', axe: 'Økse', shovel: 'Skovl', sword: 'Sværd' };
+// Værktøj: kind = pickaxe|axe|shovel|sword|hoe
+const TOOL_NAMES = { pickaxe: 'Hakke', axe: 'Økse', shovel: 'Skovl', sword: 'Sværd', hoe: 'Luge' };
 for (const [tier, t] of Object.entries(TIERS)) {
   const cap = tier.toUpperCase();
-  for (const kind of ['pickaxe', 'axe', 'shovel', 'sword']) {
+  for (const kind of ['pickaxe', 'axe', 'shovel', 'sword', 'hoe']) {
     const id = I[cap + '_' + kind.toUpperCase()];
     def(id, `${t.name}${kind === 'sword' ? 'sværd' : TOOL_NAMES[kind].toLowerCase()}`, {
       icon: 'tool', tool: {
@@ -111,9 +120,10 @@ for (const [tier, t] of Object.entries(TIERS)) {
   }
 }
 
-// Samlet opslag: blokke og items i ét interface
+// Samlet opslag: blokke og items i ét interface. ITEMS har prioritet, men nye
+// blok-ID'er må også være >=100 så længe de ikke kolliderer med et item-ID.
 export function getItemDef(id) {
-  if (id >= 100) return ITEMS[id] || { id, name: 'Ukendt', isBlock: false, icon: 'generic' };
+  if (ITEMS[id]) return ITEMS[id];
   const b = BLOCKS[id];
   if (!b) return { id, name: 'Ukendt', isBlock: false, icon: 'generic' };
   return {
@@ -144,6 +154,8 @@ export const CREATIVE_ITEMS = [
   I.BLAZE_ROD, I.GHAST_TEAR, I.GOLD_NUGGET, I.WHEAT,
   I.QUARTZ, I.CLAY_BALL, I.BRICK, I.NETHER_BRICK, I.HONEYCOMB,
   I.PRISMARINE_SHARD, I.PRISMARINE_CRYSTAL, I.PAPER, I.BOOK,
+  I.WHEAT_SEEDS, I.WOOD_HOE, I.STONE_HOE, I.IRON_HOE, I.DIAMOND_HOE,
+  I.BREAD, I.CARROT, I.POTATO, I.BAKED_POTATO,
 ];
 
 // ---- Spawn-æg (creative): højreklik spawner mobben ----
@@ -253,6 +265,8 @@ export function drawItemIcon(canvas, itemDef) {
         R(8, 2, 4, 5, col); R(11, 3, 2, 3, col); R(8, 2, 4, 1, '#ffffff55'); R(9, 6, 3, 1, dark);
       } else if (kind === 'shovel') {
         R(8, 2, 4, 4, col); R(9, 5, 3, 2, dark); R(8, 2, 4, 1, '#ffffff55');
+      } else if (kind === 'hoe') {
+        R(7, 2, 7, 2, col); R(12, 3, 2, 3, col); R(7, 2, 7, 1, '#ffffff55'); R(12, 5, 2, 1, dark);
       } else { // sword
         R(9, 1, 2, 8, col); R(10, 1, 1, 8, '#ffffff66'); R(7, 8, 6, 1, '#8a6236'); R(9, 9, 2, 3, '#6a4a26');
       }
@@ -375,6 +389,26 @@ export function drawItemIcon(canvas, itemDef) {
       R(3, 3, 10, 10, '#805028'); R(4, 4, 8, 8, '#f0e8d0'); R(3, 3, 2, 10, '#a86838');
       R(6, 5, 5, 1, '#c8b898'); R(6, 8, 5, 1, '#c8b898'); R(11, 4, 2, 8, '#603818');
       break;
+    case 'seeds':
+      R(4, 9, 2, 3, '#a8883a'); R(8, 6, 2, 3, '#c8a84a'); R(11, 10, 2, 3, '#8a6a2a');
+      R(6, 11, 2, 2, '#d8b85a'); R(9, 3, 2, 2, '#b89840'); R(5, 5, 1, 2, '#6a9a3a');
+      break;
+    case 'bread':
+      R(3, 5, 10, 7, '#b87932'); R(4, 4, 8, 1, '#d89a4a'); R(4, 12, 8, 1, '#8a5222');
+      R(6, 5, 1, 5, '#e8b860'); R(9, 5, 1, 5, '#e8b860'); R(12, 5, 1, 5, '#e8b860');
+      break;
+    case 'carrot':
+      R(6, 6, 5, 3, '#e88428'); R(7, 9, 4, 3, '#d86a18'); R(9, 12, 2, 2, '#b84e10');
+      R(5, 3, 2, 4, '#4a9a3a'); R(8, 2, 2, 5, '#5ab84a'); R(11, 3, 2, 4, '#3a7a2a');
+      R(7, 7, 2, 1, '#ffb050');
+      break;
+    case 'potato':
+    case 'baked_potato': {
+      const col = d.icon === 'baked_potato' ? '#a86a32' : '#c8a45a';
+      R(5, 4, 7, 9, col); R(4, 6, 9, 5, col); R(6, 3, 5, 1, shade(col, 20));
+      R(6, 6, 2, 2, shade(col, -35)); R(10, 9, 2, 2, shade(col, -35)); R(7, 11, 1, 1, shade(col, 35));
+      break;
+    }
     default:
       R(5, 5, 6, 6, '#999');
   }
