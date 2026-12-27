@@ -3,7 +3,7 @@
 import { BLOCKS, B, CREATIVE_BLOCKS } from './blocks.js';
 import { drawBlockIcon } from './textures.js';
 import { HOTBAR_SIZE, STORAGE_SIZE, MAX_STACK } from './inventory.js';
-import { getItemDef, drawItemIcon, I, CREATIVE_ITEMS, toolMaxDur } from './items.js';
+import { getItemDef, drawItemIcon, I, ITEMS, CREATIVE_ITEMS, toolMaxDur } from './items.js';
 import { COOK_TIME, RECIPES } from './recipes.js';
 
 const HEART_PX = [
@@ -44,7 +44,8 @@ const CREATIVE_TABS = [
   { name: 'Dimensioner', icon: B.OBSIDIAN, ids: [B.OBSIDIAN, B.NETHERRACK, B.SOUL_SAND, B.LAVA, B.WATER, B.END_STONE, B.DRAGON_EGG, I.ENDER_PEARL, I.EYE_OF_ENDER] },
   { name: 'Værktøj', icon: I.DIAMOND_PICKAXE, ids: [I.WOOD_PICKAXE, I.STONE_PICKAXE, I.IRON_PICKAXE, I.DIAMOND_PICKAXE, I.WOOD_AXE, I.STONE_AXE, I.IRON_AXE, I.DIAMOND_AXE, I.WOOD_SHOVEL, I.STONE_SHOVEL, I.IRON_SHOVEL, I.DIAMOND_SHOVEL, I.WOOD_SWORD, I.STONE_SWORD, I.IRON_SWORD, I.DIAMOND_SWORD, I.FLINT_STEEL, I.SHEARS, I.BOW, I.ARROW, I.CLOCK, I.COMPASS] },
   { name: 'Mad', icon: I.COOKED_BEEF, ids: [I.RAW_BEEF, I.COOKED_BEEF, I.RAW_PORKCHOP, I.COOKED_PORKCHOP, I.RAW_CHICKEN, I.COOKED_CHICKEN, I.RAW_MUTTON, I.COOKED_MUTTON, I.APPLE, I.ROTTEN_FLESH, I.GOLDEN_APPLE] },
-  { name: 'Diverse', icon: I.DIAMOND, ids: [I.STICK, I.COAL, I.IRON_INGOT, I.GOLD_INGOT, I.DIAMOND, I.FLINT, I.MAGMA_CREAM, I.STRING, I.FEATHER, I.LEATHER, I.SNOWBALL] },
+  { name: 'Diverse', icon: I.DIAMOND, ids: [I.STICK, I.COAL, I.IRON_INGOT, I.GOLD_INGOT, I.DIAMOND, I.FLINT, I.MAGMA_CREAM, I.STRING, I.FEATHER, I.LEATHER, I.SNOWBALL, I.BONE, I.SLIMEBALL] },
+  { name: 'Mobs', icon: I.SPAWN_EGG_PIG, ids: Object.keys(ITEMS).map(Number).filter(id => ITEMS[id] && ITEMS[id].spawnMob) },
 ];
 
 export class UI {

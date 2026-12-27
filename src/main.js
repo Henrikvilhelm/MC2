@@ -660,8 +660,9 @@ class Game {
   }
 
   // Eksplosion: fjern blokke i radius, skad entiteter, kædereaktion på TNT
-  explode(x, y, z) {
-    const R = 4;
+  explode(x, y, z, radius) {
+    x = Math.floor(x); y = Math.floor(y); z = Math.floor(z); // mobs kalder med float-positioner
+    const R = radius || 4;
     const w = this.world;
     w.deferLight = true; // batch lys-genberegning (setBlock køer selv chunks)
     try {
@@ -743,6 +744,37 @@ class Game {
     const held = this.inventory ? this.inventory.selectedItem() : null;
     const heldDef = held ? getItemDef(held.id) : null;
     const sneaking = !!(this.keys['ShiftLeft'] || this.keys['ShiftRight']);
+    // Spawn-æg (creative): højreklik spawner den pågældende mob
+    if (heldDef && heldDef.spawnMob && this.player.mode === 'creative') {
+      let sx, sy, sz;
+      if (hit && !this.targetMob) {
+        sx = hit.x + hit.nx + 0.5; sy = hit.y + hit.ny + 1.02; sz = hit.z + hit.nz + 0.5;
+      } else {
+        const d = this.player.getLookDir();
+        sx = this.player.pos[0] + d[0] * 2.5; sy = this.player.pos[1] + 1.0; sz = this.player.pos[2] + d[2] * 2.5;
+      }
+      this.getMobs(this.dim).mobs.push(new Mob(heldDef.spawnMob, sx, sy, sz));
+      this.sfx.click();
+      this.ui.toastMsg('Spawnede: ' + (MOB_TYPES[heldDef.spawnMob] ? MOB_TYPES[heldDef.spawnMob].name : heldDef.spawnMob));
+      this.player.swing = 1;
+      return;
+    }
+    // Tæm ulv med ben (højreklik på ulven)
+    if (this.targetMob && heldDef && heldDef.id === I.BONE && this.targetMob.type === 'wolf' && !this.targetMob.tamed) {
+      const wolf = this.targetMob;
+      this.inventory.consumeSelected();
+      this.player.swing = 1;
+      if (Math.random() < 0.34) {
+        wolf.tamed = true;
+        wolf.hostileTimer = 0;
+        this.ui.toastMsg('Ulven er nu tæmmet!');
+        this.sfx.pickup();
+      } else {
+        this.ui.toastMsg('Ulven accepterede ikke benet — prøv igen');
+        wolf.hostileTimer = 6;
+      }
+      return;
+    }
     // Interaktion med blok foran (ovn, crafting-bord, håndtag, portal...) har prioritet
     if (hit && !this.targetMob && BLOCKS[hit.id].interactive && (!heldDef || !heldDef.isBlock || sneaking)) {
       if (this.interact(hit)) return;
@@ -931,6 +963,7 @@ class Game {
         mob.pos[0], mob.pos[1] + mob.def.height * 0.5, mob.pos[2], tileIdx, 22, mob.def.width * 0.6);
     }
     this.sfx.breakBlock('leaves');
+    if (this.sfx.mobSound) this.sfx.mobSound('death', mob.type);
     if (this.player.mode === 'survival' && mob.def.drop) {
       this.inventory.addItem(mob.def.drop.id, mob.def.drop.count || 1);
       this.sfx.pickup();

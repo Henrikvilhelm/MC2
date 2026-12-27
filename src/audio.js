@@ -143,6 +143,20 @@ export class Sfx {
     this.noise({ dur: 0.35, freq: 500, q: 0.4, gain: 0.3, type: 'lowpass' });
     this.tone({ freq: 120, dur: 0.8, gain: 0.3, type: 'sawtooth', slideTo: 30 });
   }
+
+  // Mob-lyde: idle/hurt/death med type-specifik grundfrekvens
+  mobSound(kind, type) {
+    const F = {
+      pig: 320, sheep: 420, cow: 180, chicken: 900, zombie: 140, enderman: 90,
+      magma: 160, creeper: 200, spider: 500, wolf: 380, rabbit: 700, bat: 1200,
+      slime: 220, skeleton: 260, blaze: 300, ghast: 110, zombified: 150,
+    };
+    const f = F[type] || 300;
+    if (!this.ctx) return;
+    if (kind === 'idle') this.tone({ freq: f, dur: 0.18, gain: 0.045, type: 'sawtooth', slideTo: f * 1.3 });
+    else if (kind === 'hurt') this.tone({ freq: f * 1.4, dur: 0.2, gain: 0.11, type: 'sawtooth', slideTo: f * 0.6 });
+    else this.tone({ freq: f, dur: 0.35, gain: 0.11, type: 'sawtooth', slideTo: f * 0.4 });
+  }
 }
 
 // Map blok-id til lyd-materiale

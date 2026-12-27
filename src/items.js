@@ -15,6 +15,7 @@ export const I = {
   APPLE: 134, ROTTEN_FLESH: 135, MAGMA_CREAM: 136,
   STRING: 137, FEATHER: 138, LEATHER: 139, ARROW: 140, BOW: 141,
   GOLDEN_APPLE: 142, SNOWBALL: 143, CLOCK: 144, COMPASS: 145, SHEARS: 146,
+  BONE: 164, SLIMEBALL: 165,
 };
 
 export const TIERS = {
@@ -65,6 +66,8 @@ def(I.SNOWBALL, 'Snebold', { icon: 'snowball', stack: 16 });
 def(I.CLOCK, 'Ur', { icon: 'clock' });
 def(I.COMPASS, 'Kompas', { icon: 'compass' });
 def(I.SHEARS, 'Saks', { icon: 'shears', stack: 1, tool: { kind: 'shears', durability: 238 } });
+def(I.BONE, 'Ben', { icon: 'bone' });
+def(I.SLIMEBALL, 'Slimeball', { icon: 'slimeball' });
 
 // Maks-holdbarhed for et værktøjs-item (0 hvis ikke værktøj)
 export function toolMaxDur(id) {
@@ -119,7 +122,31 @@ export const CREATIVE_ITEMS = [
   I.APPLE, I.ROTTEN_FLESH, I.MAGMA_CREAM,
   I.STRING, I.FEATHER, I.LEATHER, I.ARROW, I.BOW, I.GOLDEN_APPLE,
   I.SNOWBALL, I.CLOCK, I.COMPASS, I.SHEARS,
+  I.BONE, I.SLIMEBALL,
 ];
+
+// ---- Spawn-æg (creative): højreklik spawner mobben ----
+const EGG_TYPES = [
+  ['PIG', 'pig', 'Gris', '#a05a3a', '#d88a5a'],
+  ['SHEEP', 'sheep', 'Får', '#e8e8e8', '#b0b0b0'],
+  ['COW', 'cow', 'Ko', '#5a3a22', '#e8e0d0'],
+  ['CHICKEN', 'chicken', 'Kylling', '#f0f0f0', '#d83030'],
+  ['ZOMBIE', 'zombie', 'Zombie', '#3a6a3a', '#2a4a6a'],
+  ['ENDERMAN', 'enderman', 'Enderman', '#1a1a2a', '#3a2a4a'],
+  ['MAGMA', 'magma', 'Magma-kube', '#3a1410', '#f08020'],
+  ['CREEPER', 'creeper', 'Creeper', '#5aa85a', '#2a3a2a'],
+  ['SPIDER', 'spider', 'Edderkop', '#483830', '#d82828'],
+  ['WOLF', 'wolf', 'Ulv', '#8c8c94', '#e0e0e8'],
+  ['RABBIT', 'rabbit', 'Kanin', '#a88460', '#f0e0d0'],
+  ['BAT', 'bat', 'Flagermus', '#483858', '#2a2038'],
+];
+let nextEggId = 166;
+for (const [key, type, name, col, spot] of EGG_TYPES) {
+  const id = nextEggId++;
+  I['SPAWN_EGG_' + key] = id;
+  def(id, 'Spawn-æg: ' + name, { icon: 'egg', color: col, spot, spawnMob: type });
+  CREATIVE_ITEMS.push(id);
+}
 
 // ---- Ikon-tegning (48x48 canvas, pixel-art stil) ----
 export function drawItemIcon(canvas, itemDef) {
@@ -205,6 +232,21 @@ export function drawItemIcon(canvas, itemDef) {
       }
       break;
     }
+    case 'egg': {
+      const col = d.color || '#888', spot = d.spot || '#ccc';
+      R(4, 3, 8, 10, col); R(5, 2, 6, 1, col); R(5, 13, 6, 1, col);
+      R(3, 5, 1, 6, col); R(12, 5, 1, 6, col);
+      R(5, 5, 2, 2, spot); R(9, 8, 2, 2, spot); R(6, 10, 2, 1, spot); R(9, 4, 1, 1, spot);
+      break;
+    }
+    case 'bone':
+      R(3, 10, 10, 2, '#e8e4d8'); R(2, 9, 2, 2, '#f0ece0'); R(2, 12, 2, 2, '#f0ece0');
+      R(12, 9, 2, 2, '#f0ece0'); R(12, 12, 2, 2, '#f0ece0'); R(4, 9, 8, 1, '#d8d4c8');
+      break;
+    case 'slimeball':
+      R(5, 5, 6, 6, '#7ec850'); R(4, 6, 8, 4, '#7ec850'); R(6, 4, 4, 8, '#7ec850');
+      R(6, 6, 2, 2, '#a8e870'); R(9, 9, 2, 1, '#5aa838');
+      break;
     case 'string':
       for (let i = 0; i < 9; i++) R(3 + i, 12 - i, 1.4, 1.4, i % 2 ? '#e8e8e8' : '#c8c8c8');
       R(11, 3, 2, 2, '#f0f0f0');
