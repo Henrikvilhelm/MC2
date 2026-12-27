@@ -146,12 +146,13 @@ export function mobExperience(type) {
     pig: 1, sheep: 1, cow: 1, chicken: 1, rabbit: 1, bat: 1, wolf: 1,
     zombie: 5, skeleton: 5, spider: 5, creeper: 5, slime: 2, enderman: 5,
     magma: 4, blaze: 10, ghast: 5, zombified_piglin: 5, dragon: 500,
+    villager: 0, fox: 1, ocelot: 1, panda: 1, turtle: 1,
   };
-  return rewards[type] || 3;
+  return rewards[type] ?? 3;
 }
 
 export function oreExperience(id, random = Math.random) {
-  const ranges = { [B.COAL_ORE]: [0, 2], [B.DIAMOND_ORE]: [3, 7], [B.REDSTONE_ORE]: [4, 5], [B.LAPIS_ORE]: [2, 5], [B.QUARTZ_ORE]: [2, 5] };
+  const ranges = { [B.COAL_ORE]: [0, 2], [B.DIAMOND_ORE]: [3, 7], [B.EMERALD_ORE]: [3, 7], [B.REDSTONE_ORE]: [4, 5], [B.LAPIS_ORE]: [2, 5], [B.QUARTZ_ORE]: [2, 5] };
   const range = ranges[id];
   if (!range) return 0;
   return range[0] + Math.floor(random() * (range[1] - range[0] + 1));

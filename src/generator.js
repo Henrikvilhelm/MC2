@@ -141,6 +141,10 @@ export class Generator {
     const rng = makeRNG((Math.imul(chunk.cx, 341873128) + Math.imul(chunk.cz, 132897987) + this.seed) >>> 0);
     const trySet = (lx, y, lz, id) => {
       if (lx < 0 || lx >= CHUNK || lz < 0 || lz >= CHUNK || y < 1 || y >= WORLD_H) return;
+      if (id === B.EMERALD_ORE) {
+        const wx = chunk.cx * CHUNK + lx, wz = chunk.cz * CHUNK + lz;
+        if (this.heightAt(wx, wz) < 40) return;
+      }
       if (chunk.get(lx, y, lz) === B.STONE) chunk.set(lx, y, lz, id);
     };
     const vein = (id, count, minY, maxY, size) => {
@@ -159,6 +163,7 @@ export class Generator {
     vein(B.IRON_ORE, 9, 4, 40, 6);
     vein(B.GOLD_ORE, 3, 2, 20, 5);
     vein(B.DIAMOND_ORE, 2, 2, 13, 4);
+    vein(B.EMERALD_ORE, 3, 4, 32, 3);
     vein(B.REDSTONE_ORE, 6, 2, 16, 5);
     vein(B.LAPIS_ORE, 4, 2, 30, 6);
     vein(B.OBSIDIAN, 2, 2, 14, 3);

@@ -1185,6 +1185,35 @@ class Game {
     }
   }
 
+  tradeWithVillager(mob) {
+    if (!mob || mob.type !== 'villager' || !mob.def.trades || !mob.def.trades.length) return false;
+    if (this.player.mode !== 'survival') {
+      this.ui.toastMsg('Direkte handel kræver survival-mode');
+      return false;
+    }
+    const offer = mob.def.trades[mob.tradeIndex % mob.def.trades.length];
+    const { buy, sell } = offer;
+    if (this.inventory.countItem(buy.id) < buy.count) {
+      this.ui.toastMsg(`Handlen kræver ${buy.count}× ${getItemDef(buy.id).name}`);
+      return false;
+    }
+    const snapshot = this.inventory.serialize();
+    this.inventory.removeItem(buy.id, buy.count);
+    const rest = this.inventory.addItem(sell.id, sell.count);
+    if (rest > 0) {
+      this.inventory.deserialize(snapshot);
+      this.ui.toastMsg('Inventory fuld — handelen er annulleret');
+      return false;
+    }
+    mob.tradeIndex = (mob.tradeIndex + 1) % mob.def.trades.length;
+    this.player.addXp(2);
+    if (this.ui.refreshXp) this.ui.refreshXp();
+    this.ui.refreshHotbar();
+    this.sfx.pickup();
+    this.ui.toastMsg(`Handlet: ${buy.count}× ${getItemDef(buy.id).name} → ${sell.count}× ${getItemDef(sell.id).name}`);
+    return true;
+  }
+
   onRightClick() {
     const hit = this.target;
     const held = this.inventory ? this.inventory.selectedItem() : null;
@@ -1203,6 +1232,10 @@ class Game {
       this.sfx.click();
       this.ui.toastMsg('Spawnede: ' + (MOB_TYPES[heldDef.spawnMob] ? MOB_TYPES[heldDef.spawnMob].name : heldDef.spawnMob));
       this.player.swing = 1;
+      return;
+    }
+    if (this.targetMob && this.targetMob.type === 'villager') {
+      this.tradeWithVillager(this.targetMob);
       return;
     }
     // Tæm ulv med ben (højreklik på ulven)

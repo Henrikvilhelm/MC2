@@ -5,7 +5,7 @@ import { World, createContainer } from './world.js';
 import { Player } from './player.js';
 import { Inventory } from './inventory.js';
 import { generateMeshData, CHUNK, WORLD_H } from './chunk.js';
-import { buildAtlas } from './textures.js';
+import { buildAtlas, ATLAS_COLS, ATLAS_SIZE, TILE } from './textures.js';
 import { BLOCKS, B, CREATIVE_BLOCKS, BIOME_BLOCK_IDS } from './blocks.js';
 import { vec3 } from './math.js';
 import { MobManager, Mob, rayAABB, MOB_TYPES, serializeMob, deserializeMob, mobDropCount } from './mobs.js';
@@ -30,7 +30,7 @@ import { randomFishingDelay, rollFishingLoot, canFishAt } from './fishing.js';
 import {
   xpForLevel, xpProgress, getEnchantOffers, countBookshelves, sharpnessBonus,
   efficiencyMultiplier, rollDurability, armorStats, reduceIncomingDamage, anvilQuote,
-  withEnchantment, enchLevel, mobExperience, canEnchant, MAX_ANVIL_COST,
+  withEnchantment, enchLevel, mobExperience, oreExperience, canEnchant, MAX_ANVIL_COST,
 } from './enchanting.js';
 
 export function runTests(game) {
@@ -755,8 +755,10 @@ export function runTests(game) {
 
   // ---- Mob-adfærd, avl og boss ----
   test('Mobs: nye typer, drops og spawn-æg er registreret', () => {
-    for (const t of ['slime', 'skeleton', 'blaze', 'ghast', 'zombified_piglin', 'dragon'])
+    for (const t of ['slime', 'skeleton', 'blaze', 'ghast', 'zombified_piglin', 'dragon',
+      'villager', 'fox', 'ocelot', 'panda', 'turtle'])
       assert(MOB_TYPES[t], 'mangler mob-type: ' + t);
+    assert(Object.keys(MOB_TYPES).length === 23, 'der skal være 23 mob-typer');
     assert(MOB_TYPES.blaze.flying && MOB_TYPES.ghast.flying && MOB_TYPES.dragon.flying, 'blaze/ghast/dragon flyver');
     assert(MOB_TYPES.dragon.boss === true && MOB_TYPES.dragon.health === 200, 'dragon er boss med 200 HP');
     assert(MOB_TYPES.zombified_piglin.neutral === true, 'zpiglin er neutral');
@@ -766,12 +768,22 @@ export function runTests(game) {
     assert(MOB_TYPES.dragon.drop.id === I.EYE_OF_ENDER, 'dragon dropper eye of ender');
     assert(MOB_TYPES.pig.breedItem === I.WHEAT && MOB_TYPES.cow.breedItem === I.WHEAT && MOB_TYPES.sheep.breedItem === I.WHEAT, 'gris/ko/får avler med hvede');
     assert(getItemDef(I.WHEAT).name === 'Hvede', 'hvede-item findes');
+    for (const type of ['villager', 'fox', 'ocelot', 'panda', 'turtle']) {
+      assert(MOB_TYPES[type].passive, type + ' skal være passiv');
+      for (const part of MOB_TYPES[type].parts) {
+        assert(tileIndex[part.tile] !== undefined, 'mangler mob-tekstur: ' + part.tile);
+        if (part.faceTile) assert(tileIndex[part.faceTile] !== undefined, 'mangler mob-ansigt: ' + part.faceTile);
+      }
+    }
     const eggs = [['SPAWN_EGG_SLIME', 'slime'], ['SPAWN_EGG_SKELETON', 'skeleton'], ['SPAWN_EGG_BLAZE', 'blaze'],
-      ['SPAWN_EGG_GHAST', 'ghast'], ['SPAWN_EGG_ZOMBIFIED_PIGLIN', 'zombified_piglin']];
+      ['SPAWN_EGG_GHAST', 'ghast'], ['SPAWN_EGG_ZOMBIFIED_PIGLIN', 'zombified_piglin'],
+      ['SPAWN_EGG_VILLAGER', 'villager'], ['SPAWN_EGG_FOX', 'fox'], ['SPAWN_EGG_OCELOT', 'ocelot'],
+      ['SPAWN_EGG_PANDA', 'panda'], ['SPAWN_EGG_TURTLE', 'turtle']];
     for (const [key, type] of eggs) {
       const def = getItemDef(I[key]);
       assert(def && def.spawnMob === type, 'spawn-æg ' + key + ' skal spawne ' + type);
     }
+    assert(Object.values(ITEMS).filter(def => def.spawnMob).length === 22, 'der skal være 22 spawn-æg');
   });
 
   test('Slime: deler sig ved død indtil mindste størrelse', () => {
@@ -1812,12 +1824,13 @@ export function runTests(game) {
     assert(w2.crops.get(key) === B.WHEAT_CROP_4 && w2.farmland.get('5,40,5') === B.FARMLAND_WET, 'registre skal genopbygges');
   });
 
-  test('Save: vejr overlever v5-roundtrip uden at overskrive eksisterende save', () => {
+  test('Save: vejr og villager-handel overlever v5-roundtrip uden at overskrive eksisterende save', () => {
     const key = 'mc2-save-v2';
     const previous = localStorage.getItem(key);
     try {
       const mock = {
-        worlds: {}, mobsByDim: {}, baseSeed: 42, dim: 'overworld', dimPositions: {},
+        worlds: {}, baseSeed: 42, dim: 'overworld', dimPositions: {},
+        mobsByDim: { overworld: { mobs: [{ type: 'villager', pos: [1.5, 40, 1.5], health: 20, dead: false, profession: 'librarian', tradeIndex: 2 }] } },
         timeOfDay: 0.3, renderDist: 4, unlocked: new Set(),
         weather: { mode: 'rain', timer: 42, intensity: 0.8, thunderTimer: 9 },
         player: { serialize: () => ({ mode: 'survival' }) },
@@ -1829,6 +1842,10 @@ export function runTests(game) {
       const restored = weatherFromSave(loaded.weather);
       assert(restored.mode === 'rain' && restored.timer === 42, 'regn og timer skal genindlæses');
       assert(restored.intensity === 0.8 && restored.thunderTimer === 9, 'regnintensitet og torden skal genindlæses');
+      const savedMob = loaded.mobs.overworld[0];
+      const restoredMob = deserializeMob(savedMob);
+      assert(savedMob.profession === 'librarian' && savedMob.tradeIndex === 2, 'save skal bevare profession og tradeIndex');
+      assert(restoredMob.profession === 'librarian' && restoredMob.tradeIndex === 2, 'villager-handel skal genindlæses');
     } finally {
       if (previous === null) localStorage.removeItem(key);
       else localStorage.setItem(key, previous);
@@ -1903,7 +1920,7 @@ export function runTests(game) {
 
   test('Enchanting: registry, opskrifter, tilbud og 15-bookshelf-cap', () => {
     assert(B.ENCHANTING_TABLE === 235 && B.IRON_BLOCK === 239 && I.LAPIS_LAZULI === 270 && I.LEATHER_BOOTS === 275, 'nye ID-er');
-    assert(RECIPES.length === 128, '104 gamle + 24 nye opskrifter: ' + RECIPES.length);
+    assert(RECIPES.length === 130, '104 gamle + 26 nye opskrifter: ' + RECIPES.length);
     for (const id of [B.ENCHANTING_TABLE, B.ANVIL, B.LAPIS_ORE, B.LAPIS_BLOCK, B.IRON_BLOCK])
       assert(BLOCKS[id] && tileIndex[BLOCKS[id].tiles.top] !== undefined, 'mangler tekstur: ' + id);
     const P = id => ({ id, count: 1 });
@@ -2545,13 +2562,95 @@ export function runTests(game) {
     const P = id => ({ id, count: 1 }), G = P(B.GLASS);
     const recipe = [G, G, G, G, P(I.EYE_OF_ENDER), G, G, P(I.GHAST_TEAR), G];
     assert(matchRecipe(recipe, 3)?.result === B.END_CRYSTAL, 'end-crystal-opskrift');
-    assert(RECIPES.length === 128, 'structure-opskriftstæller');
+    assert(RECIPES.length === 130, 'structure-opskriftstæller');
     // Gamle saves gemmer unlocked som indekser. Den nye opskrift skal derfor
     // ligge sidst, så v4/v5-saves ikke pludselig låser andre opskrifter op.
     assert(RECIPES[76]?.result === B.DIORITE && RECIPES[77]?.result === B.ANDESITE &&
       RECIPES[102]?.result === I.MAGMA_CREAM && RECIPES[103]?.result === B.END_CRYSTAL &&
-      RECIPES[115]?.result === I.DIAMOND_BOOTS && RECIPES[125]?.result === I.PUMPKIN_PIE && RECIPES[126]?.result === B.GLOWSTONE && RECIPES[127]?.result === I.FISHING_ROD,
+      RECIPES[115]?.result === I.DIAMOND_BOOTS && RECIPES[125]?.result === I.PUMPKIN_PIE && RECIPES[126]?.result === B.GLOWSTONE &&
+      RECIPES[127]?.result === I.FISHING_ROD && RECIPES[128]?.result === B.EMERALD_BLOCK && RECIPES[129]?.result === I.EMERALD,
       'nye opskrifter må ikke forskubbe gamle unlocked-indekser');
+  });
+
+  test('Emerald: registry, teksturer, opskrifter, spawn-æg og XP', () => {
+    assert(B.EMERALD_ORE === 250 && B.EMERALD_BLOCK === 251 && I.EMERALD === 345, 'emerald-ID-er');
+    const eggIds = [I.SPAWN_EGG_VILLAGER, I.SPAWN_EGG_FOX, I.SPAWN_EGG_OCELOT, I.SPAWN_EGG_PANDA, I.SPAWN_EGG_TURTLE];
+    assert(eggIds.every((id, i) => id === 346 + i), 'nye spawn-æg skal bruge ID 346–350');
+    for (const id of [B.EMERALD_ORE, B.EMERALD_BLOCK, I.EMERALD, ...eggIds]) {
+      assert((BLOCKS[id] || ITEMS[id]) && !(BLOCKS[id] && ITEMS[id]), 'ID-kollision eller manglende registry: ' + id);
+    }
+    assert(atlas.count <= ATLAS_COLS * (ATLAS_SIZE / TILE), 'atlas må ikke overskride sin kapacitet: ' + atlas.count);
+    assert(atlas.canvas.width === ATLAS_SIZE && atlas.canvas.height === ATLAS_SIZE, 'atlas-dimensioner');
+    for (const id of [B.EMERALD_ORE, B.EMERALD_BLOCK]) {
+      for (const tile of Object.values(BLOCKS[id].tiles))
+        assert(tileIndex[tile] !== undefined, 'mangler emerald-tekstur: ' + tile);
+    }
+    assert(ITEMS[I.EMERALD].icon === 'emerald', 'emerald-ikon');
+    assert(BLOCKS[B.EMERALD_ORE].drop === I.EMERALD && BLOCKS[B.EMERALD_ORE].toolTier === 'iron' &&
+      BLOCKS[B.EMERALD_ORE].toolRequired === 'pickaxe', 'emerald-malms drop og værktøjskrav');
+    assert(oreExperience(B.EMERALD_ORE, () => 0) === 3 && oreExperience(B.EMERALD_ORE, () => 0.999999) === 7,
+      'emerald skal give 3–7 XP');
+    const mountainWorld = new World(42);
+    for (let cx = -31; cx <= -29; cx++) for (let cz = -8; cz <= -6; cz++) mountainWorld.ensureChunk(cx, cz);
+    let emeraldCount = 0;
+    for (const chunk of mountainWorld.chunks.values()) {
+      for (let y = 1; y < WORLD_H; y++) for (let z = 0; z < CHUNK; z++) for (let x = 0; x < CHUNK; x++) {
+        if (chunk.get(x, y, z) !== B.EMERALD_ORE) continue;
+        emeraldCount++;
+        assert(mountainWorld.gen.heightAt(chunk.cx * CHUNK + x, chunk.cz * CHUNK + z) >= 40,
+          'emerald må kun genereres hvor terrainhøjden er mindst 40');
+      }
+    }
+    assert(emeraldCount > 0, 'emerald skal genereres naturligt i bjergterræn');
+    const P = id => ({ id, count: 1 });
+    const blockRecipe = matchRecipe(Array.from({ length: 9 }, () => P(I.EMERALD)), 3);
+    const itemRecipe = matchRecipe([P(B.EMERALD_BLOCK)], 1);
+    assert(blockRecipe === RECIPES[128] && blockRecipe.result === B.EMERALD_BLOCK, 'ni emeralds skal craftes til blok');
+    assert(itemRecipe === RECIPES[129] && itemRecipe.result === I.EMERALD && itemRecipe.count === 9,
+      'emerald-blok skal pakkes op til ni items');
+  });
+
+  test('Villager: direkte handel, utilstrækkelige items og transaktionel rollback', () => {
+    const keys = ['player', 'inventory', 'ui', 'sfx'], saved = {};
+    for (const k of keys) saved[k] = game[k];
+    try {
+      const w = flatMobWorld(8128);
+      game.player = new Player(w);
+      game.player.mode = 'survival';
+      game.inventory = new Inventory('survival');
+      const messages = [];
+      game.ui = { toastMsg: msg => messages.push(msg), refreshHotbar() {}, refreshXp() {} };
+      game.sfx = { pickup() {} };
+      const mob = new Mob('villager', 1.5, 40, 1.5);
+      game.inventory.addItem(I.WHEAT, 2);
+      assert(game.tradeWithVillager(mob), 'første handel skal lykkes');
+      assert(game.inventory.countItem(I.WHEAT) === 0 && game.inventory.countItem(I.EMERALD) === 1 && mob.tradeIndex === 1,
+        'første handel skal bytte hvede til emerald og avancerer tilbud');
+      assert(game.player.xpTotal === 2, 'handel skal give 2 XP');
+      assert(game.tradeWithVillager(mob), 'anden handel skal lykkes');
+      assert(game.inventory.countItem(I.EMERALD) === 0 && game.inventory.countItem(I.BREAD) === 2 && mob.tradeIndex === 2,
+        'anden handel skal bytte emerald til brød');
+      assert(game.player.xpTotal === 4, 'to handler skal give 4 XP');
+      const beforeMissing = JSON.stringify(game.inventory.serialize());
+      assert(!game.tradeWithVillager(mob), 'tredje handel må fejle uden emerald');
+      assert(JSON.stringify(game.inventory.serialize()) === beforeMissing && mob.tradeIndex === 2 && game.player.xpTotal === 4,
+        'mislykket handel må ikke ændre inventory, tilbud eller XP');
+
+      const full = new Inventory('survival');
+      for (const arr of [full.hotbar, full.storage]) for (let i = 0; i < arr.length; i++) arr[i] = { id: B.STONE, count: 64 };
+      full.hotbar[0] = { id: I.EMERALD, count: 2 };
+      full.hotbar[1] = { id: I.BREAD, count: 63 };
+      game.inventory = full;
+      const fullMob = new Mob('villager', 2.5, 40, 2.5);
+      fullMob.tradeIndex = 1;
+      const beforeFull = JSON.stringify(full.serialize());
+      assert(!game.tradeWithVillager(fullMob), 'handel skal fejle når salgsvaren kun delvist kan tilføjes');
+      assert(JSON.stringify(full.serialize()) === beforeFull, 'rollback skal genskabe hele inventaret efter delvis tilføjelse');
+      assert(fullMob.tradeIndex === 1 && game.player.xpTotal === 4, 'rollback skal bevare tilbud og XP');
+      assert(messages[messages.length - 1] === 'Inventory fuld — handelen er annulleret', 'rollback-besked');
+    } finally {
+      for (const k of keys) game[k] = saved[k];
+    }
   });
 
   return results;

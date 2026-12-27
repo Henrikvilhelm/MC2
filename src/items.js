@@ -41,7 +41,7 @@ export const I = {
   POTION_HEALING_ENHANCED: 331, POTION_SWIFTNESS_ENHANCED: 332,
   POTION_POISON_ENHANCED: 333, POTION_REGENERATION_ENHANCED: 334,
   FISHING_ROD: 335, RAW_COD: 336, COOKED_COD: 337, RAW_SALMON: 338, COOKED_SALMON: 339,
-  TROPICAL_FISH: 340, PUFFERFISH: 341, INK_SAC: 342, SADDLE: 343, NAME_TAG: 344,
+  TROPICAL_FISH: 340, PUFFERFISH: 341, INK_SAC: 342, SADDLE: 343, NAME_TAG: 344, EMERALD: 345,
 };
 
 export const TIERS = {
@@ -63,6 +63,7 @@ def(I.GUNPOWDER, 'Krudt', { icon: 'gunpowder' });
 def(I.IRON_INGOT, 'Jernbarre', { icon: 'ingot', color: '#d8d8d8' });
 def(I.GOLD_INGOT, 'Guldbarre', { icon: 'ingot', color: '#f5d040' });
 def(I.DIAMOND, 'Diamant', { icon: 'diamond' });
+def(I.EMERALD, 'Smaragd', { icon: 'emerald' });
 def(I.FLINT, 'Flint', { icon: 'flint' });
 def(I.ENDER_PEARL, 'Ender-perle', { icon: 'pearl' });
 def(I.EYE_OF_ENDER, 'Eye of Ender', { icon: 'eye' });
@@ -264,7 +265,7 @@ export function isPlaceableBlock(id) {
 
 // Alle items til kreativ-paletten
 export const CREATIVE_ITEMS = [
-  I.STICK, I.COAL, I.GUNPOWDER, I.IRON_INGOT, I.GOLD_INGOT, I.DIAMOND, I.FLINT,
+  I.STICK, I.COAL, I.GUNPOWDER, I.IRON_INGOT, I.GOLD_INGOT, I.DIAMOND, I.EMERALD, I.FLINT,
   I.FLINT_STEEL, I.ENDER_PEARL, I.EYE_OF_ENDER, I.REDSTONE_DUST, I.GLOWSTONE_DUST,
   I.WOOD_PICKAXE, I.STONE_PICKAXE, I.IRON_PICKAXE, I.DIAMOND_PICKAXE,
   I.WOOD_AXE, I.STONE_AXE, I.IRON_AXE, I.DIAMOND_AXE,
@@ -321,6 +322,19 @@ for (const [key, type, name, col, spot] of EGG_TYPES) {
   def(id, 'Spawn-æg: ' + name, { icon: 'egg', color: col, spot, spawnMob: type });
   CREATIVE_ITEMS.push(id);
 }
+let nextExtraEggId = 346;
+for (const [key, type, name, col, spot] of [
+  ['VILLAGER', 'villager', 'Landsbyboer', '#a86a3a', '#e0b088'],
+  ['FOX', 'fox', 'Ræv', '#d86a2a', '#f0e0d0'],
+  ['OCELOT', 'ocelot', 'Ozelot', '#d8b84a', '#3a2a1a'],
+  ['PANDA', 'panda', 'Panda', '#e8e8e8', '#2a2a2a'],
+  ['TURTLE', 'turtle', 'Havskildpadde', '#4a8a4a', '#d8c86a'],
+]) {
+  const id = nextExtraEggId++;
+  I['SPAWN_EGG_' + key] = id;
+  def(id, 'Spawn-æg: ' + name, { icon: 'egg', color: col, spot, spawnMob: type });
+  CREATIVE_ITEMS.push(id);
+}
 
 // ---- Ikon-tegning (48x48 canvas, pixel-art stil) ----
 export function drawItemIcon(canvas, itemDef) {
@@ -347,6 +361,10 @@ export function drawItemIcon(canvas, itemDef) {
     case 'diamond':
       R(6, 3, 4, 2, '#7df0e4'); R(4, 5, 8, 3, '#5de0d0'); R(5, 8, 6, 3, '#3fc8bc');
       R(6, 11, 4, 2, '#2aa89e'); R(6, 5, 2, 2, '#c8fff8');
+      break;
+    case 'emerald':
+      R(6, 3, 4, 2, '#7df0a0'); R(4, 5, 8, 3, '#3fc86a'); R(5, 8, 6, 3, '#2aa84e');
+      R(6, 11, 4, 2, '#18783a'); R(6, 5, 2, 2, '#c8ffd8');
       break;
     case 'flint':
       R(5, 4, 6, 8, '#4a4a52'); R(4, 6, 8, 4, '#3a3a42'); R(6, 5, 2, 3, '#6a6a72');

@@ -33,6 +33,7 @@ Det kan også hosts gratis på GitHub Pages, Netlify, Cloudflare Pages osv. — 
 | Højre klik | Placér blok / brug genstand (dør, håndtag, knap, ovn, crafting-bord, TNT, spis mad) |
 | Højre klik med bue | Skyd pil (kræver pile i inventory) |
 | Højre klik med fiskestang | Kast mod vand / hal ind ved bid; tidligt klik afbryder |
+| Højre klik på landsbyboer | Gennemfør den aktuelle direkte handel i survival |
 | Højre klik på ulv med ben | Tæm ulven (den følger dig og angriber fjender) |
 | Højre klik på dyr med hvede | Avl: dyret søger en mage og får en baby |
 | Højre klik med spawn-æg (kreativ) | Spawn den pågældende mob |
@@ -59,7 +60,7 @@ Det kan også hosts gratis på GitHub Pages, Netlify, Cloudflare Pages osv. — 
 ### Verden og grafik
 - **Uendelig procedurel verden** i chunks (16×16×64) med streaming omkring spilleren
 - **Biomer**: plains, forest, desert, snow, jungle, taiga, snowy taiga, savanna, swamp og badlands samt bjerge, strande og oceaner. Jungle, gran, akacie og sumpetræer har egne blokke og teksturer; taiga har podzol/coarse dirt og mosset brosten, mens badlands har farvede terracotta-lag
-- **Huler** (tunnel- og "ost"-huler), **malmårer** (kul, jern, guld, diamant, redstone, grus)
+- **Huler** (tunnel- og "ost"-huler), **malmårer** (kul, jern, guld, diamant, emerald, redstone, lapis, kvarts, grus)
 - **Træer og kaktus**, vand med bølge-animation og gennemsigtighed
 - **Dag/nat-cyklus** (10 min pr. døgn) med sol, måne, stjerner, solopgang/-nedgang og tåge
 - **Vejr**: regn og sne med partikler, dæmpet lys og torden (sne i sne-biomer; ingen vejr i Nether/End)
@@ -93,9 +94,9 @@ Det kan også hosts gratis på GitHub Pages, Netlify, Cloudflare Pages osv. — 
 ### Crafting, ovn og items
 - **Crafting**: 2×2-gitters i inventory, 3×3 ved crafting-bord (højre klik). Både shaped (mønstre) og shapeless opskrifter — shaped må **spejles horisontalt** som i MC
 - **Recipe book**: knap i inventory og crafting-bord åbner et sidepanel med oplåste opskrifter i kategorifaner. Opskrifter **låses op løbende** når du samler ingredienser (MC Java-stil). Klik på en opskrift for at **auto-placere ingredienserne** i gitteret (hvis du har materialerne)
-- **128 opskrifter** på tværs af kategorier: byggeblokke, decoration, redstone, transportation, landbrug, brygning, enchanting, mad, værktøj, utilities, combat og materialer
+- **130 opskrifter** på tværs af kategorier: byggeblokke, decoration, redstone, transportation, landbrug, brygning, enchanting, mad, værktøj, utilities, combat og materialer
 - **Ovn**: smelt malm til barrer, steg kød, lav glas af sand. Brændsel: kul (80 s), planker, stammer, pinde. Tændt ovn lyser op
-- **Items**: pinde, kul, gunpowder, jern/guld-barrer, diamanter, flint, flint-og-stål, redstone-støv, ender-perler, eye of ender, magma-creme. Creepers dropper 0–2 gunpowder, og TNT bruger vanilla-opskriften med gunpowder og sand
+- **Items**: pinde, kul, gunpowder, jern/guld-barrer, diamanter, emeralds, flint, flint-og-stål, redstone-støv, ender-perler, eye of ender, magma-creme. Creepers dropper 0–2 gunpowder, og TNT bruger vanilla-opskriften med gunpowder og sand
 - **Mad**: råt og stegt okse-/svine-/fårekød og kylling, æbler (fra blade), rådnende kød (fra zombier), brød, gulerødder, kartofler, bagte kartofler, melonskiver, beetroot og rødbedesuppe med bowl-retur, pumpkin pie samt giftige kartofler. Kyllinger dropper æg
 - **Værktøj i 4 tiers** (træ, sten, jern, diamant) × 5 typer (hakke, økse, skovl, sværd, luge/hoe) — med **holdbarhed** der slides ved brug og vises som bjælke
 - **Værktøjskrav**: malm kræver hakke for at droppe; højere tier = hurtigere (diamant er 8× hurtigere end hånd)
@@ -126,6 +127,13 @@ Det kan også hosts gratis på GitHub Pages, Netlify, Cloudflare Pages osv. — 
 - **Loot**: ca. 85 % fisk, 10 % junk og 5 % treasure. Fisk omfatter cod, salmon, tropical fish og pufferfish; junk omfatter bl.a. bowl, læder, ben og snor; treasure omfatter name tag, saddle, bue, fiskestang og fortryllede bøger
 - **Sikkerhed**: fuld inventory beholder det aktive bid uden at miste loot eller durability. Rå cod/salmon kan steges, og pufferfish giver lang gift
 
+### Smaragder, landsbyboer og biome-mobs
+- **Smaragdmalm** (blok-ID 250) genereres i årene y=4–32, kun hvor terrainhøjden er mindst 40. Den kræver jernhakke, dropper en smaragd og giver 3–7 XP. Smaragd (item-ID 345) og smaragdblok (251) kan pakkes frem og tilbage med to nye opskrifter
+- **Landsbyboer** spawner forenklet nær village-centeret. Højreklik i survival gennemfører det aktuelle af tre direkte tilbud: 2 hvede → 1 smaragd, 1 smaragd → 2 brød og 1 smaragd → 2 beetroot-frø. Tilbuddet skifter efter hver handel, som giver 2 XP; profession og tradeIndex gemmes i save v5
+- **Ræv, ozelot, panda og havskildpadde** har egne modeller, teksturer og spawn-æg samt forenklet biome-spawning i henholdsvis taiga/snowy taiga, jungle, jungle og swamp. Der er nu 23 mob-typer og 22 spawn-æg
+- **Forenklinger**: der er ikke et fuldt trading-UI, workstation-progression, restocking eller komplette vanilla-handelslister. De nye dyr bruger den generelle passive mob-AI og har ikke alle vanilla-adfærd, drops og avlsregler
+- Tekstur-atlas er udvidet til **512×512 / 32×32 tiles**, så de nye blok- og mob-teksturer ikke overskriver hinanden
+
 ### Brygning og status effects
 - **ID-er**: brewing stand, sugar cane, melon og nether wart bruger blok-ID 231–234; flasker, potions og ingredienser bruger item-ID 256–269. Registry-tests afviser kollisioner med alle eksisterende ID-er
 - **Glasflasker** craftes af tre glas og fyldes ved at sigte mod vand med frit udsyn. Drikkelige potions stables ikke og returnerer en glasflaske i survival
@@ -142,7 +150,8 @@ Det kan også hosts gratis på GitHub Pages, Netlify, Cloudflare Pages osv. — 
 - **Fire enchantments**: Sharpness (maks. V) giver ekstra kampskade, Efficiency (maks. V) øger mining-hastighed på hakke/økse/skovl, Unbreaking (maks. III) kan undgå durability-tab, og Protection (maks. IV) reducerer skade efter armor-beregningen. Efficiency tilbydes ikke til hoes eller sakse.
 - **Bøger i survival**: almindelige bøger roterer tilbuddene efter bookshelf-niveau, så alle fire enchantments — herunder Protection — kan opnås uden creative. En fortryllet bog bruges i ambolten på et kompatibelt item.
 - **Anvil** (blok-ID 236) understøtter materiale-reparation, kombination af samme items, enchanted books, prior-work og **39-level cap**. Kombinationen lægger begge rest-holdbarheder sammen plus en lille bonus; en no-op-kombination koster hverken items eller levels. Output kræver tom cursor.
-- **Lapis og materialer**: lapis-malm genereres naturligt og dropper 4–8 lapis. Lapis-blokke, jernblokke, enchanting table, ambolt og rustning har opskrifter. Enchanting-batchen brugte blok-ID'er 235–239 og item-ID'er 270–275; redstone-batchen bruger 240–246, structures-batchen 247–249, survival-batchen item-ID'er 276–292, biome-batchen blok-ID'er 147–161 og crop-batchen blok-ID'er 293–316 samt item-ID'er 317–325 brewing-batchen item-ID'er 326–334 og fishing-batchen item-ID'er 335–344. Næste frie blok-ID er 250 og næste frie item-ID er 345.
+- **Lapis og materialer**: lapis-malm genereres naturligt og dropper 4–8 lapis. Lapis-blokke, jernblokke, enchanting table, ambolt og rustning har opskrifter.
+- **ID-oversigt**: enchanting bruger blok-ID'er 235–239 og item-ID'er 270–275; redstone 240–246, structures 247–249, survival-items 276–292, biome-blokke 147–161, crop-blokke 293–316 og crop-items 317–325, brewing-items 326–334, fishing-items 335–344 samt emerald/villager-blokke 250–251 og items/spawn-æg 345–350. Næste frie ID i den lave blok-serie er 252 og næste frie item-ID er 351; 95–99 og 162–163 er også ledige.
 - **Bevidste forenklinger**: tilbuddene er deterministiske i stedet for vanilla weighted random, XP gives direkte uden experience-orb entities, og armor/prior-work-modellen er forenklet. Der er ingen renaming, armor toughness eller netherite-opgraderinger. Generelle hoppere automatiserer ikke brewing-, enchanting- eller anvil-slots.
 
 ### Redstone og mekanik
@@ -161,11 +170,11 @@ Det kan også hosts gratis på GitHub Pages, Netlify, Cloudflare Pages osv. — 
 - **Stige** (klatr med space), **hegn**, **lemm** (åbn/luk), **seng** (sov til morgen om natten), **uld** og **sten-mursten**
 
 ### Village, stronghold og End-krystaller
-- **Village**: deterministisk center pr. seed (vist med F3) med fire huse, døre, vinduer, brønd, stier, fakler og loot-kister. Loot genereres deterministisk og ændrer ikke spillerens senere container-indhold.
+- **Village**: deterministisk center pr. seed (vist med F3) med fire huse, døre, vinduer, brønd, stier, fakler og loot-kister. Loot genereres deterministisk og ændrer ikke spillerens senere container-indhold. Landsbyboer kan spawne nær centeret og handles med via den forenklede direkte handel.
 - **Stronghold**: underjordisk stenmur-rum med ladder-shaft, 12 End-portal frames og 3×3 portalinterior. To Eyes kan være præfyldte; højreklik med Eye of Ender fylder resten og aktiverer portalen når alle 12 er fyldt.
 - **End-krystaller** (ID 249): fire obsidian-piller genereres i End. Loadede krystaller heler dragen med 2 HP/sekund pr. krystal inden for 32 blokke og viser partikel-beams; ødelæggelse stopper healing. Fire spillerplacerede krystaller inden for 16 blokke fra End-center respawner dragen efter nederlag.
 - **Persistence**: `dragonDefeated` og spillerens krystalpositioner gemmes i save v5; krystal-registry og village-loot genopbygges fra chunks/edit/container-data.
-- **Forenklinger**: krystaller er blokke med partikel-effekt frem for fulde entities, village har ikke villager-AI endnu, og structure-layout/loot-tabeller er forenklede.
+- **Forenklinger**: krystaller er blokke med partikel-effekt frem for fulde entities, villager-AI/handel og structure-layout/loot-tabeller er forenklede.
 
 ### Dimensioner
 - **Nether**: byg en obsidian-ramme og aktivér med flint-og-stål. Rød himmel, netherrack, soul sand, lavahav, glowstone — og **magma-kuber** der hopper efter dig
@@ -175,6 +184,7 @@ Det kan også hosts gratis på GitHub Pages, Netlify, Cloudflare Pages osv. — 
 
 ### Mobs
 - **Dyr**: grise, får, køer og kyllinger vandrer rundt i dagslys, dropper kød — og **flygter når de rammes**
+- **Biome-mobs**: ræve, ozelotter, pandaer og havskildpadder er passive med forenklet biome-spawning; landsbyboer findes nær villages og understøtter direkte handel
 - **Avl**: højreklik gris/får/ko med **hvede** (høstes fra moden hvede) → kærlighedstilstand; to kærlige dyr finder hinanden og får en **baby** (halv størrelse), der vokser op over 120 sekunder
 - **Zombier**: spawner i mørke, jagter spilleren om natten, angriber, brænder op i dagslys og dropper rådnende kød
 - **Skeletter**: brænder i dagslys, holder afstand og **skyder pile** med frit sigte
@@ -187,7 +197,7 @@ Det kan også hosts gratis på GitHub Pages, Netlify, Cloudflare Pages osv. — 
 - **Nether**: **magma-kuber** (hopper, dropper magma-creme), **blazes** (svæver, skyder salvoer på 3 ildkugler, dropper blaze-stang), **ghasts** (store flyvende, skyder eksplosive ildkugler, dropper ghast-tåre) og **zombificerede grismænd** (neutrale indtil provokeret — hele gruppen bliver fjendtlig; dropper rådden kød + guldklump)
 - **Ender-dragen** (boss i End): 200 HP, cirkler om spilleren og dykker til angreb; **boss-helbredsbar** øverst på skærmen; dropper 5× eye of ender og respawner ikke efter nederlag
 - Mobs **hopper over 1-blok forhindringer**, når de jagter spilleren
-- **Spawn-æg** (kreativ, fane "Mobs"): højreklik spawner 17 forskellige mobs
+- **Spawn-æg** (kreativ, fane "Mobs"): højreklik spawner 22 forskellige mobs
 - Passive og tæmmede mobs despawner (næsten) aldrig; fjendtlige forsvinder ved stor afstand
 - Mobs **gemmes i save-filen** og gendannes ved load
 
@@ -218,7 +228,7 @@ src/
   generator.js      — terræn, biomer, huler, malm, træer + nether/end-generatorer
   world.js          — chunk-streaming, raycast (DDA), blok-ændringer, lys-kø, ovne
   player.js         — AABB-fysik, kollision, flyvning, faldskade, sult
-  mobs.js           — 18 mob-typer (dyr, monstre, Nether-mobs, boss): AI, fysik, spawning, kamp, avl
+  mobs.js           — 23 mob-typer (dyr, monstre, Nether-mobs, boss): AI, fysik, spawning, kamp, avl
   inventory.js      — hotbar/lager/stakke (med holdbarhed)
   renderer.js       — alle shadere og render-passes
   audio.js          — WebAudio-syntese
@@ -229,13 +239,13 @@ src/
 
 ## Tests
 
-Åbn `index.html?test=1` — en selv-test-suite med **111 tests** kører og viser PASS/FAIL direkte på siden
+Åbn `index.html?test=1` — en selv-test-suite med **113 tests** kører og viser PASS/FAIL direkte på siden
 (tester støj-determinisme, terrængenerering, mesh-integritet, raycast, kollision, inventory-stakke,
 save/load-roundtrip, item-registry, crafting-matching, ovn/smelting, mad/sult, holdbarhed,
 lys-motor, redstone-logik, portal-detektion, dør, mob-serialisering, TNT, nether/end-generering,
 crafting-udvidelsen (spejling, recipe book, kiste, repeater, crafter, hopper) samt mob-udvidelsen
 (nye typer og spawn-æg, slime-deling, zombificeret grisemands gruppe-aggro, avl og baby-vækst,
-hop over 1-blok trin og Ender-dragens flyve-AI), de udvidede blokke (registry, teksturer, opskrifter, slime-bounce og honey-fysik) samt landbrug (ID-kollisionscheck, registry, hydration inkl. glastag, drops, zombie-startitems, save/vejr-roundtrip og hele survival-loopet fra tilling til høst) og brygning/effekter (registry og stacks, opskrifter, fuel/timer, container-save, naturlige ingredienser, flaskefyldning, drik, swiftness, gift/regenerering og effect-save) samt review-regressioner for tabsikre cursor/grid/hopper-overførsler, recipe-swaps, stack-grænser, fireball-eksplosioner, transient reload, atomar container-spild, durability og mode-roundtrips. Enchanting-batchen tester desuden XP-tærskler, alle fire enchantments, bookshelf-cap og luftgap, survival-tilbud for Protection-bøger, anvil-transaktioner/no-op/prior-work, armor og save-roundtrips, hopper-metadata til både containere og ovne samt spiller- versus miljø-XP ved eksplosioner). Redstone-batchen tester desuden analog comparator og container-fullness, subtraction, observer-puls og -timing, normal/sticky piston, entity-events, bedrock/verdensgrænser, base-break-oprydning, Float32Array-retning, opskrifter/teksturer og redstone-state-save samt chunk-unload/pre-load, rollback-events og entity-flyt på blokke/i tom front). Fishing-tests dækker loot, ventetid, kast/bid/fangst og fuld inventory. Brewing-tests dækker extended/enhanced-modifiers og effekt-tick. Crop-tests dækker Uint16-ID'er, beetroot/nether wart, frugtdannelse, sukkerrør og nye maditems. Biome-tests dækker ti deterministiske biomer, overflader, teksturer, trævarianter og plankeopskrifter. Dør/TNT-tests dækker power-flanker, manuel dørbetjening, save-roundtrip, enkel antænding og 4-sekunders fuse uden spiller-XP. Structures-batchen tester village/loot, stronghold-frames og portalaktivering, End-registry/healing/break/respawn samt ID'er, teksturer og crystal-opskrift).
+hop over 1-blok trin og Ender-dragens flyve-AI), de udvidede blokke (registry, teksturer, opskrifter, slime-bounce og honey-fysik) samt landbrug (ID-kollisionscheck, registry, hydration inkl. glastag, drops, zombie-startitems, save/vejr-roundtrip og hele survival-loopet fra tilling til høst) og brygning/effekter (registry og stacks, opskrifter, fuel/timer, container-save, naturlige ingredienser, flaskefyldning, drik, swiftness, gift/regenerering og effect-save) samt review-regressioner for tabsikre cursor/grid/hopper-overførsler, recipe-swaps, stack-grænser, fireball-eksplosioner, transient reload, atomar container-spild, durability og mode-roundtrips. Enchanting-batchen tester desuden XP-tærskler, alle fire enchantments, bookshelf-cap og luftgap, survival-tilbud for Protection-bøger, anvil-transaktioner/no-op/prior-work, armor og save-roundtrips, hopper-metadata til både containere og ovne samt spiller- versus miljø-XP ved eksplosioner). Redstone-batchen tester desuden analog comparator og container-fullness, subtraction, observer-puls og -timing, normal/sticky piston, entity-events, bedrock/verdensgrænser, base-break-oprydning, Float32Array-retning, opskrifter/teksturer og redstone-state-save samt chunk-unload/pre-load, rollback-events og entity-flyt på blokke/i tom front). Fishing-tests dækker loot, ventetid, kast/bid/fangst og fuld inventory. Brewing-tests dækker extended/enhanced-modifiers og effekt-tick. Crop-tests dækker Uint16-ID'er, beetroot/nether wart, frugtdannelse, sukkerrør og nye maditems. Biome-tests dækker ti deterministiske biomer, overflader, teksturer, trævarianter og plankeopskrifter. Dør/TNT-tests dækker power-flanker, manuel dørbetjening, save-roundtrip, enkel antænding og 4-sekunders fuse uden spiller-XP. Structures-batchen tester village/loot, stronghold-frames og portalaktivering, End-registry/healing/break/respawn samt ID'er, teksturer og crystal-opskrift). Emerald/villager-tests dækker naturlig bjerggenerering og højdegrænse, ID-kollisioner, atlas-kapacitet, teksturer, opskrifter, XP, nye mob-typer/spawn-æg, handel, utilstrækkelige items, delvis rollback ved fuldt inventory samt profession/tradeIndex i det faktiske save-format.
 
 Andre nyttige URL-parametre:
 - `?play=1&seed=123&mode=survival&render=8` — start direkte uden menu
@@ -253,7 +263,7 @@ Dette er en selvstændig klon, ikke en komplet Minecraft-genimplementering. Mang
 - **Enchanting**: weighted random-tilbud, experience-orb entities, renaming, armor toughness og netherite
 - **Anvil**: fuld vanilla prior-work-/renaming-model og alle item-kombinationer
 - **Brygning**: fermented spider eye, splash/lingering potions og hopper-automation af brewing stand
-- **Structures**: villager-AI, fulde vanilla structure-layout/loot-tabeller og den komplette exit-portal/drage-respawn-ceremoni (der er nu forenklede villages, stronghold-portalrammer og krystal-healing/respawn)
+- **Structures og mobs**: fuld vanilla villager-AI/trading, specialiseret adfærd for alle nye dyr, fulde vanilla structure-layout/loot-tabeller og den komplette exit-portal/drage-respawn-ceremoni (der er nu forenklede villages, direkte handel, stronghold-portalrammer og krystal-healing/respawn)
 - Multiplayer, og de fleste avancerede lys-mekanikker
 
 ## Licens

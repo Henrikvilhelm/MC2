@@ -49,6 +49,7 @@ export const B = {
   PUMPKIN_STEM_CROP_0: 308, PUMPKIN_STEM_CROP_1: 309, PUMPKIN_STEM_CROP_2: 310, PUMPKIN_STEM_CROP_3: 311,
   PUMPKIN_STEM_CROP_4: 312, PUMPKIN_STEM_CROP_5: 313, PUMPKIN_STEM_CROP_6: 314, PUMPKIN_STEM_CROP_7: 315,
   PUMPKIN: 316,
+  EMERALD_ORE: 250, EMERALD_BLOCK: 251,
 };
 
 // solid: kollision · opaque: culler nabo-flader & blokerer lys · liquid: væske-pass
@@ -394,6 +395,12 @@ def(B.PUMPKIN, 'Græskar', {
   tiles: { top: 'pumpkin_top', side: 'pumpkin_side', bottom: 'pumpkin_top' },
   hardness: 1, toolKind: 'axe',
 });
+def(B.EMERALD_ORE, 'Smaragdmalm', {
+  tiles: { top: 'emerald_ore' }, hardness: 3, toolKind: 'pickaxe', toolRequired: 'pickaxe', toolTier: 'iron', drop: 345,
+});
+def(B.EMERALD_BLOCK, 'Smaragdblok', {
+  tiles: { top: 'emerald_block' }, hardness: 5, toolKind: 'pickaxe', toolRequired: 'pickaxe',
+});
 
 // ---- Brygning og ingredienser (ID 231-234) ----
 def(B.BREWING_STAND, 'Bryggestand', {
@@ -495,7 +502,7 @@ export const MAX_BLOCK_ID = BLOCKS.length - 1;
 export const CREATIVE_BLOCKS = [
   B.GRASS, B.DIRT, B.STONE, B.COBBLE, B.SAND, B.SANDSTONE, B.GRAVEL, B.LOG, B.PLANKS,
   B.LEAVES, B.GLASS, B.BRICKS, B.SNOW, B.SNOW_GRASS, B.CACTUS, B.GLOWSTONE,
-  B.COAL_ORE, B.IRON_ORE, B.GOLD_ORE, B.DIAMOND_ORE, B.REDSTONE_ORE, B.BEDROCK,
+  B.COAL_ORE, B.IRON_ORE, B.GOLD_ORE, B.DIAMOND_ORE, B.EMERALD_ORE, B.EMERALD_BLOCK, B.REDSTONE_ORE, B.BEDROCK,
   B.CRAFTING_TABLE, B.TORCH, B.REDSTONE_TORCH_ON, B.LEVER_OFF, B.BUTTON,
   B.REDSTONE_LAMP, B.REDSTONE_BLOCK, B.OBSIDIAN, B.NETHERRACK, B.SOUL_SAND,
   B.LAVA, B.WATER, B.END_STONE, B.DRAGON_EGG, B.FURNACE, B.DOOR_CLOSED, B.TNT,

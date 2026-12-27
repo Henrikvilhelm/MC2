@@ -53,6 +53,8 @@ export function saveGame(game) {
           type: m.type,
           pos: [m.pos[0], m.pos[1], m.pos[2]],
           health: m.health,
+          ...(m.profession ? { profession: m.profession } : {}),
+          ...(Number.isFinite(m.tradeIndex) ? { tradeIndex: m.tradeIndex } : {}),
         }));
       }
     }

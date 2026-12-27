@@ -213,6 +213,71 @@ export const MOB_TYPES = {
       { off: [0.12, 0.35, 0], size: [0.14, 0.7, 0.14], tile: 'zpiglin', leg: 1 },
     ],
   },
+  villager: {
+    name: 'Landsbyboer', width: 0.6, height: 1.95, health: 20, speed: 1.1, passive: true,
+    trades: [
+      { buy: { id: I.WHEAT, count: 2 }, sell: { id: I.EMERALD, count: 1 } },
+      { buy: { id: I.EMERALD, count: 1 }, sell: { id: I.BREAD, count: 2 } },
+      { buy: { id: I.EMERALD, count: 1 }, sell: { id: I.BEETROOT_SEEDS, count: 2 } },
+    ],
+    parts: [
+      { off: [0, 0.95, 0], size: [0.45, 0.85, 0.3], tile: 'villager_body' },
+      { off: [0, 1.6, 0], size: [0.45, 0.45, 0.45], tile: 'villager_head', faceTile: 'villager_face' },
+      { off: [0, 1.55, -0.28], size: [0.16, 0.18, 0.16], tile: 'villager_nose' },
+      { off: [-0.3, 1.0, 0], size: [0.14, 0.75, 0.14], tile: 'villager_body', arm: true },
+      { off: [0.3, 1.0, 0], size: [0.14, 0.75, 0.14], tile: 'villager_body', arm: true },
+      { off: [-0.13, 0.35, 0], size: [0.16, 0.7, 0.16], tile: 'villager_legs', leg: 0 },
+      { off: [0.13, 0.35, 0], size: [0.16, 0.7, 0.16], tile: 'villager_legs', leg: 1 },
+    ],
+  },
+  fox: {
+    name: 'Ræv', width: 0.7, height: 0.85, health: 10, speed: 2.8, passive: true,
+    parts: [
+      { off: [0, 0.45, 0], size: [0.45, 0.45, 0.85], tile: 'fox' },
+      { off: [0, 0.62, -0.5], size: [0.4, 0.4, 0.4], tile: 'fox_face' },
+      { off: [0, 0.5, 0.65], size: [0.25, 0.25, 0.65], tile: 'fox_tail' },
+      { off: [-0.16, 0.18, -0.25], size: [0.14, 0.36, 0.14], tile: 'fox', leg: 0 },
+      { off: [0.16, 0.18, -0.25], size: [0.14, 0.36, 0.14], tile: 'fox', leg: 1 },
+      { off: [-0.16, 0.18, 0.25], size: [0.14, 0.36, 0.14], tile: 'fox', leg: 1 },
+      { off: [0.16, 0.18, 0.25], size: [0.14, 0.36, 0.14], tile: 'fox', leg: 0 },
+    ],
+  },
+  ocelot: {
+    name: 'Ozelot', width: 0.7, height: 0.85, health: 10, speed: 2.6, passive: true,
+    parts: [
+      { off: [0, 0.45, 0], size: [0.45, 0.45, 0.85], tile: 'ocelot' },
+      { off: [0, 0.62, -0.5], size: [0.4, 0.4, 0.4], tile: 'ocelot_face' },
+      { off: [0, 0.5, 0.6], size: [0.18, 0.18, 0.6], tile: 'ocelot' },
+      { off: [-0.16, 0.18, -0.25], size: [0.14, 0.36, 0.14], tile: 'ocelot', leg: 0 },
+      { off: [0.16, 0.18, -0.25], size: [0.14, 0.36, 0.14], tile: 'ocelot', leg: 1 },
+      { off: [-0.16, 0.18, 0.25], size: [0.14, 0.36, 0.14], tile: 'ocelot', leg: 1 },
+      { off: [0.16, 0.18, 0.25], size: [0.14, 0.36, 0.14], tile: 'ocelot', leg: 0 },
+    ],
+  },
+  panda: {
+    name: 'Panda', width: 0.9, height: 1.2, health: 20, speed: 1.2, passive: true,
+    parts: [
+      { off: [0, 0.65, 0], size: [0.75, 0.75, 0.9], tile: 'panda_body' },
+      { off: [0, 1.05, -0.5], size: [0.55, 0.5, 0.5], tile: 'panda_head' },
+      { off: [-0.22, 1.32, -0.5], size: [0.18, 0.18, 0.18], tile: 'panda_leg' },
+      { off: [0.22, 1.32, -0.5], size: [0.18, 0.18, 0.18], tile: 'panda_leg' },
+      { off: [-0.28, 0.25, -0.3], size: [0.24, 0.5, 0.24], tile: 'panda_leg', leg: 0 },
+      { off: [0.28, 0.25, -0.3], size: [0.24, 0.5, 0.24], tile: 'panda_leg', leg: 1 },
+      { off: [-0.28, 0.25, 0.3], size: [0.24, 0.5, 0.24], tile: 'panda_leg', leg: 1 },
+      { off: [0.28, 0.25, 0.3], size: [0.24, 0.5, 0.24], tile: 'panda_leg', leg: 0 },
+    ],
+  },
+  turtle: {
+    name: 'Havskildpadde', width: 0.8, height: 0.45, health: 15, speed: 1.0, passive: true,
+    parts: [
+      { off: [0, 0.25, 0], size: [0.75, 0.35, 0.9], tile: 'turtle_shell' },
+      { off: [0, 0.28, -0.58], size: [0.3, 0.25, 0.3], tile: 'turtle_head' },
+      { off: [-0.42, 0.12, -0.25], size: [0.25, 0.15, 0.2], tile: 'turtle_shell', leg: 0 },
+      { off: [0.42, 0.12, -0.25], size: [0.25, 0.15, 0.2], tile: 'turtle_shell', leg: 1 },
+      { off: [-0.42, 0.12, 0.25], size: [0.25, 0.15, 0.2], tile: 'turtle_shell', leg: 1 },
+      { off: [0.42, 0.12, 0.25], size: [0.25, 0.15, 0.2], tile: 'turtle_shell', leg: 0 },
+    ],
+  },
   dragon: {
     name: 'Ender-drage', width: 3.0, height: 2.5, health: 200, speed: 6, passive: false, flying: true, boss: true,
     drop: { id: 107, count: 5 }, // eye of ender
@@ -283,6 +348,8 @@ export class Mob {
     this.breedCd = 0;         // avl: cooldown efter parring
     this.isBaby = false;      // avl: baby der vokser
     this.growthTimer = 0;     // avl: baby-vækst (120s til voksen)
+    this.profession = type === 'villager' ? 'farmer' : null;
+    this.tradeIndex = 0;
   }
 
   aabb() {
@@ -906,13 +973,19 @@ export class Mob {
 
 // ---- Serialisering (gem/load af mobs) ----
 export function serializeMob(m) {
-  return { type: m.type, pos: [m.pos[0], m.pos[1], m.pos[2]], health: m.health };
+  return {
+    type: m.type, pos: [m.pos[0], m.pos[1], m.pos[2]], health: m.health,
+    ...(m.profession ? { profession: m.profession } : {}),
+    ...(Number.isFinite(m.tradeIndex) ? { tradeIndex: m.tradeIndex } : {}),
+  };
 }
 
 export function deserializeMob(o) {
   if (!o || !MOB_TYPES[o.type]) return null;
   const m = new Mob(o.type, o.pos[0], o.pos[1], o.pos[2]);
   m.health = o.health ?? m.def.health;
+  if (typeof o.profession === 'string') m.profession = o.profession;
+  if (Number.isFinite(o.tradeIndex)) m.tradeIndex = Math.max(0, Math.floor(o.tradeIndex));
   return m;
 }
 
@@ -954,6 +1027,8 @@ export class MobManager {
     const day = game.sky ? game.sky.day : 1;
     const dim = game.dim || 'overworld';
     const biome = dim === 'overworld' ? world.gen.biomeAt(Math.floor(player.pos[0]), Math.floor(player.pos[2])) : dim;
+    const village = dim === 'overworld' && world.gen.villageCenter ? world.gen.villageCenter() : null;
+    const nearVillage = village && Math.hypot(player.pos[0] - village.x, player.pos[2] - village.z) < 32;
     const near = (m, r) => Math.hypot(m.pos[0] - player.pos[0], m.pos[2] - player.pos[2]) < r;
     const count = (pred, r) => this.mobs.filter(m => pred(m) && near(m, r)).length;
     const passiveCount = count(m => m.def.passive, 48);
@@ -978,6 +1053,11 @@ export class MobManager {
         candidates.push(['pig', 3], ['sheep', 3], ['cow', 3], ['chicken', 2]);
         if (rabbitCount < 4 && ['desert', 'snow', 'snowy_taiga', 'taiga', 'savanna'].includes(biome)) candidates.push(['rabbit', 2]);
         if (wolfCount < 2 && ['forest', 'taiga', 'snowy_taiga', 'snow'].includes(biome)) candidates.push(['wolf', biome === 'taiga' || biome === 'snowy_taiga' ? 3 : 1]);
+        if (nearVillage && count(m => m.type === 'villager', 32) < 4) candidates.push(['villager', 5]);
+        if (['taiga', 'snowy_taiga'].includes(biome) && count(m => m.type === 'fox', 48) < 2) candidates.push(['fox', 2]);
+        if (biome === 'jungle' && count(m => m.type === 'ocelot', 48) < 2) candidates.push(['ocelot', 2]);
+        if (biome === 'jungle' && count(m => m.type === 'panda', 48) < 2) candidates.push(['panda', 1]);
+        if (biome === 'swamp' && count(m => m.type === 'turtle', 48) < 3) candidates.push(['turtle', 2]);
       }
       if (day < 0.3) {
         if (zombieCount < 5) candidates.push(['zombie', 5]);

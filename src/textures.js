@@ -1,12 +1,12 @@
 // textures.js — alle teksturer genereres procedurelt på canvas (16x16 px, Minecraft-stil).
-// Ingen eksterne billedfiler. Bygger én atlas (256x256, 16x16 tiles) + separate tile-canvas
+// Ingen eksterne billedfiler. Bygger én atlas (512x512, 32x32 tiles) + separate tile-canvas
 // til inventory-ikoner.
 
 import { makeRNG } from './noise.js';
 
 export const TILE = 16;
-export const ATLAS_COLS = 16;
-export const ATLAS_SIZE = 256;
+export const ATLAS_COLS = 32;
+export const ATLAS_SIZE = 512;
 
 // Lille male-DSL på et 16x16 pixelbuffer
 class P {
@@ -926,6 +926,8 @@ const PAINTERS = {
   lapis_ore: (p) => { PAINTERS.stone(p); oreBlobs(p, C(38, 78, 190), 7); oreBlobs(p, C(70, 120, 240), 3); },
   lapis_block: noiseTile([38, 72, 170], [[50, 90, 205], [28, 54, 135], [75, 120, 230]], 0.08, 32),
   iron_block: noiseTile([190, 190, 190], [[215, 215, 215], [160, 160, 165], [235, 235, 235]], 0.05, 20),
+  emerald_ore: (p) => { PAINTERS.stone(p); oreBlobs(p, C(40, 190, 90), 6); oreBlobs(p, C(90, 240, 140), 3); },
+  emerald_block: noiseTile([38, 168, 82], [[50, 195, 105], [28, 135, 62], [75, 215, 125]], 0.07, 30),
   nether_wart: (p) => {
     p.fill(C(0, 0, 0, 0));
     for (const [x, y] of [[4, 5], [9, 3], [7, 9], [12, 8]]) {
@@ -935,6 +937,54 @@ const PAINTERS = {
     }
   },
 };
+
+Object.assign(PAINTERS, {
+  villager_body: noiseTile([142, 92, 58], [[112, 70, 44], [168, 112, 70]], 0.07, 24),
+  villager_head: noiseTile([190, 146, 108], [[172, 128, 92], [208, 164, 124]], 0.05, 18),
+  villager_nose: noiseTile([168, 118, 82], [[142, 96, 66], [190, 138, 96]], 0.05, 14),
+  villager_legs: noiseTile([74, 58, 48], [[56, 44, 38], [96, 74, 58]], 0.06, 18),
+  villager_face: (p) => {
+    PAINTERS.villager_head(p);
+    p.rect(3, 5, 5, 7, C(240, 240, 230)); p.rect(10, 5, 12, 7, C(240, 240, 230));
+    p.rect(4, 6, 5, 7, C(70, 50, 40)); p.rect(10, 6, 11, 7, C(70, 50, 40));
+    p.rect(6, 10, 9, 11, C(130, 82, 58));
+  },
+  fox: noiseTile([206, 102, 42], [[176, 78, 32], [230, 132, 62]], 0.08, 26),
+  fox_tail: (p) => {
+    PAINTERS.fox(p); p.rect(0, 10, 15, 15, C(238, 226, 208)); p.speckle(null, 12, [C(206, 102, 42)]);
+  },
+  fox_face: (p) => {
+    PAINTERS.fox(p);
+    p.rect(0, 8, 5, 15, C(238, 226, 208)); p.rect(10, 8, 15, 15, C(238, 226, 208));
+    p.rect(3, 4, 5, 6, C(35, 28, 24)); p.rect(10, 4, 12, 6, C(35, 28, 24)); p.rect(7, 10, 8, 12, C(40, 28, 24));
+  },
+  ocelot: (p) => {
+    p.fill(C(214, 178, 74)); p.vary(0.07);
+    for (const [x, y] of [[2, 3], [7, 2], [12, 4], [4, 9], [10, 10], [13, 13], [1, 13]]) p.blob(x, y, 1.2, C(48, 38, 28));
+  },
+  ocelot_face: (p) => {
+    PAINTERS.ocelot(p);
+    p.rect(3, 5, 5, 7, C(40, 32, 24)); p.rect(10, 5, 12, 7, C(40, 32, 24)); p.rect(7, 10, 8, 11, C(90, 54, 44));
+  },
+  panda_body: noiseTile([232, 232, 226], [[212, 212, 206], [248, 248, 242]], 0.04, 18),
+  panda_head: (p) => {
+    PAINTERS.panda_body(p);
+    p.blob(3, 3, 2.2, C(32, 32, 30)); p.blob(12, 3, 2.2, C(32, 32, 30));
+    p.blob(4, 7, 2, C(32, 32, 30)); p.blob(11, 7, 2, C(32, 32, 30));
+    p.rect(7, 10, 8, 11, C(32, 32, 30));
+  },
+  panda_leg: noiseTile([38, 38, 36], [[24, 24, 24], [58, 58, 54]], 0.05, 16),
+  turtle_shell: (p) => {
+    p.fill(C(74, 112, 58)); p.vary(0.08);
+    for (const [x, y] of [[4, 4], [11, 4], [7, 10], [13, 12], [1, 12]]) {
+      p.blob(x, y, 2.4, C(112, 138, 68)); p.blob(x, y, 1.2, C(74, 92, 48));
+    }
+  },
+  turtle_head: (p) => {
+    p.fill(C(100, 138, 70)); p.vary(0.06);
+    p.rect(3, 5, 5, 7, C(24, 32, 22)); p.rect(10, 5, 12, 7, C(24, 32, 22)); p.rect(6, 11, 9, 12, C(64, 92, 48));
+  },
+});
 
 // Crops deler en procedurel painter pr. type/stadium. Geometrien skaleres også
 // af cropHeight, mens modne planter får aks, rødder hhv. blomster her i teksturen.

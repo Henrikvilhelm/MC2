@@ -160,6 +160,8 @@ shapeless([I.BOWL, I.BEETROOT, I.BEETROOT], I.BEETROOT_SOUP, 1);
 shapeless([B.PUMPKIN, I.EGG, I.SUGAR], I.PUMPKIN_PIE, 1);
 shaped(['DD', 'DD'], { D: I.GLOWSTONE_DUST }, B.GLOWSTONE);
 shaped(['..S', '.SL', 'S.L'], { S: I.STICK, L: I.STRING }, I.FISHING_ROD);
+shaped(['EEE', 'EEE', 'EEE'], { E: I.EMERALD }, B.EMERALD_BLOCK);
+shapeless([B.EMERALD_BLOCK], I.EMERALD, 9);
 
 // ---- Smelting (ovn) ----
 // SMELTING[inputId] = { result, count } · FUELS[id] = brændetid i sekunder
