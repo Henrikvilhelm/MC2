@@ -16,6 +16,7 @@ export const I = {
   STRING: 137, FEATHER: 138, LEATHER: 139, ARROW: 140, BOW: 141,
   GOLDEN_APPLE: 142, SNOWBALL: 143, CLOCK: 144, COMPASS: 145, SHEARS: 146,
   BONE: 164, SLIMEBALL: 165,
+  BLAZE_ROD: 183, GHAST_TEAR: 184, GOLD_NUGGET: 185,
 };
 
 export const TIERS = {
@@ -68,6 +69,10 @@ def(I.COMPASS, 'Kompas', { icon: 'compass' });
 def(I.SHEARS, 'Saks', { icon: 'shears', stack: 1, tool: { kind: 'shears', durability: 238 } });
 def(I.BONE, 'Ben', { icon: 'bone' });
 def(I.SLIMEBALL, 'Slimeball', { icon: 'slimeball' });
+// ---- Nether-materialer (mob-udvidelse M3) ----
+def(I.BLAZE_ROD, 'Blaze-stang', { icon: 'blazerod' });
+def(I.GHAST_TEAR, 'Ghast-tåre', { icon: 'ghasttear' });
+def(I.GOLD_NUGGET, 'Guldklump', { icon: 'nugget' });
 
 // Maks-holdbarhed for et værktøjs-item (0 hvis ikke værktøj)
 export function toolMaxDur(id) {
@@ -123,6 +128,7 @@ export const CREATIVE_ITEMS = [
   I.STRING, I.FEATHER, I.LEATHER, I.ARROW, I.BOW, I.GOLDEN_APPLE,
   I.SNOWBALL, I.CLOCK, I.COMPASS, I.SHEARS,
   I.BONE, I.SLIMEBALL,
+  I.BLAZE_ROD, I.GHAST_TEAR, I.GOLD_NUGGET,
 ];
 
 // ---- Spawn-æg (creative): højreklik spawner mobben ----
@@ -141,6 +147,9 @@ const EGG_TYPES = [
   ['BAT', 'bat', 'Flagermus', '#483858', '#2a2038'],
   ['SLIME', 'slime', 'Slime', '#7ec850', '#3a7a2a'],
   ['SKELETON', 'skeleton', 'Skelet', '#c8c8c8', '#4a4a4a'],
+  ['BLAZE', 'blaze', 'Blaze', '#e8a020', '#603010'],
+  ['GHAST', 'ghast', 'Ghast', '#e8e8e8', '#786878'],
+  ['ZOMBIFIED_PIGLIN', 'zombified_piglin', 'Zombificeret grisemand', '#dc8c8c', '#5a3c6e'],
 ];
 let nextEggId = 166;
 for (const [key, type, name, col, spot] of EGG_TYPES) {
@@ -291,6 +300,19 @@ export function drawItemIcon(canvas, itemDef) {
       R(4, 3, 2, 8, '#c8c8c8'); R(10, 3, 2, 8, '#c8c8c8');
       R(5, 10, 2, 3, '#8a8a8a'); R(9, 10, 2, 3, '#8a8a8a');
       R(6, 12, 4, 2, '#a5824a'); R(7, 5, 2, 2, '#e8e8e8');
+      break;
+    case 'blazerod':
+      for (let i = 0; i < 10; i++) R(4 + i * 0.7, 12 - i * 0.9, 2, 2, i % 2 ? '#e8a020' : '#f5c040');
+      R(3, 11, 3, 3, '#ffd860'); R(11, 2, 3, 3, '#ffd860');
+      R(5, 9, 1, 1, '#fff0a0'); R(9, 4, 1, 1, '#fff0a0');
+      break;
+    case 'ghasttear':
+      R(6, 3, 4, 3, '#f0f0f0'); R(4, 6, 8, 5, '#e8e8e8'); R(5, 11, 6, 3, '#d8d8d8');
+      R(6, 12, 4, 2, '#c8c8c8'); R(6, 5, 2, 2, '#ffffff'); R(8, 8, 2, 1, '#c0c0c0');
+      break;
+    case 'nugget':
+      R(5, 5, 6, 5, '#f5d040'); R(6, 4, 4, 1, '#f5d040'); R(6, 10, 4, 1, '#d8b030');
+      R(6, 6, 2, 2, '#fff0a0'); R(9, 8, 1, 1, '#c8a020');
       break;
     default:
       R(5, 5, 6, 6, '#999');

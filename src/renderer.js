@@ -1059,7 +1059,7 @@ export class Renderer {
       gl.disable(gl.BLEND);
       gl.depthMask(true);
       for (const p of game.projectiles) {
-        const isFire = p.kind === 'fireball';
+        const isFire = p.kind === 'fireball' || p.kind === 'small_fireball';
         const mesh = this.getMobMesh(isFire ? 'proj_fire' : 'proj_arrow', 0, { tile: isFire ? 'glowstone' : 'planks' });
         const speed = Math.hypot(p.vel[0], p.vel[1], p.vel[2]) || 1;
         const yaw = Math.atan2(p.vel[0], p.vel[2]);
@@ -1068,7 +1068,8 @@ export class Renderer {
         mat4.translate(m, m, p.pos[0], p.pos[1], p.pos[2]);
         mat4.rotateY(m, m, yaw);
         mat4.rotateX(m, m, -pitch);
-        if (isFire) mat4.scale(m, m, 0.35, 0.35, 0.35);
+        if (p.kind === 'small_fireball') mat4.scale(m, m, 0.2, 0.2, 0.2);
+        else if (isFire) mat4.scale(m, m, 0.35, 0.35, 0.35);
         else mat4.scale(m, m, 0.06, 0.06, 0.7);
         gl.uniform1f(cup.uniforms.uBrightness, isFire ? 1.6 : 0.9);
         gl.uniform1f(cup.uniforms.uHurt, 0);

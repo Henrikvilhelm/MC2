@@ -161,6 +161,43 @@ export const MOB_TYPES = {
       { off: [0.12, 0.35, 0], size: [0.14, 0.7, 0.14], tile: 'skeleton', leg: 1 },
     ],
   },
+  blaze: {
+    name: 'Blaze', width: 0.6, height: 1.8, health: 20, speed: 2.4, passive: false, flying: true,
+    drop: { id: 183, count: 1 }, // blaze-stang
+    parts: [
+      { off: [0, 0.9, 0], size: [0.36, 0.8, 0.36], tile: 'blaze' },
+      { off: [0, 1.55, 0], size: [0.42, 0.42, 0.42], tile: 'blaze_face' },
+      { off: [-0.42, 0.95, 0], size: [0.1, 0.75, 0.1], tile: 'blaze', arm: true },
+      { off: [0.42, 0.95, 0], size: [0.1, 0.75, 0.1], tile: 'blaze', arm: true },
+      { off: [0, 0.95, -0.42], size: [0.1, 0.75, 0.1], tile: 'blaze', leg: 0 },
+      { off: [0, 0.95, 0.42], size: [0.1, 0.75, 0.1], tile: 'blaze', leg: 1 },
+    ],
+  },
+  ghast: {
+    name: 'Ghast', width: 2.0, height: 2.0, health: 10, speed: 1.8, passive: false, flying: true,
+    drop: { id: 184, count: 1 }, // ghast-tåre
+    parts: [
+      { off: [0, 1.2, 0], size: [1.5, 1.5, 1.5], tile: 'ghast', faceTile: 'ghast_face' },
+      { off: [-0.45, 0.25, -0.35], size: [0.22, 0.6, 0.22], tile: 'ghast', leg: 0 },
+      { off: [0.45, 0.25, -0.35], size: [0.22, 0.6, 0.22], tile: 'ghast', leg: 1 },
+      { off: [-0.45, 0.25, 0.35], size: [0.22, 0.6, 0.22], tile: 'ghast', leg: 1 },
+      { off: [0.45, 0.25, 0.35], size: [0.22, 0.6, 0.22], tile: 'ghast', leg: 0 },
+    ],
+  },
+  zombified_piglin: {
+    name: 'Zombificeret grisemand', width: 0.6, height: 1.8, health: 20, speed: 2.3, passive: false, neutral: true,
+    drop: { id: 135, count: 1 }, // rådden kød
+    drop2: { id: 185, count: 1 }, // guldklump
+    parts: [
+      { off: [0, 1.0, 0], size: [0.4, 0.7, 0.25], tile: 'zpiglin' },
+      { off: [0, 1.55, 0], size: [0.4, 0.4, 0.4], tile: 'zpiglin_face' },
+      { off: [0, 1.48, -0.24], size: [0.16, 0.12, 0.1], tile: 'zpiglin_snout' },
+      { off: [-0.28, 1.15, 0], size: [0.12, 0.6, 0.12], tile: 'zpiglin', arm: true },
+      { off: [0.28, 1.15, 0], size: [0.12, 0.6, 0.12], tile: 'zpiglin', arm: true },
+      { off: [-0.12, 0.35, 0], size: [0.14, 0.7, 0.14], tile: 'zpiglin', leg: 0 },
+      { off: [0.12, 0.35, 0], size: [0.14, 0.7, 0.14], tile: 'zpiglin', leg: 1 },
+    ],
+  },
 };
 
 // Ray mod AABB (slab-metoden). Returnerer t (afstand) eller null.
@@ -503,6 +540,108 @@ export class Mob {
         this.vel[0] = Math.sin(this.yaw) * this.def.speed * 0.35;
         this.vel[2] = -Math.cos(this.yaw) * this.def.speed * 0.35;
       }
+    } else if (this.type === 'blaze') {
+      // Blaze: svæver, holder afstand og skyder salvoer på 3 små ildkugler
+      const dx = player.pos[0] - this.pos[0], dz = player.pos[2] - this.pos[2];
+      const dist = Math.hypot(dx, dz);
+      this.shootTimer = (this.shootTimer ?? (1 + Math.random())) - dt;
+      this.burstCount = this.burstCount || 0;
+      this.burstTimer = (this.burstTimer || 0) - dt;
+      if (dist < 20 && dist > 0.01) {
+        this.yaw = Math.atan2(dx, -dz);
+        const targetY = player.pos[1] + 1.2 + Math.sin(game.elapsed * 2 + this.id) * 0.4;
+        this.vel[1] = Math.max(-3, Math.min(3, (targetY - this.pos[1]) * 2));
+        if (dist < 5) { this.vel[0] = -Math.sin(this.yaw) * this.def.speed; this.vel[2] = Math.cos(this.yaw) * this.def.speed; }
+        else if (dist > 9) { this.vel[0] = Math.sin(this.yaw) * this.def.speed; this.vel[2] = -Math.cos(this.yaw) * this.def.speed; }
+        else { this.vel[0] = 0; this.vel[2] = 0; }
+        if (this.burstCount > 0 && this.burstTimer <= 0 && game.spawnProjectile) {
+          this.burstCount--;
+          this.burstTimer = 0.25;
+          const eye = [this.pos[0], this.pos[1] + 1.5, this.pos[2]];
+          game.spawnProjectile('small_fireball', eye, [player.pos[0], player.pos[1] + 1.0, player.pos[2]], false);
+          if (game.sfx) game.sfx.tone({ freq: 500, dur: 0.15, gain: 0.06, slideTo: 200, type: 'sawtooth' });
+        } else if (this.shootTimer <= 0 && this.burstCount === 0 && game.spawnProjectile) {
+          const eye = [this.pos[0], this.pos[1] + 1.5, this.pos[2]];
+          const tx = player.pos[0] - eye[0], ty = (player.pos[1] + 1.0) - eye[1], tz = player.pos[2] - eye[2];
+          const len = Math.hypot(tx, ty, tz) || 1;
+          const hit = game.world.raycast(eye, [tx / len, ty / len, tz / len], len + 1);
+          if (!hit || hit.t >= len - 0.5) {
+            this.burstCount = 3;
+            this.burstTimer = 0;
+            this.shootTimer = 3 + Math.random() * 2;
+          } else this.shootTimer = 0.6;
+        }
+        if (dist < 1.6 && this.attackCd <= 0 && Math.abs(player.pos[1] - this.pos[1]) < 2.2) {
+          this.attackCd = 1.0;
+          player.damage(4, 'blaze');
+        }
+      } else {
+        this.wanderTimer -= dt;
+        if (this.wanderTimer <= 0) {
+          this.wanderTimer = 2 + Math.random() * 2;
+          this.yaw = Math.random() * Math.PI * 2;
+          this.flyTargetY = this.pos[1] + (Math.random() - 0.5) * 2;
+        }
+        this.vel[0] = Math.sin(this.yaw) * this.def.speed * 0.4;
+        this.vel[2] = -Math.cos(this.yaw) * this.def.speed * 0.4;
+        const dy = (this.flyTargetY ?? this.pos[1]) - this.pos[1];
+        this.vel[1] = Math.max(-2, Math.min(2, dy * 2));
+      }
+    } else if (this.type === 'ghast') {
+      // Ghast: stor flyvende mob der skyder eksplosive ildkugler på lang afstand
+      const dx = player.pos[0] - this.pos[0], dz = player.pos[2] - this.pos[2];
+      const dist = Math.hypot(dx, dz);
+      this.shootTimer = (this.shootTimer ?? (2 + Math.random() * 2)) - dt;
+      if (dist < 28 && dist > 0.01) {
+        this.yaw = Math.atan2(dx, -dz);
+        const targetY = player.pos[1] + 3.5 + Math.sin(game.elapsed * 0.8 + this.id) * 0.8;
+        this.vel[1] = Math.max(-2, Math.min(2, (targetY - this.pos[1]) * 1.5));
+        if (dist < 10) { this.vel[0] = -Math.sin(this.yaw) * this.def.speed; this.vel[2] = Math.cos(this.yaw) * this.def.speed; }
+        else if (dist > 16) { this.vel[0] = Math.sin(this.yaw) * this.def.speed * 0.7; this.vel[2] = -Math.cos(this.yaw) * this.def.speed * 0.7; }
+        else { this.vel[0] = 0; this.vel[2] = 0; }
+        if (this.shootTimer <= 0 && game.spawnProjectile) {
+          const eye = [this.pos[0], this.pos[1] + 1.2, this.pos[2]];
+          const tx = player.pos[0] - eye[0], ty = (player.pos[1] + 1.0) - eye[1], tz = player.pos[2] - eye[2];
+          const len = Math.hypot(tx, ty, tz) || 1;
+          const hit = game.world.raycast(eye, [tx / len, ty / len, tz / len], len + 1);
+          if (!hit || hit.t >= len - 0.5) {
+            this.shootTimer = 4 + Math.random() * 3;
+            game.spawnProjectile('fireball', eye, [player.pos[0], player.pos[1] + 1.0, player.pos[2]], false);
+            if (game.sfx && game.sfx.mobSound) game.sfx.mobSound('hurt', 'ghast');
+          } else this.shootTimer = 1;
+        }
+      } else {
+        this.wanderTimer -= dt;
+        if (this.wanderTimer <= 0) {
+          this.wanderTimer = 3 + Math.random() * 3;
+          this.yaw = Math.random() * Math.PI * 2;
+          this.flyTargetY = this.pos[1] + (Math.random() - 0.5) * 3;
+        }
+        this.vel[0] = Math.sin(this.yaw) * this.def.speed * 0.4;
+        this.vel[2] = -Math.cos(this.yaw) * this.def.speed * 0.4;
+        const dy = (this.flyTargetY ?? this.pos[1]) - this.pos[1];
+        this.vel[1] = Math.max(-2, Math.min(2, dy * 2));
+      }
+    } else if (this.type === 'zombified_piglin') {
+      // Zombificeret grisemand: neutral indtil provokeret (brænder ikke i dagslys)
+      if (this.hostileTimer > 0) this.hostileTimer -= dt;
+      const dx = player.pos[0] - this.pos[0], dz = player.pos[2] - this.pos[2];
+      const dist = Math.hypot(dx, dz);
+      if (this.hostileTimer > 0 && dist < 24 && dist > 0.01) {
+        this.yaw = Math.atan2(dx, -dz);
+        this.vel[0] = Math.sin(this.yaw) * this.def.speed;
+        this.vel[2] = -Math.cos(this.yaw) * this.def.speed;
+        if (dist < 1.7 && this.attackCd <= 0 && Math.abs(player.pos[1] - this.pos[1]) < 2.2) {
+          this.attackCd = 1.0;
+          player.damage(3, 'zombified_piglin');
+        }
+      } else {
+        this.wanderTimer -= dt;
+        if (this.wanderTimer <= 0) { this.wanderTimer = 3 + Math.random() * 4; this.yaw = Math.random() * Math.PI * 2; this.idle = Math.random() < 0.4; }
+        const speed = this.idle ? 0 : this.def.speed * 0.35;
+        this.vel[0] = Math.sin(this.yaw) * speed;
+        this.vel[2] = -Math.cos(this.yaw) * speed;
+      }
     } else {
       // Zombie: brænder i dagslys
       if (day > 0.55) {
@@ -549,14 +688,19 @@ export class Mob {
     const wasGround = this.onGround;
     this.onGround = false;
     const px = this.pos[0], pz = this.pos[2];
+    // wantMove måles FØR moveAxis (kollision nulstiller vel, så ellers udløses hop aldrig)
+    const wantMove = Math.hypot(this.vel[0], this.vel[2]) * dt;
     this.moveAxis(world, dt, 0);
     this.moveAxis(world, dt, 1);
     this.moveAxis(world, dt, 2);
 
-    // Hop over forhindringer
+    // Hop over forhindringer (1-blok trin) — cooldown så mobs ikke hopper i ét væk ved høje mure
+    this.obstacleHopCd = (this.obstacleHopCd || 0) - dt;
     const moved = Math.hypot(this.pos[0] - px, this.pos[2] - pz);
-    const wantMove = Math.hypot(this.vel[0], this.vel[2]) * dt;
-    if (!this.def.flying && wasGround && wantMove > 0.002 && moved < wantMove * 0.3) this.vel[1] = 7.8;
+    if (!this.def.flying && wasGround && this.obstacleHopCd <= 0 && wantMove > 0.002 && moved < wantMove * 0.3) {
+      this.vel[1] = 7.8;
+      this.obstacleHopCd = 0.6;
+    }
 
     // Gang-animation
     const spd = Math.hypot(this.vel[0], this.vel[2]);
@@ -613,6 +757,13 @@ export class Mob {
     if (game.sfx && game.sfx.mobSound) game.sfx.mobSound('hurt', this.type);
     if (this.def.passive) this.fleeTimer = 5; // dyr flygter når de rammes
     if (this.def.neutral && this.type !== 'enderman') this.hostileTimer = 12; // ulv/edderkop bliver fjendtlige
+    if (this.type === 'zombified_piglin' && game.mobs) {
+      // Hele gruppen bliver fjendtlig som i MC
+      for (const m of game.mobs.mobs) {
+        if (m.type === 'zombified_piglin' && !m.dead &&
+            Math.hypot(m.pos[0] - this.pos[0], m.pos[2] - this.pos[2]) < 16) m.hostileTimer = 12;
+      }
+    }
     if (this.type === 'enderman') {
       this.hostileTimer = 12;
       if (Math.random() < 0.6) this.tryTeleport(game); // undviger som i Minecraft
@@ -704,6 +855,9 @@ export class MobManager {
     const batCount = count(m => m.type === 'bat', 40);
     const skeletonCount = count(m => m.type === 'skeleton', 40);
     const slimeCount = count(m => m.type === 'slime', 40);
+    const blazeCount = count(m => m.type === 'blaze', 44);
+    const ghastCount = count(m => m.type === 'ghast', 48);
+    const zpiglinCount = count(m => m.type === 'zombified_piglin', 40);
 
     // Kandidater med vægte afhængig af dimension, tid og lys
     const candidates = [];
@@ -726,6 +880,9 @@ export class MobManager {
       if (enderCount < 6) candidates.push(['enderman', 5]);
     } else if (dim === 'nether') {
       if (magmaCount < 4) candidates.push(['magma', 5]);
+      if (zpiglinCount < 4) candidates.push(['zombified_piglin', 4]);
+      if (blazeCount < 2) candidates.push(['blaze', 3]);
+      if (ghastCount < 1) candidates.push(['ghast', 1]);
     }
     if (!candidates.length) return;
     let total = 0;
@@ -769,6 +926,20 @@ export class MobManager {
       if (type === 'magma') {
         if (groundId !== B.NETHERRACK && groundId !== B.SOUL_SAND && groundId !== B.GLOWSTONE) continue;
         this.mobs.push(new Mob('magma', wx + 0.5, sy + 1.02, wz + 0.5));
+        return;
+      }
+      if (type === 'zombified_piglin') {
+        if (groundId !== B.NETHERRACK && groundId !== B.SOUL_SAND && groundId !== B.GLOWSTONE) continue;
+        this.mobs.push(new Mob('zombified_piglin', wx + 0.5, sy + 1.02, wz + 0.5));
+        return;
+      }
+      if (type === 'blaze') {
+        if (groundId !== B.NETHERRACK && groundId !== B.SOUL_SAND && groundId !== B.GLOWSTONE) continue;
+        this.mobs.push(new Mob('blaze', wx + 0.5, sy + 2.5, wz + 0.5)); // svæver over jorden
+        return;
+      }
+      if (type === 'ghast') {
+        this.mobs.push(new Mob('ghast', wx + 0.5, sy + 5, wz + 0.5)); // svæver højt over landskabet
         return;
       }
       // Passive dyr + ulv: græs/sand/sne i dagslys

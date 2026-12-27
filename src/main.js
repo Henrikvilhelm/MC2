@@ -1413,13 +1413,13 @@ class Game {
   spawnProjectile(kind, from, to, fromPlayer) {
     const dx = to[0] - from[0], dy = to[1] - from[1], dz = to[2] - from[2];
     const len = Math.hypot(dx, dy, dz) || 1;
-    const speed = kind === 'fireball' ? 8 : 22;
+    const speed = kind === 'fireball' ? 8 : (kind === 'small_fireball' ? 12 : 22);
     this.projectiles.push({
       kind, fromPlayer,
       pos: [from[0], from[1], from[2]],
       vel: [dx / len * speed, dy / len * speed, dz / len * speed],
       life: 5,
-      damage: kind === 'arrow' ? 5 : 6,
+      damage: kind === 'arrow' ? 5 : (kind === 'small_fireball' ? 4 : 6),
     });
   }
 
@@ -1441,7 +1441,7 @@ class Game {
         const bid = w.getBlock(bx, by, bz);
         if (bid && BLOCKS[bid].solid) {
           if (p.kind === 'fireball') this.explode(bx, by, bz, 2);
-          else if (this.renderer) this.renderer.spawnBreakParticles(p.pos[0], p.pos[1], p.pos[2], B.STONE, 4);
+          else if (this.renderer) this.renderer.spawnBreakParticles(p.pos[0], p.pos[1], p.pos[2], p.kind === 'small_fireball' ? B.GLOWSTONE : B.STONE, 4);
           this.projectiles.splice(i, 1); removed = true; break;
         }
         if (p.fromPlayer) {
