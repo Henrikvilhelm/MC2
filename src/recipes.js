@@ -82,6 +82,35 @@ shaped(['TDT', 'SSS'], { T: B.REDSTONE_TORCH_ON, D: I.REDSTONE_DUST, S: B.STONE 
 shaped(['ISI', 'RCR', 'ISI'], { I: I.IRON_INGOT, S: B.STONE, R: I.REDSTONE_DUST, C: B.CRAFTING_TABLE }, B.CRAFTER);
 shaped(['I.I', 'ICI', '.I.'], { I: I.IRON_INGOT, C: B.CHEST }, B.HOPPER);
 
+// ---- Udvidede blokke og deres materialer ----
+shapeless([B.COBBLE, I.QUARTZ], B.DIORITE, 2);
+shapeless([B.DIORITE, B.COBBLE], B.ANDESITE);
+shapeless([B.DIORITE, I.QUARTZ], B.GRANITE);
+shapeless([B.SAND, B.SAND, B.SAND, B.SAND, B.GRAVEL, B.GRAVEL, B.GRAVEL, B.GRAVEL, B.WOOL], B.CONCRETE, 8);
+shaped(['XX', 'XX'], { X: I.CLAY_BALL }, B.CLAY);
+shapeless([B.CLAY], I.CLAY_BALL, 4);
+shaped(['XX', 'XX'], { X: I.BRICK }, B.BRICKS);
+shaped(['XX', 'XX'], { X: I.QUARTZ }, B.QUARTZ_BLOCK);
+shaped(['XX', 'XX'], { X: I.NETHER_BRICK }, B.NETHER_BRICKS);
+shapeless([B.NETHER_BRICKS, I.REDSTONE_DUST], B.RED_NETHER_BRICKS, 2);
+shapeless([B.END_STONE, I.ENDER_PEARL], B.PURPUR_BLOCK, 4);
+shaped(['XX', 'XX'], { X: I.PRISMARINE_SHARD }, B.PRISMARINE);
+shaped(['SSS', 'SCS', 'SSS'], { S: I.PRISMARINE_SHARD, C: I.PRISMARINE_CRYSTAL }, B.SEA_LANTERN);
+shaped(['PPP', 'BBB', 'PPP'], { P: B.PLANKS, B: I.BOOK }, B.BOOKSHELF);
+shapeless([I.WHEAT, I.WHEAT, I.WHEAT], I.PAPER, 3);
+shapeless([I.PAPER, I.PAPER, I.PAPER, I.LEATHER], I.BOOK);
+shaped(['BBB', 'BBB', 'BBB'], { B: I.BONE }, B.BONE_BLOCK);
+shapeless([B.BONE_BLOCK], I.BONE, 9);
+shaped(['WWW', 'WWW', 'WWW'], { W: I.WHEAT }, B.HAY_BALE);
+shapeless([B.HAY_BALE], I.WHEAT, 9);
+shaped(['SS', 'SS'], { S: I.SLIMEBALL }, B.SLIME_BLOCK);
+shapeless([B.SLIME_BLOCK], I.SLIMEBALL, 4);
+shaped(['HH', 'HH'], { H: I.HONEYCOMB }, B.HONEY_BLOCK);
+shapeless([B.HONEY_BLOCK], I.HONEYCOMB, 4);
+shaped(['PPP', 'PRP', 'PPP'], { P: B.PLANKS, R: I.REDSTONE_DUST }, B.NOTE_BLOCK);
+shaped(['MM', 'MM'], { M: I.MAGMA_CREAM }, B.MAGMA_BLOCK);
+shapeless([B.MAGMA_BLOCK], I.MAGMA_CREAM, 4);
+
 // ---- Smelting (ovn) ----
 // SMELTING[inputId] = { result, count } · FUELS[id] = brændetid i sekunder
 export const SMELTING = {
@@ -89,6 +118,9 @@ export const SMELTING = {
   [B.GOLD_ORE]: { result: I.GOLD_INGOT, count: 1 },
   [B.SAND]: { result: B.GLASS, count: 1 },
   [B.COBBLE]: { result: B.STONE, count: 1 },
+  [B.STONE]: { result: B.SMOOTH_STONE, count: 1 },
+  [I.CLAY_BALL]: { result: B.TERRACOTTA, count: 1 },
+  [B.NETHERRACK]: { result: I.NETHER_BRICK, count: 1 },
   [B.LOG]: { result: I.COAL, count: 1 },    // trækul
   [I.RAW_BEEF]: { result: I.COOKED_BEEF, count: 1 },
   [I.RAW_PORKCHOP]: { result: I.COOKED_PORKCHOP, count: 1 },
@@ -105,6 +137,7 @@ export const FUELS = {
   [B.CRAFTING_TABLE]: 15,
   [B.LADDER]: 15, [B.FENCE]: 15, [B.TRAPDOOR_CLOSED]: 15, [B.DOOR_CLOSED]: 10,
   [B.WOOL]: 3, [B.BED]: 10, [I.BOW]: 10,
+  [B.BOOKSHELF]: 15, [B.NOTE_BLOCK]: 15, [B.BEE_NEST]: 15, [B.HAY_BALE]: 20,
   [I.WOOD_PICKAXE]: 10, [I.WOOD_AXE]: 10, [I.WOOD_SHOVEL]: 10, [I.WOOD_SWORD]: 10,
 };
 

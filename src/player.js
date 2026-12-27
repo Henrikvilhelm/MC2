@@ -37,6 +37,9 @@ export class Player {
     this.onLadder = false;
     this.headInWater = false;
     this.inLava = false;
+    this.onHoney = false;
+    this.onSlime = false;
+    this.didBounce = false;
   }
 
   // Teleport med nulstilling af fald-sporing (undgår falsk faldskade)
@@ -90,12 +93,29 @@ export class Player {
             else this.pos[0] = x + 1 + w + EPS;
             this.vel[0] = 0;
           } else if (axis === 1) {
-            if (d > 0) { this.pos[1] = y - this.height - EPS; }
-            else {
+            if (d > 0) {
+              this.pos[1] = y - this.height - EPS;
+              this.vel[1] = 0;
+            } else {
               this.pos[1] = y + 1 + EPS;
-              this.onGround = true;
+              const impact = -this.vel[1];
+              if (id === B.SLIME_BLOCK) {
+                this.onSlime = true;
+                if (impact > 4 && !this.didBounce) {
+                  // Bevar bouncet hvis AABB rammer flere slime-blokke i samme frame.
+                  this.vel[1] = Math.min(18, Math.max(9, impact * 0.8));
+                  this.onGround = false;
+                  this.didBounce = true;
+                  this.fallPeak = this.pos[1];
+                } else if (!this.didBounce) {
+                  this.onGround = true;
+                  this.vel[1] = 0;
+                }
+              } else if (!this.didBounce) {
+                this.onGround = true;
+                this.vel[1] = 0;
+              }
             }
-            this.vel[1] = 0;
           } else {
             if (d > 0) this.pos[2] = z - w - EPS;
             else this.pos[2] = z + 1 + w + EPS;
@@ -113,6 +133,9 @@ export class Player {
   update(dt, input) {
     const wasGround = this.onGround;
     this.onGround = false;
+    this.onHoney = false;
+    this.onSlime = false;
+    this.didBounce = false;
     if (this.hurtCooldown > 0) this.hurtCooldown -= dt;
     if (this.swing > 0) this.swing = Math.max(0, this.swing - dt * 3.2);
 
@@ -133,6 +156,11 @@ export class Player {
     else if (sprint) speed = 7.0;
     else speed = 4.6;
     if ((this.inWater || this.inLava) && !this.flying) speed *= 0.6;
+    const effectX = Math.floor(this.pos[0]), effectZ = Math.floor(this.pos[2]);
+    const belowBlock = this.world.getBlock(effectX, Math.floor(this.pos[1] - 0.2), effectZ);
+    const feetHoney = this.world.getBlock(effectX, Math.floor(this.pos[1] + 0.4), effectZ);
+    this.onHoney = !this.flying && (belowBlock === B.HONEY_BLOCK || feetHoney === B.HONEY_BLOCK);
+    if (this.onHoney) speed *= 0.45;
 
     if (this.flying) {
       this.vel[0] = wx * speed;
@@ -154,7 +182,7 @@ export class Player {
         this.vel[1] = Math.max(this.vel[1], -4);
         if (input.jump) this.vel[1] = 4.2;
       } else if (input.jump && wasGround) {
-        this.vel[1] = JUMP_VEL;
+        this.vel[1] = JUMP_VEL * (this.onHoney ? 0.65 : 1);
       }
     }
 
@@ -171,6 +199,9 @@ export class Player {
     this.onLadder = !this.flying && (feetBlock === B.LADDER || bodyBlock === B.LADDER);
     this.headInWater = headBlock === 8;
     this.inLava = feetBlock === 41 || headBlock === 41;
+    const groundBlock = this.world.getBlock(Math.floor(this.pos[0]), Math.floor(this.pos[1] - 0.2), Math.floor(this.pos[2]));
+    this.onHoney = !this.flying && (groundBlock === B.HONEY_BLOCK || feetBlock === B.HONEY_BLOCK || bodyBlock === B.HONEY_BLOCK);
+    this.onSlime = this.onSlime || groundBlock === B.SLIME_BLOCK || feetBlock === B.SLIME_BLOCK;
 
     // Faldskade
     if (this.flying || this.onLadder) {
@@ -178,7 +209,7 @@ export class Player {
     } else if (!this.onGround) {
       if (this.pos[1] > this.fallPeak) this.fallPeak = this.pos[1];
     } else {
-      if (!wasGround && this.fallPeak - this.pos[1] > 3.5 && this.mode === 'survival') {
+      if (!wasGround && this.fallPeak - this.pos[1] > 3.5 && this.mode === 'survival' && !this.onHoney && !this.onSlime) {
         const dmg = Math.floor(this.fallPeak - this.pos[1] - 3);
         if (dmg > 0) this.damage(dmg, 'fald');
       }

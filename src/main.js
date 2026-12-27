@@ -92,6 +92,7 @@ class Game {
     this.portalTimer = 0;
     this.travelCooldown = 0;
     this.lavaTimer = 0;
+    this.magmaTimer = 0;
     this.sky = { sunDir: [0, 1, 0], day: 1, timeOfDay: 0.3, fogNear: 60, fogFar: 120 };
 
     try {
@@ -195,6 +196,7 @@ class Game {
     this.portalTimer = 0;
     this.travelCooldown = 0;
     this.lavaTimer = 0;
+    this.magmaTimer = 0;
   }
 
   pregenerate() {
@@ -933,6 +935,29 @@ class Game {
             },
           });
         }
+        return true;
+      }
+      case 'note': {
+        const note = ((hit.x * 13 + hit.y * 7 + hit.z * 11) % 24 + 24) % 24;
+        const freq = 220 * Math.pow(2, note / 12);
+        this.sfx.tone({ freq, dur: 0.35, gain: 0.12, type: 'square' });
+        return true;
+      }
+      case 'bee_nest': {
+        if (!held || held.id !== I.SHEARS) {
+          this.ui.toastMsg('Brug saks for at høste honeycomb');
+          return true;
+        }
+        this.inventory.addItem(I.HONEYCOMB, 3);
+        this.slideDur(held);
+        this.world.setBlock(hit.x, hit.y, hit.z, B.BEE_NEST_EMPTY);
+        this.sfx.pickup();
+        this.ui.toastMsg('+ 3 Honeycomb');
+        this.ui.refreshHotbar();
+        return true;
+      }
+      case 'bee_nest_empty': {
+        this.ui.toastMsg('Bistadet er tomt');
         return true;
       }
       case 'obsidian': {
@@ -1851,6 +1876,7 @@ class Game {
       this.sprinting = input.sprint && (input.forward || input.back || input.left || input.right);
       this.world.update(this.player.pos[0], this.player.pos[2], this.renderDist, 10, dt);
       this.player.update(dt, input);
+      if (this.player.didBounce) this.sfx.tone({ freq: 180, dur: 0.12, gain: 0.08, slideTo: 420 });
 
       if (this.player.walkDist > 1.9) {
         this.player.walkDist = 0;
@@ -1868,6 +1894,14 @@ class Game {
         this.lavaTimer += dt;
         if (this.lavaTimer > 0.5) { this.lavaTimer = 0; this.player.damage(2, 'lava'); }
       } else this.lavaTimer = 0;
+
+      // Magma-blok skader lidt når man står på den i survival.
+      const groundId = this.world.getBlock(
+        Math.floor(this.player.pos[0]), Math.floor(this.player.pos[1] - 0.2), Math.floor(this.player.pos[2]));
+      if (groundId === B.MAGMA_BLOCK && this.player.onGround && this.player.mode === 'survival') {
+        this.magmaTimer += dt;
+        if (this.magmaTimer > 0.5) { this.magmaTimer = 0; this.player.damage(1, 'magma'); }
+      } else this.magmaTimer = 0;
 
       if (this.mobs) this.mobs.update(dt, this);
       // Boss-helbredsbar for Ender-dragen

@@ -35,6 +35,8 @@ Det kan også hosts gratis på GitHub Pages, Netlify, Cloudflare Pages osv. — 
 | Højre klik på ulv med ben | Tæm ulven (den følger dig og angriber fjender) |
 | Højre klik på dyr med hvede | Avl: dyret søger en mage og får en baby |
 | Højre klik med spawn-æg (kreativ) | Spawn den pågældende mob |
+| Højre klik på nodeblok | Spil en positionsbestemt tone |
+| Højre klik på bistade med saks | Høst 3 honeycomb (bistadet bliver tomt) |
 | Middle klik | Pick block (kreativ) |
 | 1–9 / musehjul | Vælg hotbar-slot |
 | E | Inventory (med 2×2-crafting) |
@@ -80,12 +82,20 @@ Det kan også hosts gratis på GitHub Pages, Netlify, Cloudflare Pages osv. — 
 ### Crafting, ovn og items
 - **Crafting**: 2×2-gitters i inventory, 3×3 ved crafting-bord (højre klik). Både shaped (mønstre) og shapeless opskrifter — shaped må **spejles horisontalt** som i MC
 - **Recipe book**: knap i inventory og crafting-bord åbner et sidepanel med oplåste opskrifter i kategorifaner. Opskrifter **låses op løbende** når du samler ingredienser (MC Java-stil). Klik på en opskrift for at **auto-placere ingredienserne** i gitteret (hvis du har materialerne)
-- **51 opskrifter** på tværs af kategorier: byggeblokke, decoration, redstone, transportation, mad, værktøj, utilities, combat og materialer
+- **78 opskrifter** på tværs af kategorier: byggeblokke, decoration, redstone, transportation, mad, værktøj, utilities, combat og materialer
 - **Ovn**: smelt malm til barrer, steg kød, lav glas af sand. Brændsel: kul (80 s), planker, stammer, pinde. Tændt ovn lyser op
 - **Items**: pinde, kul, jern/guld-barrer, diamanter, flint, flint-og-stål, redstone-støv, ender-perler, eye of ender, magma-creme
 - **Mad**: råt og stegt okse-/svine-/fårekød og kylling, æbler (fra blade), rådnende kød (fra zombier)
 - **Værktøj i 4 tiers** (træ, sten, jern, diamant) × 4 typer (hakke, økse, skovl, sværd) — med **holdbarhed** der slides ved brug og vises som bjælke
 - **Værktøjskrav**: malm kræver hakke for at droppe; højere tier = hurtigere (diamant er 8× hurtigere end hånd)
+
+### Udvidede blokke
+- **26 nye blokke** (ID 69–94): glat sten, andesit, diorit, granit, dyb skifer, tuf, calcit, ler, terracotta, beton, kvartsmalm/-blok, Nether-mursten (også røde), purpurblok, prismarine, havlampe, bogreol, benblok, høballe, slime-blok, honningblok, nodeblok, magma-blok og bistade (plus tom variant)
+- **Naturlige forekomster**: stenvarianter og ler i Overworld, clay/prismarine ved vand, kvarts og magma i Nether samt bistader i nogle trækroner
+- **Slime-blok**: giver spilleren bounce ved hårde landinger og fjerner faldskade; **honningblok** sænker spillerens gang/hop og fjerner faldskade
+- **Nodeblok** spiller en tone ved højreklik; **magma-blok** lyser svagt og skader lidt i survival; **havlampe** lyser som glowstone
+- **Bistade** høstes med saks og giver 3 honeycomb én gang (den genvokser ikke endnu)
+- **Nye materialer**: kvarts, lerkugler, mursten, Nether-mursten, honeycomb, prismarine-skår/-krystaller, papir og bøger — med opskrifter og smelting til de nye blokke
 
 ### Redstone og mekanik
 - **Redstone-wire** der forbinder til naboer og transporterer signal op til 15 blokke
@@ -155,13 +165,13 @@ src/
 
 ## Tests
 
-Åbn `index.html?test=1` — en selv-test-suite med **50 tests** kører og viser PASS/FAIL direkte på siden
+Åbn `index.html?test=1` — en selv-test-suite med **54 tests** kører og viser PASS/FAIL direkte på siden
 (tester støj-determinisme, terrængenerering, mesh-integritet, raycast, kollision, inventory-stakke,
 save/load-roundtrip, item-registry, crafting-matching, ovn/smelting, mad/sult, holdbarhed,
 lys-motor, redstone-logik, portal-detektion, dør, mob-serialisering, TNT, nether/end-generering,
 crafting-udvidelsen (spejling, recipe book, kiste, repeater, crafter, hopper) samt mob-udvidelsen
 (nye typer og spawn-æg, slime-deling, zombificeret grisemands gruppe-aggro, avl og baby-vækst,
-hop over 1-blok trin og Ender-dragens flyve-AI).
+hop over 1-blok trin og Ender-dragens flyve-AI) samt de udvidede blokke (registry, teksturer, opskrifter, slime-bounce og honey-fysik).
 
 Andre nyttige URL-parametre:
 - `?play=1&seed=123&mode=survival&render=8` — start direkte uden menu
@@ -174,9 +184,9 @@ Andre nyttige URL-parametre:
 
 Dette er en selvstændig klon, ikke en komplet Minecraft-genimplementering. Mangler bl.a.:
 - **Redstone**: comparators, pistons; døre/TNT aktiveres ikke af redstone-signal (repeaters, crafter og hoppere er implementeret)
-- **Landbrug**: rigtige afgrøder med vækst (hvede droppes fra græs og bruges til avl), honning
+- **Landbrug**: rigtige afgrøder med vækst (hvede droppes fra græs og bruges til avl)
 - Fiskning, både
-- **Enchanting, brewing og potions** (magma-creme, blaze-stang og ghast-tåre har endnu ingen crafting-brug)
+- **Enchanting, brewing og potions** (blaze-stang og ghast-tåre har endnu ingen crafting-brug)
 - Rigtige strongholds med end-portal-rammer (End-portalen aktiveres på en obsidian-ramme med eye of ender — en forenkling) og end-crystals der heler dragen
 - Multiplayer, og de fleste avancerede lys-mekanikker
 - TNT bruger kul som "krudt" (der er ikke gunpowder)

@@ -61,6 +61,13 @@ class P {
 
 const C = (r, g, b, a = 255) => [r, g, b, a];
 
+// Genbrugelig støj-tekstur til de mange nye sten- og byggevarianter.
+const noiseTile = (base, colors, amount = 0.08, count = 24) => (p) => {
+  p.fill(C(...base));
+  p.vary(amount);
+  p.speckle(null, count, colors.map(c => C(...c)));
+};
+
 // ---- Definition af hver tile ----
 const PAINTERS = {
   // ---- Mob-teksturer ----
@@ -633,6 +640,145 @@ const PAINTERS = {
     PAINTERS.enderman_body(p);
     p.rect(3, 6, 5, 8, C(255, 80, 255)); p.rect(10, 6, 12, 8, C(255, 80, 255));
     p.rect(4, 7, 4, 7, C(255, 200, 255)); p.rect(11, 7, 11, 7, C(255, 200, 255));
+  },
+
+  // ---- Udvidede natur- og byggeblokke ----
+  smooth_stone: noiseTile([158, 158, 158], [[148, 148, 148], [168, 168, 168]], 0.035, 18),
+  andesite: noiseTile([136, 136, 136], [[112, 112, 112], [160, 160, 160], [128, 128, 128]], 0.08, 34),
+  diorite: noiseTile([188, 188, 188], [[228, 228, 228], [138, 138, 138], [208, 208, 208]], 0.07, 34),
+  granite: noiseTile([154, 104, 74], [[112, 72, 52], [190, 136, 98], [132, 88, 64]], 0.09, 34),
+  deepslate: noiseTile([72, 76, 82], [[52, 56, 62], [96, 100, 106]], 0.08, 28),
+  tuff: noiseTile([108, 128, 112], [[82, 102, 88], [134, 152, 134]], 0.09, 30),
+  calcite: noiseTile([224, 224, 216], [[206, 206, 198], [238, 238, 230]], 0.035, 18),
+  clay: noiseTile([150, 164, 174], [[126, 142, 154], [174, 186, 194]], 0.07, 26),
+  terracotta: (p) => {
+    p.fill(C(166, 94, 66)); p.vary(0.06);
+    for (let y = 2; y < 16; y += 4) p.rect(0, y, 15, y, C(142, 76, 54));
+    p.speckle(null, 16, [C(184, 110, 78), C(128, 66, 48)]);
+  },
+  concrete: noiseTile([188, 188, 188], [[180, 180, 180], [196, 196, 196]], 0.025, 14),
+  quartz_ore: (p) => { PAINTERS.netherrack(p); oreBlobs(p, C(238, 226, 205), 6); },
+  quartz_block: (p) => {
+    p.fill(C(232, 226, 214)); p.vary(0.025);
+    p.rect(0, 4, 15, 4, C(214, 208, 196)); p.rect(0, 11, 15, 11, C(214, 208, 196));
+    p.speckle(null, 10, [C(244, 238, 226)]);
+  },
+  nether_bricks: (p) => {
+    p.fill(C(74, 32, 36)); p.vary(0.07);
+    for (let y = 0; y < 16; y += 4) {
+      p.rect(0, y, 15, y, C(42, 20, 24));
+      const offset = (y / 4) % 2 ? 4 : 0;
+      for (let x = offset; x < 16; x += 8) p.rect(x, y, x, y + 3, C(42, 20, 24));
+    }
+    p.speckle(null, 14, [C(102, 46, 50), C(58, 26, 30)]);
+  },
+  red_nether_bricks: (p) => {
+    p.fill(C(112, 40, 42)); p.vary(0.07);
+    for (let y = 0; y < 16; y += 4) {
+      p.rect(0, y, 15, y, C(64, 22, 26));
+      const offset = (y / 4) % 2 ? 4 : 0;
+      for (let x = offset; x < 16; x += 8) p.rect(x, y, x, y + 3, C(64, 22, 26));
+    }
+    p.speckle(null, 14, [C(144, 58, 58), C(86, 30, 34)]);
+  },
+  purpur_block: (p) => {
+    p.fill(C(166, 116, 164)); p.vary(0.06);
+    p.rect(0, 3, 15, 3, C(134, 88, 136)); p.rect(0, 12, 15, 12, C(134, 88, 136));
+    p.speckle(null, 18, [C(190, 140, 188), C(146, 98, 148)]);
+  },
+  prismarine: (p) => {
+    p.fill(C(92, 174, 154)); p.vary(0.06);
+    for (let y = 0; y < 16; y += 5) p.rect(0, y, 15, y, C(54, 126, 112));
+    for (let x = 3; x < 16; x += 6) p.rect(x, 0, x, 15, C(66, 142, 126));
+    p.speckle(null, 12, [C(130, 204, 180)]);
+  },
+  sea_lantern: (p) => {
+    p.fill(C(40, 92, 88)); p.vary(0.05);
+    p.rect(2, 2, 13, 13, C(176, 244, 224));
+    p.rect(4, 4, 11, 11, C(224, 255, 240));
+    p.rect(0, 0, 15, 1, C(28, 66, 64)); p.rect(0, 14, 15, 15, C(28, 66, 64));
+    p.rect(0, 0, 1, 15, C(28, 66, 64)); p.rect(14, 0, 15, 15, C(28, 66, 64));
+    p.blob(7, 7, 2, C(255, 255, 248));
+  },
+  bookshelf_top: (p) => { PAINTERS.planks(p); },
+  bookshelf_side: (p) => {
+    PAINTERS.planks(p);
+    p.rect(0, 2, 15, 3, C(104, 66, 34)); p.rect(0, 12, 15, 13, C(104, 66, 34));
+    const colors = [C(170, 62, 52), C(62, 112, 170), C(72, 142, 82), C(190, 154, 62), C(132, 82, 160)];
+    for (let i = 0; i < 5; i++) {
+      const x = 1 + i * 3;
+      p.rect(x, 4, x + 1, 11, colors[i]);
+      p.rect(x, 5, x + 1, 5, C(230, 220, 190));
+    }
+  },
+  bone_block_top: (p) => {
+    p.fill(C(226, 222, 204)); p.vary(0.04);
+    p.speckle(null, 18, [C(198, 194, 176), C(242, 238, 220)]);
+    p.blob(5, 5, 2, C(188, 184, 168)); p.blob(11, 11, 2, C(188, 184, 168));
+  },
+  bone_block_side: (p) => {
+    p.fill(C(226, 222, 204)); p.vary(0.04);
+    for (let x = 2; x < 16; x += 5) {
+      p.rect(x, 0, x + 1, 15, C(198, 194, 176));
+      p.rect(x - 1, 3, x + 2, 4, C(242, 238, 220));
+      p.rect(x - 1, 11, x + 2, 12, C(242, 238, 220));
+    }
+  },
+  hay_bale_top: (p) => {
+    p.fill(C(190, 154, 54)); p.vary(0.06);
+    p.rect(2, 2, 13, 13, C(214, 178, 72)); p.rect(5, 5, 10, 10, C(190, 154, 54));
+    p.rect(7, 7, 8, 8, C(230, 196, 96));
+  },
+  hay_bale_side: (p) => {
+    p.fill(C(190, 154, 54)); p.vary(0.06);
+    for (let y = 1; y < 16; y += 3) p.rect(0, y, 15, y, C(224, 186, 78));
+    for (let x = 2; x < 16; x += 5) p.rect(x, 0, x, 15, C(154, 118, 40));
+  },
+  slime_block: (p) => {
+    p.fill(C(80, 180, 100, 190)); p.vary(0.08);
+    p.blob(4, 4, 2.5, C(140, 230, 150, 210)); p.blob(11, 10, 2, C(140, 230, 150, 210));
+    p.speckle(null, 16, [C(52, 140, 76, 200), C(180, 250, 180, 220)]);
+  },
+  honey_block: (p) => {
+    p.fill(C(230, 164, 40, 195)); p.vary(0.06);
+    p.blob(4, 5, 2, C(255, 214, 100, 220)); p.blob(11, 11, 2, C(255, 214, 100, 220));
+    p.rect(2, 2, 13, 2, C(255, 230, 140, 220)); p.rect(2, 13, 13, 13, C(190, 120, 24, 220));
+  },
+  note_block_top: (p) => {
+    p.fill(C(104, 66, 36)); p.vary(0.06);
+    p.rect(2, 2, 13, 13, C(72, 44, 26)); p.rect(4, 4, 11, 11, C(130, 86, 46));
+    p.rect(7, 5, 8, 10, C(240, 220, 160)); p.rect(9, 4, 10, 6, C(240, 220, 160));
+  },
+  note_block_side: (p) => {
+    PAINTERS.planks(p);
+    p.rect(2, 2, 13, 13, C(72, 44, 26)); p.rect(4, 4, 11, 11, C(130, 86, 46));
+    p.rect(7, 5, 8, 10, C(240, 220, 160)); p.rect(9, 4, 10, 6, C(240, 220, 160));
+  },
+  magma_block: (p) => {
+    p.fill(C(52, 28, 26)); p.vary(0.1);
+    p.speckle(null, 24, [C(34, 18, 18), C(78, 38, 30)]);
+    p.rect(2, 3, 5, 4, C(240, 100, 28)); p.rect(5, 4, 6, 9, C(255, 144, 40));
+    p.rect(6, 9, 11, 10, C(240, 100, 28)); p.rect(10, 10, 12, 14, C(255, 180, 56));
+    p.rect(12, 2, 14, 3, C(255, 144, 40));
+  },
+  bee_nest_top: (p) => {
+    p.fill(C(142, 98, 48)); p.vary(0.08);
+    p.blob(8, 8, 6, C(174, 126, 62)); p.blob(8, 8, 3, C(102, 66, 32));
+  },
+  bee_nest_side: (p) => {
+    p.fill(C(142, 98, 48)); p.vary(0.08);
+    p.blob(8, 8, 7, C(174, 126, 62));
+    for (const [x, y] of [[4, 4], [10, 4], [7, 8], [12, 10], [3, 11]]) {
+      p.blob(x, y, 1.4, C(70, 44, 24)); p.blob(x, y, 0.7, C(230, 174, 64));
+    }
+  },
+  bee_nest_empty_top: (p) => {
+    PAINTERS.bee_nest_top(p);
+    p.blob(8, 8, 3, C(70, 46, 26));
+  },
+  bee_nest_empty_side: (p) => {
+    PAINTERS.bee_nest_side(p);
+    for (const [x, y] of [[4, 4], [10, 4], [7, 8], [12, 10], [3, 11]]) p.blob(x, y, 1.2, C(70, 44, 24));
   },
 };
 

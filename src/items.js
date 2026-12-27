@@ -17,6 +17,8 @@ export const I = {
   GOLDEN_APPLE: 142, SNOWBALL: 143, CLOCK: 144, COMPASS: 145, SHEARS: 146,
   BONE: 164, SLIMEBALL: 165,
   BLAZE_ROD: 183, GHAST_TEAR: 184, GOLD_NUGGET: 185, WHEAT: 186,
+  QUARTZ: 187, CLAY_BALL: 188, BRICK: 189, NETHER_BRICK: 190, HONEYCOMB: 191,
+  PRISMARINE_SHARD: 192, PRISMARINE_CRYSTAL: 193, PAPER: 194, BOOK: 195,
 };
 
 export const TIERS = {
@@ -74,6 +76,16 @@ def(I.BLAZE_ROD, 'Blaze-stang', { icon: 'blazerod' });
 def(I.GHAST_TEAR, 'Ghast-tåre', { icon: 'ghasttear' });
 def(I.GOLD_NUGGET, 'Guldklump', { icon: 'nugget' });
 def(I.WHEAT, 'Hvede', { icon: 'wheat' });
+// ---- Materialer til de udvidede blokke ----
+def(I.QUARTZ, 'Kvarts', { icon: 'quartz' });
+def(I.CLAY_BALL, 'Lerkugle', { icon: 'clayball' });
+def(I.BRICK, 'Mursten', { icon: 'brick' });
+def(I.NETHER_BRICK, 'Nether-mursten', { icon: 'netherbrick' });
+def(I.HONEYCOMB, 'Honeycomb', { icon: 'honeycomb' });
+def(I.PRISMARINE_SHARD, 'Prismarine-skår', { icon: 'prismarine_shard' });
+def(I.PRISMARINE_CRYSTAL, 'Prismarine-krystal', { icon: 'prismarine_crystal' });
+def(I.PAPER, 'Papir', { icon: 'paper' });
+def(I.BOOK, 'Bog', { icon: 'book' });
 
 // Maks-holdbarhed for et værktøjs-item (0 hvis ikke værktøj)
 export function toolMaxDur(id) {
@@ -130,6 +142,8 @@ export const CREATIVE_ITEMS = [
   I.SNOWBALL, I.CLOCK, I.COMPASS, I.SHEARS,
   I.BONE, I.SLIMEBALL,
   I.BLAZE_ROD, I.GHAST_TEAR, I.GOLD_NUGGET, I.WHEAT,
+  I.QUARTZ, I.CLAY_BALL, I.BRICK, I.NETHER_BRICK, I.HONEYCOMB,
+  I.PRISMARINE_SHARD, I.PRISMARINE_CRYSTAL, I.PAPER, I.BOOK,
 ];
 
 // ---- Spawn-æg (creative): højreklik spawner mobben ----
@@ -323,6 +337,43 @@ export function drawItemIcon(canvas, itemDef) {
         R(x - 1, 8, 1.4, 2, '#e8c860'); R(x + 1.4, 10, 1.4, 2, '#e8c860');
         R(x, 2, 1.4, 2, '#f0d878');
       }
+      break;
+    case 'quartz':
+      R(6, 2, 4, 3, '#f4f4f0'); R(4, 5, 8, 5, '#e8e8e4'); R(6, 10, 4, 4, '#d8d8d4');
+      R(6, 4, 2, 3, '#ffffff'); R(10, 7, 2, 2, '#c8c8c4');
+      break;
+    case 'clayball':
+      R(5, 5, 6, 6, '#a0a8b0'); R(4, 6, 8, 4, '#a0a8b0'); R(6, 4, 4, 8, '#a0a8b0');
+      R(6, 6, 2, 2, '#c8d0d8'); R(9, 9, 2, 1, '#788890');
+      break;
+    case 'brick':
+      R(3, 5, 10, 6, '#a84832'); R(4, 4, 8, 1, '#c86042'); R(4, 11, 8, 1, '#783020');
+      R(5, 6, 2, 1, '#d87850'); R(9, 8, 2, 1, '#783020');
+      break;
+    case 'netherbrick':
+      R(3, 5, 10, 6, '#602828'); R(4, 4, 8, 1, '#884040'); R(4, 11, 8, 1, '#401818');
+      R(5, 6, 2, 1, '#a05050'); R(9, 8, 2, 1, '#401818');
+      break;
+    case 'honeycomb':
+      R(6, 2, 4, 2, '#e8a828'); R(4, 4, 8, 3, '#f0b838'); R(3, 7, 10, 3, '#e8a828');
+      R(4, 10, 8, 3, '#f0b838'); R(6, 13, 4, 2, '#e8a828');
+      R(6, 5, 2, 2, '#ffe080'); R(9, 8, 2, 2, '#ffe080'); R(6, 11, 2, 1, '#ffe080');
+      break;
+    case 'prismarine_shard':
+      R(7, 2, 3, 4, '#70c8b8'); R(5, 6, 6, 5, '#58b8a8'); R(7, 11, 3, 3, '#389888');
+      R(7, 4, 1, 3, '#b8f0e0');
+      break;
+    case 'prismarine_crystal':
+      R(7, 2, 2, 3, '#d8fff4'); R(5, 5, 6, 4, '#a8f0e0'); R(6, 9, 4, 4, '#70d8c8');
+      R(7, 11, 2, 3, '#48b8a8'); R(7, 5, 1, 2, '#ffffff');
+      break;
+    case 'paper':
+      R(4, 3, 8, 10, '#f0f0e8'); R(5, 4, 6, 1, '#d8d8d0'); R(5, 7, 6, 1, '#d8d8d0');
+      R(5, 10, 6, 1, '#d8d8d0'); R(11, 3, 1, 10, '#c8c8c0');
+      break;
+    case 'book':
+      R(3, 3, 10, 10, '#805028'); R(4, 4, 8, 8, '#f0e8d0'); R(3, 3, 2, 10, '#a86838');
+      R(6, 5, 5, 1, '#c8b898'); R(6, 8, 5, 1, '#c8b898'); R(11, 4, 2, 8, '#603818');
       break;
     default:
       R(5, 5, 6, 6, '#999');

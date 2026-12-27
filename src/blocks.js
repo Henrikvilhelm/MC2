@@ -16,6 +16,12 @@ export const B = {
   REPEATER: 58, REPEATER_N_OFF: 59, REPEATER_E_OFF: 60, REPEATER_S_OFF: 61, REPEATER_W_OFF: 62,
   REPEATER_N_ON: 63, REPEATER_E_ON: 64, REPEATER_S_ON: 65, REPEATER_W_ON: 66,
   CRAFTER: 67, HOPPER: 68,
+  SMOOTH_STONE: 69, ANDESITE: 70, DIORITE: 71, GRANITE: 72, DEEPSLATE: 73,
+  TUFF: 74, CALCITE: 75, CLAY: 76, TERRACOTTA: 77, CONCRETE: 78,
+  QUARTZ_ORE: 79, QUARTZ_BLOCK: 80, NETHER_BRICKS: 81, RED_NETHER_BRICKS: 82,
+  PURPUR_BLOCK: 83, PRISMARINE: 84, SEA_LANTERN: 85, BOOKSHELF: 86,
+  BONE_BLOCK: 87, HAY_BALE: 88, SLIME_BLOCK: 89, HONEY_BLOCK: 90,
+  NOTE_BLOCK: 91, MAGMA_BLOCK: 92, BEE_NEST: 93, BEE_NEST_EMPTY: 94,
 };
 
 // solid: kollision · opaque: culler nabo-flader & blokerer lys · liquid: væske-pass
@@ -234,6 +240,64 @@ def(B.HOPPER, 'Hopper', {
   hardness: 3, toolKind: 'pickaxe', toolRequired: 'pickaxe', drop: B.HOPPER, interactive: 'hopper',
 });
 
+// ---- Udvidede natur- og byggeblokke (ID 69-94) ----
+def(B.SMOOTH_STONE, 'Glatt sten', { tiles: { top: 'smooth_stone' }, hardness: 2.2, toolKind: 'pickaxe', toolRequired: 'pickaxe' });
+def(B.ANDESITE, 'Andesit', { tiles: { top: 'andesite' }, hardness: 2.2, toolKind: 'pickaxe', toolRequired: 'pickaxe' });
+def(B.DIORITE, 'Diorit', { tiles: { top: 'diorite' }, hardness: 2.2, toolKind: 'pickaxe', toolRequired: 'pickaxe' });
+def(B.GRANITE, 'Granit', { tiles: { top: 'granite' }, hardness: 2.2, toolKind: 'pickaxe', toolRequired: 'pickaxe' });
+def(B.DEEPSLATE, 'Dyb skifer', { tiles: { top: 'deepslate' }, hardness: 3, toolKind: 'pickaxe', toolRequired: 'pickaxe' });
+def(B.TUFF, 'Tuf', { tiles: { top: 'tuff' }, hardness: 1.8, toolKind: 'pickaxe', toolRequired: 'pickaxe' });
+def(B.CALCITE, 'Calcit', { tiles: { top: 'calcite' }, hardness: 1.8, toolKind: 'pickaxe', toolRequired: 'pickaxe' });
+def(B.CLAY, 'Ler', { tiles: { top: 'clay' }, hardness: 0.6, toolKind: 'shovel', drop: 188, dropCount: 4 }); // clay balls
+def(B.TERRACOTTA, 'Terracotta', { tiles: { top: 'terracotta' }, hardness: 2, toolKind: 'pickaxe', toolRequired: 'pickaxe' });
+def(B.CONCRETE, 'Beton', { tiles: { top: 'concrete' }, hardness: 2, toolKind: 'pickaxe', toolRequired: 'pickaxe' });
+def(B.QUARTZ_ORE, 'Kvartsmalm', { tiles: { top: 'quartz_ore' }, hardness: 3, toolKind: 'pickaxe', toolRequired: 'pickaxe', drop: 187 }); // quartz
+def(B.QUARTZ_BLOCK, 'Kvartsblok', { tiles: { top: 'quartz_block' }, hardness: 2, toolKind: 'pickaxe', toolRequired: 'pickaxe' });
+def(B.NETHER_BRICKS, 'Nether-mursten', { tiles: { top: 'nether_bricks' }, hardness: 2.5, toolKind: 'pickaxe', toolRequired: 'pickaxe' });
+def(B.RED_NETHER_BRICKS, 'Røde Nether-mursten', { tiles: { top: 'red_nether_bricks' }, hardness: 2.5, toolKind: 'pickaxe', toolRequired: 'pickaxe' });
+def(B.PURPUR_BLOCK, 'Purpurblok', { tiles: { top: 'purpur_block' }, hardness: 2.5, toolKind: 'pickaxe', toolRequired: 'pickaxe' });
+def(B.PRISMARINE, 'Prismarine', { tiles: { top: 'prismarine' }, hardness: 2, toolKind: 'pickaxe', toolRequired: 'pickaxe', drop: 192, dropCount: 2 }); // prismarine shards
+def(B.SEA_LANTERN, 'Havlampe', {
+  tiles: { top: 'sea_lantern' }, hardness: 1.5, toolKind: 'pickaxe', toolRequired: 'pickaxe',
+  drop: 193, dropCount: 2, emissive: true, lightEmit: 15, // prismarine crystals
+});
+def(B.BOOKSHELF, 'Bogreol', {
+  tiles: { top: 'bookshelf_top', side: 'bookshelf_side', bottom: 'bookshelf_top' },
+  hardness: 1.5, toolKind: 'axe',
+});
+def(B.BONE_BLOCK, 'Benblok', {
+  tiles: { top: 'bone_block_top', side: 'bone_block_side', bottom: 'bone_block_top' },
+  hardness: 2, toolKind: 'pickaxe', toolRequired: 'pickaxe',
+});
+def(B.HAY_BALE, 'Høballe', {
+  tiles: { top: 'hay_bale_top', side: 'hay_bale_side', bottom: 'hay_bale_top' },
+  hardness: 0.5, toolKind: 'axe',
+});
+def(B.SLIME_BLOCK, 'Slime-blok', {
+  tiles: { top: 'slime_block' }, hardness: 0.5, opaque: false, aoSolid: false,
+  transparent: true, pass: 'glass', lightAtten: 0, slime: true,
+});
+def(B.HONEY_BLOCK, 'Honningblok', {
+  tiles: { top: 'honey_block' }, hardness: 0.5, opaque: false, aoSolid: false,
+  transparent: true, pass: 'glass', lightAtten: 0, honey: true,
+});
+def(B.NOTE_BLOCK, 'Nodeblok', {
+  tiles: { top: 'note_block_top', side: 'note_block_side', bottom: 'note_block_top' },
+  hardness: 1.2, toolKind: 'axe', interactive: 'note',
+});
+def(B.MAGMA_BLOCK, 'Magma-blok', {
+  tiles: { top: 'magma_block' }, hardness: 2, toolKind: 'pickaxe', toolRequired: 'pickaxe',
+  emissive: true, lightEmit: 3, magma: true,
+});
+def(B.BEE_NEST, 'Bistade', {
+  tiles: { top: 'bee_nest_top', side: 'bee_nest_side', bottom: 'bee_nest_top' },
+  hardness: 0.6, toolKind: 'axe', interactive: 'bee_nest',
+});
+def(B.BEE_NEST_EMPTY, 'Bistade (tom)', {
+  tiles: { top: 'bee_nest_empty_top', side: 'bee_nest_empty_side', bottom: 'bee_nest_empty_top' },
+  hardness: 0.6, toolKind: 'axe', interactive: 'bee_nest_empty', drop: B.BEE_NEST, placeable: false,
+});
+
 export const MAX_BLOCK_ID = BLOCKS.length - 1;
 
 // Alle blokke der kan ligge i kreativ-inventory
@@ -246,6 +310,10 @@ export const CREATIVE_BLOCKS = [
   B.LAVA, B.WATER, B.END_STONE, B.DRAGON_EGG, B.FURNACE, B.DOOR_CLOSED, B.TNT,
   B.CHEST, B.LADDER, B.FENCE, B.TRAPDOOR_CLOSED, B.STONE_BRICKS, B.WOOL, B.BED,
   B.REPEATER, B.CRAFTER, B.HOPPER,
+  B.SMOOTH_STONE, B.ANDESITE, B.DIORITE, B.GRANITE, B.DEEPSLATE, B.TUFF, B.CALCITE,
+  B.CLAY, B.TERRACOTTA, B.CONCRETE, B.QUARTZ_ORE, B.QUARTZ_BLOCK, B.NETHER_BRICKS,
+  B.RED_NETHER_BRICKS, B.PURPUR_BLOCK, B.PRISMARINE, B.SEA_LANTERN, B.BOOKSHELF,
+  B.BONE_BLOCK, B.HAY_BALE, B.SLIME_BLOCK, B.HONEY_BLOCK, B.NOTE_BLOCK, B.MAGMA_BLOCK, B.BEE_NEST,
 ];
 
 // Redstone-komponenter (registreres i world.redstoneComponents)

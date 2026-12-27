@@ -102,6 +102,9 @@ export class Generator {
             if (this.isCave(wx, y, wz, h) && id === B.STONE) id = 0;
           } else if (y === h) {
             id = top;
+            const shore = top === B.SAND || top === B.GRAVEL;
+            if (shore && h < SEA_LEVEL && hash3(wx, y, wz, this.seed + 102) < 0.12) id = B.PRISMARINE;
+            else if (shore && h <= SEA_LEVEL + 1 && hash3(wx, y, wz, this.seed + 101) < 0.18) id = B.CLAY;
           } else if (y <= SEA_LEVEL) {
             id = B.WATER;
           }
@@ -138,6 +141,13 @@ export class Generator {
     vein(B.REDSTONE_ORE, 6, 2, 16, 5);
     vein(B.OBSIDIAN, 2, 2, 14, 3);
     vein(B.GRAVEL, 4, 4, 40, 6);
+    vein(B.ANDESITE, 10, 4, 52, 8);
+    vein(B.DIORITE, 8, 4, 52, 8);
+    vein(B.GRANITE, 8, 4, 52, 8);
+    vein(B.DEEPSLATE, 12, 2, 20, 10);
+    vein(B.TUFF, 8, 20, 52, 8);
+    vein(B.CALCITE, 5, 28, 54, 6);
+    vein(B.CLAY, 5, 20, 32, 5);
   }
 
   decorate(chunk) {
@@ -192,6 +202,16 @@ export class Generator {
           this.putInChunk(chunk, wx + dx, topY + dy, wz + dz, B.LEAVES);
         }
       }
+    }
+    // Nogle træer har et bistade i kronen; saks høster honeycomb fra det.
+    if (rng() < 0.16) {
+      const side = Math.floor(rng() * 4);
+      const dx = side === 0 ? 1 : side === 1 ? -1 : 0;
+      const dz = side === 2 ? 1 : side === 3 ? -1 : 0;
+      const nx = wx + dx, ny = baseY + trunkH - 2, nz = wz + dz;
+      const lx = nx - chunk.cx * CHUNK, lz = nz - chunk.cz * CHUNK;
+      if (lx >= 0 && lx < CHUNK && lz >= 0 && lz < CHUNK && ny >= 0 && ny < WORLD_H &&
+          chunk.get(lx, ny, lz) === B.LEAVES) chunk.set(lx, ny, lz, B.BEE_NEST);
     }
   }
 
@@ -254,6 +274,22 @@ export class Generator {
             }
       }
     }
+    // Kvarts og magma findes som årer i Netherrack.
+    const netherVein = (id, count, size) => {
+      for (let i = 0; i < count; i++) {
+        let x = Math.floor(rng() * CHUNK), z = Math.floor(rng() * CHUNK);
+        let y = 4 + Math.floor(rng() * 40);
+        for (let s = 0; s < size; s++) {
+          if (x >= 0 && x < CHUNK && z >= 0 && z < CHUNK && y >= 1 && y < WORLD_H - 3 &&
+              chunk.get(x, y, z) === B.NETHERRACK) chunk.set(x, y, z, id);
+          x += Math.floor(rng() * 3) - 1;
+          y += Math.floor(rng() * 3) - 1;
+          z += Math.floor(rng() * 3) - 1;
+        }
+      }
+    };
+    netherVein(B.QUARTZ_ORE, 14, 5);
+    netherVein(B.MAGMA_BLOCK, 8, 4);
   }
 
   // ================= END =================

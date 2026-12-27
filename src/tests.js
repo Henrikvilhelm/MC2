@@ -6,7 +6,7 @@ import { Player } from './player.js';
 import { Inventory } from './inventory.js';
 import { generateMeshData, CHUNK, WORLD_H } from './chunk.js';
 import { buildAtlas } from './textures.js';
-import { BLOCKS, B } from './blocks.js';
+import { BLOCKS, B, CREATIVE_BLOCKS } from './blocks.js';
 import { vec3 } from './math.js';
 import { MobManager, Mob, rayAABB, MOB_TYPES, serializeMob, deserializeMob } from './mobs.js';
 import { matchRecipe, consumeGrid, SMELTING, FUELS, RECIPES } from './recipes.js';
@@ -855,6 +855,89 @@ export function runTests(game) {
     assert(d.pos[1] > 44, 'dragen skal forblive luftbåren: y=' + d.pos[1].toFixed(2));
     assert(Math.hypot(d.pos[0] - startX, d.pos[2] - startZ) > 0.5, 'dragen skal flyve rundt');
     assert(d.swoopState === 'circle' || d.swoopState === 'dive' || d.swoopState === 'climb', 'gyldig swoop-tilstand');
+  });
+
+  // ---- Udvidede blokke ----
+  test('Udvidede blokke: registry, teksturer og creative', () => {
+    const ids = [
+      B.SMOOTH_STONE, B.ANDESITE, B.DIORITE, B.GRANITE, B.DEEPSLATE, B.TUFF, B.CALCITE,
+      B.CLAY, B.TERRACOTTA, B.CONCRETE, B.QUARTZ_ORE, B.QUARTZ_BLOCK, B.NETHER_BRICKS,
+      B.RED_NETHER_BRICKS, B.PURPUR_BLOCK, B.PRISMARINE, B.SEA_LANTERN, B.BOOKSHELF,
+      B.BONE_BLOCK, B.HAY_BALE, B.SLIME_BLOCK, B.HONEY_BLOCK, B.NOTE_BLOCK, B.MAGMA_BLOCK,
+      B.BEE_NEST, B.BEE_NEST_EMPTY,
+    ];
+    assert(ids.length === 26, 'alle 26 nye blokke skal være registreret');
+    for (const id of ids) {
+      const def = BLOCKS[id];
+      assert(def && def.name, 'mangler blok-definition: ' + id);
+      assert(def.tiles.top && tileIndex[def.tiles.top] !== undefined, 'mangler top-tekstur: ' + id);
+      assert(def.tiles.side && tileIndex[def.tiles.side] !== undefined, 'mangler side-tekstur: ' + id);
+    }
+    for (const id of [I.QUARTZ, I.CLAY_BALL, I.BRICK, I.NETHER_BRICK, I.HONEYCOMB,
+      I.PRISMARINE_SHARD, I.PRISMARINE_CRYSTAL, I.PAPER, I.BOOK])
+      assert(getItemDef(id).name !== 'Ukendt', 'mangler item-definition: ' + id);
+    assert(CREATIVE_BLOCKS.includes(B.SLIME_BLOCK) && CREATIVE_BLOCKS.includes(B.NOTE_BLOCK), 'nye blokke skal være i creative');
+    assert(!CREATIVE_BLOCKS.includes(B.BEE_NEST_EMPTY), 'tomt bistade skal ikke kunne placeres');
+    assert(BLOCKS[B.SEA_LANTERN].lightEmit === 15, 'havlampe skal lyse');
+    assert(BLOCKS[B.SLIME_BLOCK].slime && BLOCKS[B.HONEY_BLOCK].honey, 'fysik-flag skal være sat');
+    assert(BLOCKS[B.NOTE_BLOCK].interactive === 'note' && BLOCKS[B.BEE_NEST].interactive === 'bee_nest', 'interaktioner skal være registreret');
+  });
+
+  test('Udvidede blokke: opskrifter og smelting', () => {
+    const P = (id) => ({ id, count: 1 });
+    assert(matchRecipe([P(I.QUARTZ), P(I.QUARTZ), P(I.QUARTZ), P(I.QUARTZ)], 2)?.result === B.QUARTZ_BLOCK, 'kvartsblok');
+    assert(matchRecipe([P(I.CLAY_BALL), P(I.CLAY_BALL), P(I.CLAY_BALL), P(I.CLAY_BALL)], 2)?.result === B.CLAY, 'clay');
+    assert(matchRecipe([P(I.SLIMEBALL), P(I.SLIMEBALL), P(I.SLIMEBALL), P(I.SLIMEBALL)], 2)?.result === B.SLIME_BLOCK, 'slime-blok');
+    assert(matchRecipe([P(B.HAY_BALE)], 2)?.result === I.WHEAT, 'høballe skal kunne laves om til hvede');
+    assert(matchRecipe([P(I.WHEAT), P(I.WHEAT), P(I.WHEAT), P(I.WHEAT), P(I.WHEAT), P(I.WHEAT), P(I.WHEAT), P(I.WHEAT), P(I.WHEAT)], 3)?.result === B.HAY_BALE, 'hvede til høballe');
+    assert(SMELTING[B.STONE].result === B.SMOOTH_STONE, 'sten skal smelte til glat sten');
+    assert(SMELTING[I.CLAY_BALL].result === B.TERRACOTTA, 'lerkugle skal smelte til terracotta');
+    assert(SMELTING[B.NETHERRACK].result === I.NETHER_BRICK, 'netherrack skal smelte til nether-mursten');
+  });
+
+  test('Slime-blok: bounce ved hård landing uden faldskade', () => {
+    const w = flatMobWorld(2025);
+    w.setBlockRaw(5, 39, 5, B.SLIME_BLOCK);
+    const p = new Player(w);
+    p.mode = 'survival';
+    vec3.set(p.pos, 5.5, 45, 5.5);
+    p.fallPeak = 45;
+    const input = { forward: false, back: false, left: false, right: false, jump: false, sneak: false, sprint: false };
+    let bounced = false;
+    for (let i = 0; i < 240; i++) {
+      p.update(1 / 60, input);
+      if (p.didBounce) { bounced = true; break; }
+    }
+    assert(bounced && p.vel[1] > 0, 'spilleren skal bounce opad fra slime');
+    assert(p.health === 20, 'slime-landing må ikke give faldskade');
+  });
+
+  test('Honey-blok: lavere hastighed og ingen faldskade', () => {
+    const input = { forward: true, back: false, left: false, right: false, jump: false, sneak: false, sprint: false };
+    const makePlayer = (block) => {
+      const w = flatMobWorld(2026);
+      w.setBlockRaw(5, 39, 5, block);
+      const p = new Player(w);
+      p.mode = 'survival';
+      vec3.set(p.pos, 5.5, 40.02, 5.5);
+      p.onGround = true;
+      p.fallPeak = p.pos[1];
+      return p;
+    };
+    const stone = makePlayer(B.STONE), honey = makePlayer(B.HONEY_BLOCK);
+    stone.update(1 / 60, input);
+    honey.update(1 / 60, input);
+    const stoneSpeed = Math.hypot(stone.vel[0], stone.vel[2]);
+    const honeySpeed = Math.hypot(honey.vel[0], honey.vel[2]);
+    assert(honeySpeed < stoneSpeed * 0.8, `honey skal sænke farten: ${honeySpeed} vs ${stoneSpeed}`);
+
+    const falling = makePlayer(B.HONEY_BLOCK);
+    vec3.set(falling.pos, 5.5, 45, 5.5);
+    falling.onGround = false;
+    falling.fallPeak = 45;
+    const noInput = { forward: false, back: false, left: false, right: false, jump: false, sneak: false, sprint: false };
+    for (let i = 0; i < 240 && !falling.onGround; i++) falling.update(1 / 60, noInput);
+    assert(falling.onGround && falling.health === 20, 'honey skal fjerne faldskade');
   });
 
   return results;
