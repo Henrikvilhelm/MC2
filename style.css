@@ -261,28 +261,115 @@ input[type=text] { width: 130px; }
 #craft-inv .inv-grid { grid-template-columns: repeat(9, 52px); }
 #furnace-body .inv-grid { grid-template-columns: repeat(9, 52px); }
 
-/* ---------- Creative inventory: faner, søgning, scrollbar ---------- */
-.cc-tabs { display: flex; gap: 4px; margin-bottom: 10px; flex-wrap: wrap; justify-content: flex-start; align-self: stretch; }
-.cc-tabs .slot { width: 46px; height: 46px; cursor: pointer; }
-.cc-tabs .slot.selected { outline: 3px solid #fff; outline-offset: -2px; background: #a8a8a8; }
-.cc-search {
-  width: 100%; align-self: stretch; margin: 0 0 10px; padding: 8px 10px;
-  background: #9a9a9a; color: #222; font: 15px monospace;
+/* ---------- Creative inventory: fuld skærm som MC ---------- */
+#inventory .panel.cc-full {
+  position: fixed; inset: 12px; max-width: none; max-height: none;
+  min-width: 0; width: auto; display: flex; flex-direction: column;
+  padding: 14px 18px;
+}
+#inventory .panel.cc-full #inv-title,
+#inventory .panel.cc-full .fine { display: none; }
+#inventory .panel.cc-full #inv-body {
+  flex: 1; align-items: stretch; min-height: 0;
+  gap: calc(10px * var(--cc-k, 1));
+}
+/* Store faner med 3D-ikoner der flyder ud over kanten (som MC) */
+.cc-tabs { display: flex; gap: calc(6px * var(--cc-k, 1)); align-items: flex-end; align-self: stretch; flex: none;
+  margin-top: calc(var(--cc-tab, 66px) * 0.24); }
+.cc-tabs .slot {
+  width: var(--cc-tab, 66px); height: var(--cc-tab, 66px);
+  cursor: pointer; overflow: visible; flex: none;
+  background: #b5b5b5;
+  border: 2px solid; border-color: #ffffff #6a6a6a #6a6a6a #ffffff;
+}
+.cc-tabs .slot canvas {
+  width: calc(var(--cc-tab, 66px) * 1.32) !important;
+  height: calc(var(--cc-tab, 66px) * 1.32) !important;
+  position: absolute; left: 50%; top: 50%;
+  transform: translate(-50%, -56%);
+  pointer-events: none;
+}
+.cc-tabs .slot.selected {
+  background: #8f8f8f;
+  border-color: #6a6a6a #ffffff #ffffff #6a6a6a;
+  transform: translateY(3px);
+  outline: none;
+}
+/* Rund knap øverst til højre (som MC's creative-knap) */
+.cc-round {
+  margin-left: auto; align-self: center;
+  width: calc(44px * var(--cc-k, 1)); height: calc(44px * var(--cc-k, 1));
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, #f0f0f0, #9a9a9a 70%);
+  border: 2px solid #555; cursor: pointer; position: relative; flex: none;
+}
+.cc-round::after {
+  content: ''; position: absolute; left: 50%; top: 50%;
+  width: 16px; height: 16px; transform: translate(-50%,-50%);
+  background: #c03028; border-radius: 50%; border: 2px solid #fff;
+  box-shadow: 0 0 0 2px #7a1f1a;
+}
+.cc-round:hover { filter: brightness(1.15); }
+/* Søgefelt: bredt og venstrestillet som MC's "Search Items" */
+#inv-body .cc-search {
+  width: 62%; align-self: flex-start; flex: none; margin: 0;
+  padding: calc(8px * var(--cc-k, 1)) calc(12px * var(--cc-k, 1));
+  background: #bdbdbd; color: #222;
+  font-family: monospace; font-size: calc(20px * var(--cc-k, 1));
   border: 2px solid; border-color: #373737 #e8e8e8 #e8e8e8 #373737;
   outline: none;
 }
-.cc-search::placeholder { color: #5a5a5a; }
-.cc-grid-wrap { position: relative; padding-right: 16px; align-self: stretch; }
-.cc-grid-viewport { height: 276px; overflow: hidden; }
-.cc-grid { display: grid; grid-template-columns: repeat(9, 52px); gap: 4px; }
-.cc-grid .slot { cursor: pointer; }
+.cc-search::placeholder { color: #5f5f5f; }
+/* Gitter + scrollbar, centreret som MC's GUI */
+.cc-grid-wrap {
+  display: flex; justify-content: flex-start; align-items: stretch;
+  gap: calc(10px * var(--cc-k, 1));
+  align-self: stretch; flex: none; min-height: 0;
+}
+.cc-grid-viewport { overflow: hidden; flex: none; }
+.cc-grid { display: grid; grid-template-columns: repeat(9, var(--cc-slot, 64px)); gap: calc(6px * var(--cc-k, 1)); }
+.cc-grid .slot {
+  width: var(--cc-slot, 64px); height: var(--cc-slot, 64px);
+  cursor: pointer; overflow: visible;
+}
+.cc-grid .slot.empty { cursor: default; }
+/* Kun blok-kuber flyder lidt over kanten (som MC's 3D-ikoner) — flade items passer præcist */
+.cc-grid .slot.blk { overflow: visible; }
+.cc-grid .slot.blk canvas {
+  width: calc(var(--cc-slot, 64px) * 1.16) !important;
+  height: calc(var(--cc-slot, 64px) * 1.16) !important;
+  position: absolute; left: 50%; top: 50%;
+  transform: translate(-50%, -52%);
+  pointer-events: none;
+}
+.cc-grid .slot .count { z-index: 2; }
+.cc-scroll-col {
+  width: calc(18px * var(--cc-k, 1)); flex: none;
+  display: flex; flex-direction: column; gap: 2px;
+}
+.cc-scroll-btn {
+  height: calc(20px * var(--cc-k, 1)); flex: none; background: #c6c6c6; color: #3f3f3f;
+  border: 1px solid #555; font-family: monospace; font-size: calc(12px * var(--cc-k, 1));
+  cursor: pointer; padding: 0; min-width: 0; box-shadow: none; text-shadow: none; margin: 0;
+}
+.cc-scroll-btn:hover { background: #d8d8d8; color: #000; border-color: #555; }
 .cc-scrollbar {
-  position: absolute; right: 0; top: 0; bottom: 0; width: 12px;
+  position: relative; flex: 1; width: 100%;
   background: #8b8b8b;
   border: 2px solid; border-color: #373737 #fff #fff #373737;
 }
 .cc-scrollbar-thumb { background: #c6c6c6; border: 1px solid #555; position: absolute; left: 1px; right: 1px; }
-.cc-hotbar { margin-top: 12px; }
+/* Hotbar nederst: ikoner holdes inden i slots */
+.cc-hotbar {
+  margin-top: auto; align-self: stretch; flex: none;
+  display: flex; justify-content: flex-start; align-items: flex-start;
+  padding-top: calc(10px * var(--cc-k, 1));
+}
+.cc-hotbar .inv-grid { gap: calc(6px * var(--cc-k, 1)); }
+.cc-hotbar .slot {
+  width: var(--cc-hb, 60px); height: var(--cc-hb, 60px);
+  overflow: hidden;
+}
 
 /* ---------- Hånd-item (bruges ikke længere — 3D-arm i renderer) ---------- */
 #handitem { display: none; }

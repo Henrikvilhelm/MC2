@@ -440,41 +440,79 @@ export class UI {
     const inv = this.game.inventory;
     wrap.innerHTML = '';
     const ids = this.ccIds();
-    const COLS = 9, ROWS = 5, ROW_H = 56;
-    const maxScroll = Math.max(0, Math.ceil(ids.length / COLS) - ROWS);
+    const COLS = 9;
+    const slot = this._ccSlot || 64;
+    const k = this._ccK || 1;
+    const GAP = Math.max(4, Math.round(6 * k));
+    const ROW_H = slot + GAP;
+    // Rækker der er plads til (MC viser et fast gitter — også tomme slots)
+    const tabH = Math.round((this._ccTab || 66) * 1.24) + Math.round(22 * k);
+    const searchH = Math.round(48 * k);
+    const hotH = Math.round(slot * 1.12) + Math.round(18 * k);
+    const avail = window.innerHeight - 52 - tabH - searchH - hotH - 20;
+    const ROWS = Math.max(3, Math.min(7, Math.floor(avail / ROW_H)));
+    const totalRows = Math.ceil(ids.length / COLS);
+    const maxScroll = Math.max(0, totalRows - ROWS);
     if (this.ccScroll > maxScroll) this.ccScroll = maxScroll;
     const viewport = document.createElement('div');
     viewport.className = 'cc-grid-viewport';
+    viewport.style.height = (ROWS * ROW_H - GAP) + 'px';
     const grid = document.createElement('div');
     grid.className = 'cc-grid';
-    grid.style.transform = `translateY(${-this.ccScroll * ROW_H}px)`;
-    const start = this.ccScroll * COLS;
-    const end = Math.min(ids.length, start + COLS * (ROWS + 1));
-    for (let i = start; i < end; i++) {
-      const id = ids[i];
-      const el = this.makeSlotEl({ id, count: Infinity }, () => {
-        inv.hotbar[inv.selected] = { id, count: Infinity };
-        this.game.sfx.click();
-        this.refreshHotbar();
-        this.showSelName(getItemDef(id).name);
-      });
-      grid.appendChild(el);
+    for (let r = 0; r < ROWS; r++) {
+      for (let c = 0; c < COLS; c++) {
+        const idx = (this.ccScroll + r) * COLS + c;
+        if (idx >= ids.length) {
+          const el = this.makeSlotEl(null, null);
+          el.classList.add('empty');
+          grid.appendChild(el);
+          continue;
+        }
+        const id = ids[idx];
+        const el = this.makeSlotEl({ id, count: Infinity }, () => {
+          inv.hotbar[inv.selected] = { id, count: Infinity };
+          this.game.sfx.click();
+          this.refreshHotbar();
+          this.showSelName(getItemDef(id).name);
+        });
+        if (getItemDef(id).isBlock) el.classList.add('blk');
+        grid.appendChild(el);
+      }
     }
     viewport.appendChild(grid);
     wrap.appendChild(viewport);
-    // Scrollbar-spor vises altid (som i MC); thumb kun når der er noget at scrolle
+    // Scroll-kolonne med pile og spor (som i MC)
+    const col = document.createElement('div');
+    col.className = 'cc-scroll-col';
+    const mkBtn = (label, dir) => {
+      const b = document.createElement('button');
+      b.className = 'cc-scroll-btn';
+      b.textContent = label;
+      b.addEventListener('click', () => {
+        const next = Math.max(0, Math.min(maxScroll, this.ccScroll + dir));
+        if (next !== this.ccScroll) {
+          this.ccScroll = next;
+          this.buildCreativeGrid();
+        }
+      });
+      return b;
+    };
+    col.appendChild(mkBtn('▲', -1));
     const bar = document.createElement('div');
     bar.className = 'cc-scrollbar';
     if (maxScroll > 0) {
       const thumb = document.createElement('div');
       thumb.className = 'cc-scrollbar-thumb';
-      const trackH = ROWS * ROW_H - 4;
-      const thumbH = Math.max(24, trackH * (ROWS / (maxScroll + ROWS)));
+      const btnH = Math.round(22 * k) + 2;
+      const trackH = ROWS * ROW_H - GAP - 2 * btnH - 4;
+      const thumbH = Math.max(20, trackH * (ROWS / totalRows));
       thumb.style.height = thumbH + 'px';
       thumb.style.top = ((trackH - thumbH) * (this.ccScroll / maxScroll)) + 'px';
       bar.appendChild(thumb);
     }
-    wrap.appendChild(bar);
+    col.appendChild(bar);
+    col.appendChild(mkBtn('▼', 1));
+    wrap.appendChild(col);
     viewport.onwheel = (e) => {
       e.preventDefault();
       const dir = e.deltaY > 0 ? 1 : -1;
@@ -491,8 +529,23 @@ export class UI {
     const body = this.el.invBody;
     body.innerHTML = '';
     if (inv.mode === 'creative') {
-      this.el.invTitle.textContent = 'Kreativ';
-      // --- Faner (kategorier) som i MC creative inventory ---
+      // Fuldskærms-panel som MC's creative inventory
+      const panel = this.el.inventory.querySelector('.panel');
+      if (panel) panel.classList.add('cc-full');
+      // GUI-scale som i MC: alle mål udledes af vinduets størrelse
+      const W = window.innerWidth, H = window.innerHeight;
+      const panelW = W - 60;
+      const byWidth = Math.floor((panelW - 46) / 9) - 6;
+      const byHeight = Math.floor((H - 240) / 7.6);
+      const slot = Math.max(48, Math.min(110, byWidth, byHeight));
+      const k = slot / 64;
+      const tabSize = Math.max(44, Math.min(Math.round(slot * 1.3), Math.floor((panelW - 80) / (CREATIVE_TABS.length + 0.7))));
+      panel.style.setProperty('--cc-k', k.toFixed(3));
+      panel.style.setProperty('--cc-slot', slot + 'px');
+      panel.style.setProperty('--cc-tab', tabSize + 'px');
+      panel.style.setProperty('--cc-hb', Math.round(slot * 1.12) + 'px');
+      this._ccSlot = slot; this._ccK = k; this._ccTab = tabSize;
+      // --- Faner (kategorier) + rund knap som i MC creative inventory ---
       const tabsEl = document.createElement('div');
       tabsEl.className = 'cc-tabs';
       CREATIVE_TABS.forEach((tab, ti) => {
@@ -503,17 +556,24 @@ export class UI {
           this.buildInventory();
         });
         el.title = tab.name;
-        el.style.width = el.style.height = '46px';
         if (ti === this.ccTab && !this.ccSearch.trim()) el.classList.add('selected');
         tabsEl.appendChild(el);
       });
+      const round = document.createElement('div');
+      round.className = 'cc-round';
+      round.title = 'Operator-items er ikke implementeret endnu';
+      round.addEventListener('click', () => {
+        this.game.sfx.click();
+        this.toastMsg('Operator-items er ikke implementeret endnu');
+      });
+      tabsEl.appendChild(round);
       body.appendChild(tabsEl);
 
-      // --- Søgefelt ---
+      // --- Søgefelt (bredt, som MC's "Search Items") ---
       const search = document.createElement('input');
       search.type = 'text';
       search.className = 'cc-search';
-      search.placeholder = 'Søg items…';
+      search.placeholder = 'Search Items';
       search.value = this.ccSearch;
       search.addEventListener('input', () => {
         this.ccSearch = search.value;
@@ -534,7 +594,7 @@ export class UI {
       hb.className = 'inv-section cc-hotbar';
       const row = document.createElement('div');
       row.className = 'inv-grid';
-      row.style.gridTemplateColumns = `repeat(9, 52px)`;
+      row.style.gridTemplateColumns = 'repeat(9, var(--cc-hb))';
       for (let i = 0; i < HOTBAR_SIZE; i++) {
         const el = this.makeSlotEl(inv.hotbar[i], () => {
           inv.selected = i;
@@ -547,6 +607,8 @@ export class UI {
       hb.appendChild(row);
       body.appendChild(hb);
     } else {
+      const panel = this.el.inventory.querySelector('.panel');
+      if (panel) panel.classList.remove('cc-full');
       this.el.invTitle.textContent = 'Inventory';
       // Lager
       const st = document.createElement('div');

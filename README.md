@@ -65,6 +65,13 @@ Det kan også hosts gratis på GitHub Pages, Netlify, Cloudflare Pages osv. — 
 - **Partikler** når blokke ødelægges, crack-overlay mens man graver, blok-highlight
 - **Procedurel lyd**: grave-, placer-, skridt-, splash-, skades-, spise-, dør-, torden- og eksplosionslyde
 - **Gem/load** til localStorage (seed, spiller, inventory, dimension, blok-ændringer, ovne og mobs pr. dimension) + autosave
+- **Førstepersons-arm**: 3D-arm med ærme og hånd når du holder ingenting eller items; holder du en blok, vises blokken i stedet (større, som i MC)
+
+### Menu og UI (Minecraft-udseende)
+- **Startmenu som MC Java Edition**: live 3D-panorama bag menuen (rigtig verden der roterer langsomt), sten-logo, splash-tekster, knapperne Singleplayer / Multiplayer / Minecraft Realms / Options... / Quit Game
+- **MC-authentisk UI**: lysegrå paneler (#c6c6c6) med MC-kanter, inset-slots, sten-knapper med gul hover-tekst og pixel-font med text-shadow
+- **Kreativ inventory som MC**: fuld skærm, store kategorifaner med 3D-ikoner der flyder over kanten, rund knap øverst til højre, bredt "Search Items"-felt (søg på tværs af alle faner), 9-kolonne gitter med tomme slots, scrollbar med pile og musehjul, hotbar nederst. Alt skalerer med vinduet som MC's GUI-scale
+- **Pause-menu** med "Tilbage til spil" over den rigtige verden
 
 ### Crafting, ovn og items
 - **Crafting**: 2×2-gitters i inventory, 3×3 ved crafting-bord (højre klik). Både shaped (mønstre) og shapeless opskrifter
