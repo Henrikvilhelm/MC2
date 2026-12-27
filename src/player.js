@@ -1,7 +1,7 @@
 // player.js — spiller-fysik: AABB-kollision mod voxels, gang/flyvning, faldskade
 
 import { vec3, clamp } from './math.js';
-import { isSolid, BLOCKS } from './blocks.js';
+import { isSolid, BLOCKS, B } from './blocks.js';
 import { WORLD_H } from './chunk.js';
 
 const GRAVITY = 28;
@@ -34,6 +34,7 @@ export class Player {
     this.swing = 0;                      // 0..1 arm-sving animation
     this.hurtCooldown = 0;
     this.inWater = false;
+    this.onLadder = false;
     this.headInWater = false;
     this.inLava = false;
   }
@@ -144,7 +145,12 @@ export class Player {
       this.vel[2] += (wz * speed - this.vel[2]) * Math.min(1, accel * dt);
       this.vel[1] -= GRAVITY * dt;
       if (this.vel[1] < -MAX_FALL) this.vel[1] = -MAX_FALL;
-      if (this.inWater || this.inLava) {
+      if (this.onLadder && !this.flying) {
+        // Stige: langsomt fald, space klatrer op, shift glider ned
+        this.vel[1] = Math.max(this.vel[1], -3);
+        if (input.jump) this.vel[1] = 3.6;
+        else if (input.sneak) this.vel[1] = -3.5;
+      } else if (this.inWater || this.inLava) {
         this.vel[1] = Math.max(this.vel[1], -4);
         if (input.jump) this.vel[1] = 4.2;
       } else if (input.jump && wasGround) {
@@ -161,11 +167,13 @@ export class Player {
     const feetBlock = this.world.getBlock(Math.floor(this.pos[0]), Math.floor(this.pos[1] + 0.4), Math.floor(this.pos[2]));
     const headBlock = this.world.getBlock(Math.floor(this.pos[0]), Math.floor(this.pos[1] + this.eyeHeight), Math.floor(this.pos[2]));
     this.inWater = feetBlock === 8;
+    const bodyBlock = this.world.getBlock(Math.floor(this.pos[0]), Math.floor(this.pos[1] + 0.9), Math.floor(this.pos[2]));
+    this.onLadder = !this.flying && (feetBlock === B.LADDER || bodyBlock === B.LADDER);
     this.headInWater = headBlock === 8;
     this.inLava = feetBlock === 41 || headBlock === 41;
 
     // Faldskade
-    if (this.flying) {
+    if (this.flying || this.onLadder) {
       this.fallPeak = this.pos[1];
     } else if (!this.onGround) {
       if (this.pos[1] > this.fallPeak) this.fallPeak = this.pos[1];
@@ -208,8 +216,9 @@ export class Player {
   }
 
   // Spis mad: genopret sult (0-20)
-  eat(foodHunger) {
+  eat(foodHunger, heal = 0) {
     this.hunger = Math.min(this.maxHunger, this.hunger + foodHunger);
+    if (heal > 0) this.health = Math.min(this.maxHealth, this.health + heal);
   }
 
   // Survival-tick: sult falder, regen ved mæthed, skade ved udsultning.

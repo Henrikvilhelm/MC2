@@ -34,6 +34,7 @@ export const MOB_TYPES = {
   cow: {
     name: 'Ko', width: 0.9, height: 1.1, health: 10, speed: 1.1, passive: true,
     drop: { id: 126, count: 2 }, // råt oksekød
+    drop2: { id: 139, count: 1 }, // læder
     parts: [
       { off: [0, 0.68, 0], size: [0.9, 0.7, 1.3], tile: 'cow' },
       { off: [0, 0.82, -0.82], size: [0.45, 0.45, 0.5], tile: 'cow' },
@@ -46,6 +47,7 @@ export const MOB_TYPES = {
   chicken: {
     name: 'Kylling', width: 0.5, height: 0.75, health: 4, speed: 1.0, passive: true,
     drop: { id: 130, count: 1 }, // rå kylling
+    drop2: { id: 138, count: 1 }, // fjer
     parts: [
       { off: [0, 0.38, 0], size: [0.4, 0.4, 0.5], tile: 'chicken' },
       { off: [0, 0.64, -0.28], size: [0.26, 0.26, 0.26], tile: 'chicken' },

@@ -13,6 +13,8 @@ export const I = {
   RAW_BEEF: 126, COOKED_BEEF: 127, RAW_PORKCHOP: 128, COOKED_PORKCHOP: 129,
   RAW_CHICKEN: 130, COOKED_CHICKEN: 131, RAW_MUTTON: 132, COOKED_MUTTON: 133,
   APPLE: 134, ROTTEN_FLESH: 135, MAGMA_CREAM: 136,
+  STRING: 137, FEATHER: 138, LEATHER: 139, ARROW: 140, BOW: 141,
+  GOLDEN_APPLE: 142, SNOWBALL: 143, CLOCK: 144, COMPASS: 145, SHEARS: 146,
 };
 
 export const TIERS = {
@@ -51,6 +53,18 @@ def(I.COOKED_MUTTON, 'Stegt fårekød', { icon: 'meat', color: '#a86a38', food: 
 def(I.APPLE, 'Æble', { icon: 'apple', food: { hunger: 4 } });
 def(I.ROTTEN_FLESH, 'Rådnende kød', { icon: 'flesh', food: { hunger: 2 } });
 def(I.MAGMA_CREAM, 'Magma-creme', { icon: 'magma' });
+
+// ---- Nye items (crafting-udvidelse) ----
+def(I.STRING, 'Snor', { icon: 'string' });
+def(I.FEATHER, 'Fjer', { icon: 'feather' });
+def(I.LEATHER, 'Læder', { icon: 'leather' });
+def(I.ARROW, 'Pil', { icon: 'arrow' });
+def(I.BOW, 'Bue', { icon: 'bow', stack: 1, tool: { kind: 'bow', durability: 384 } });
+def(I.GOLDEN_APPLE, 'Gyldent æble', { icon: 'apple', color: '#f5d040', food: { hunger: 6, heal: 4 } });
+def(I.SNOWBALL, 'Snebold', { icon: 'snowball', stack: 16 });
+def(I.CLOCK, 'Ur', { icon: 'clock' });
+def(I.COMPASS, 'Kompas', { icon: 'compass' });
+def(I.SHEARS, 'Saks', { icon: 'shears', stack: 1, tool: { kind: 'shears', durability: 238 } });
 
 // Maks-holdbarhed for et værktøjs-item (0 hvis ikke værktøj)
 export function toolMaxDur(id) {
@@ -103,6 +117,8 @@ export const CREATIVE_ITEMS = [
   I.RAW_BEEF, I.COOKED_BEEF, I.RAW_PORKCHOP, I.COOKED_PORKCHOP,
   I.RAW_CHICKEN, I.COOKED_CHICKEN, I.RAW_MUTTON, I.COOKED_MUTTON,
   I.APPLE, I.ROTTEN_FLESH, I.MAGMA_CREAM,
+  I.STRING, I.FEATHER, I.LEATHER, I.ARROW, I.BOW, I.GOLDEN_APPLE,
+  I.SNOWBALL, I.CLOCK, I.COMPASS, I.SHEARS,
 ];
 
 // ---- Ikon-tegning (48x48 canvas, pixel-art stil) ----
@@ -158,10 +174,12 @@ export function drawItemIcon(canvas, itemDef) {
       R(10, 4, 2, 2, '#f0e8d8'); // ben
       break;
     }
-    case 'apple':
-      R(5, 5, 6, 7, '#d83030'); R(6, 4, 4, 1, '#e84848'); R(6, 6, 2, 2, '#ff8080');
+    case 'apple': {
+      const col = d.color || '#d83030';
+      R(5, 5, 6, 7, col); R(6, 4, 4, 1, shade(col, 20)); R(6, 6, 2, 2, shade(col, 60));
       R(8, 2, 1, 3, '#6a4a26'); R(9, 2, 2, 1, '#3a8a3a'); // stilk + blad
       break;
+    }
     case 'flesh':
       R(4, 6, 8, 6, '#9a5a4a'); R(5, 5, 6, 1, '#8a4a3a'); R(6, 7, 2, 2, '#c87a6a');
       R(9, 10, 2, 1, '#6a3a2a'); R(5, 11, 2, 1, '#6a3a2a');
@@ -187,6 +205,49 @@ export function drawItemIcon(canvas, itemDef) {
       }
       break;
     }
+    case 'string':
+      for (let i = 0; i < 9; i++) R(3 + i, 12 - i, 1.4, 1.4, i % 2 ? '#e8e8e8' : '#c8c8c8');
+      R(11, 3, 2, 2, '#f0f0f0');
+      break;
+    case 'feather':
+      R(7, 2, 3, 9, '#f0f0f0'); R(6, 4, 2, 5, '#e0e0e0'); R(9, 3, 2, 6, '#ffffff');
+      R(8, 11, 1, 3, '#8a6236'); R(7, 5, 1, 4, '#c8c8c8');
+      break;
+    case 'leather':
+      R(4, 4, 8, 8, '#a5702e'); R(5, 3, 6, 1, '#b87e3a'); R(5, 12, 6, 1, '#8a5a22');
+      R(6, 6, 2, 2, '#c89050'); R(9, 9, 2, 1, '#8a5a22');
+      break;
+    case 'arrow':
+      for (let i = 0; i < 9; i++) R(4 + i * 0.9, 12 - i * 0.9, 1.3, 1.3, '#a5824a');
+      R(11, 2, 3, 2, '#c8c8c8'); R(12, 1, 2, 2, '#e8e8e8');
+      R(3, 11, 3, 1, '#f0f0f0'); R(4, 13, 3, 1, '#f0f0f0');
+      break;
+    case 'bow':
+      for (let a = 0; a < 20; a++) {
+        const ang = -Math.PI / 2 + a / 19 * Math.PI;
+        R(8 + Math.cos(ang) * 5, 8 + Math.sin(ang) * 6, 1.4, 1.4, '#a5824a');
+      }
+      R(12, 2, 1, 12, '#e8e8e8');
+      break;
+    case 'snowball':
+      R(5, 5, 6, 6, '#f4f8ff'); R(4, 6, 8, 4, '#f4f8ff'); R(6, 4, 4, 8, '#f4f8ff');
+      R(6, 6, 2, 2, '#ffffff'); R(9, 9, 2, 1, '#d8e4f0');
+      break;
+    case 'clock':
+      R(4, 4, 8, 8, '#f5d040'); R(5, 3, 6, 1, '#f5d040'); R(5, 12, 6, 1, '#f5d040');
+      R(3, 5, 1, 6, '#f5d040'); R(12, 5, 1, 6, '#f5d040');
+      R(5, 5, 6, 6, '#3a3a4a'); R(7, 6, 1, 3, '#f0f0f0'); R(7, 8, 3, 1, '#f0f0f0');
+      break;
+    case 'compass':
+      R(4, 4, 8, 8, '#8a8a8a'); R(5, 3, 6, 1, '#9a9a9a'); R(5, 12, 6, 1, '#6a6a6a');
+      R(3, 5, 1, 6, '#9a9a9a'); R(12, 5, 1, 6, '#6a6a6a');
+      R(5, 5, 6, 6, '#e8e8e8'); R(7, 5, 2, 4, '#d83030'); R(7, 9, 2, 2, '#f0f0f0');
+      break;
+    case 'shears':
+      R(4, 3, 2, 8, '#c8c8c8'); R(10, 3, 2, 8, '#c8c8c8');
+      R(5, 10, 2, 3, '#8a8a8a'); R(9, 10, 2, 3, '#8a8a8a');
+      R(6, 12, 4, 2, '#a5824a'); R(7, 5, 2, 2, '#e8e8e8');
+      break;
     default:
       R(5, 5, 6, 6, '#999');
   }

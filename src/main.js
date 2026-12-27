@@ -4,7 +4,7 @@
 import { vec3, clamp, smoothstep, lerp } from './math.js';
 import { buildAtlas } from './textures.js';
 import { BLOCKS, B } from './blocks.js';
-import { World } from './world.js';
+import { World, createContainer } from './world.js';
 import { Player } from './player.js';
 import { Inventory } from './inventory.js';
 import { Renderer } from './renderer.js';
@@ -77,6 +77,7 @@ class Game {
     this.craft = { grid: new Array(9).fill(null), result: null };
     this.invCraft = { grid: new Array(4).fill(null), result: null };
     this.furnaceOpen = null;      // posKey på åben ovn (state 'furnace')
+    this.chestOpen = null;        // posKey på åben kiste (state 'chest')
     this.eatCooldown = 0;
     this.furnaceUiTimer = 0;
     this.weather = { mode: 'clear', timer: 90 + Math.random() * 120, intensity: 0, thunderTimer: 15 + Math.random() * 20 };
@@ -140,6 +141,7 @@ class Game {
       w.tileIndex = this.atlas.tileIndex;
       if (this.pendingEdits && this.pendingEdits[dim]) w.loadEdits(this.pendingEdits[dim]);
       if (this.pendingFurnaces && this.pendingFurnaces[dim]) w.loadFurnaces(this.pendingFurnaces[dim]);
+      if (this.pendingContainers && this.pendingContainers[dim]) w.loadContainers(this.pendingContainers[dim]);
       this.worlds[dim] = w;
     }
     return this.worlds[dim];
@@ -157,6 +159,7 @@ class Game {
     this.mobsByDim = {};
     this.pendingEdits = (save && save.edits) || null;
     this.pendingFurnaces = (save && save.furnaces) || null;
+    this.pendingContainers = (save && save.containers) || null;
     this.dim = (save && save.dim) || 'overworld';
     this.dimPositions = (save && save.dimPositions) || {};
     this.world = this.getOrCreateWorld(this.dim);
@@ -433,10 +436,12 @@ class Game {
       else if (e.code === 'KeyE') {
         if (this.state === 'crafting') this.closeCrafting();
         else if (this.state === 'furnace') this.closeFurnace();
+        else if (this.state === 'chest') this.closeChest();
         else this.toggleInventory();
       }
       else if (e.code === 'Escape' && this.state === 'crafting') { this.closeCrafting(); }
       else if (e.code === 'Escape' && this.state === 'furnace') { this.closeFurnace(); }
+      else if (e.code === 'Escape' && this.state === 'chest') { this.closeChest(); }
       else if (e.code === 'KeyF' && this.state === 'playing' && this.player && this.player.mode === 'creative') {
         this.player.flying = !this.player.flying;
         this.player.vel[1] = 0;
@@ -591,17 +596,26 @@ class Game {
     const info = this.player.mode === 'survival' ? this.breakInfo(def) : { canDrop: false };
     // Tøm ovnen (input/brændsel/output) før den fjernes
     if (id === B.FURNACE || id === B.FURNACE_LIT) this.spillFurnace(hit.x, hit.y, hit.z);
+    if (id === B.CHEST) this.spillContainer(hit.x, hit.y, hit.z);
     this.world.setBlock(hit.x, hit.y, hit.z, 0);
     if (this.renderer) this.renderer.spawnBreakParticles(hit.x, hit.y, hit.z, id, 16);
     this.sfx.breakBlock(materialOf(id, BLOCKS));
     if (this.player.mode === 'survival' && info.canDrop) {
       let dropId = def.drop, count = def.dropCount || 1;
       if (def.dropAlt && Math.random() < def.dropAlt.chance) { dropId = def.dropAlt.id; count = 1; }
+      if (def.dropAlts) for (const alt of def.dropAlts) {
+        if (Math.random() < alt.chance) { dropId = alt.id; count = 1; }
+      }
+      // Saks på blade giver hele blokken (og slider saksen)
+      const heldStack = this.inventory.selectedItem();
+      const usedShears = id === B.LEAVES && heldStack && heldStack.id === I.SHEARS;
+      if (usedShears) { dropId = B.LEAVES; count = 1; }
       if (dropId) {
         this.inventory.addItem(dropId, count);
         this.sfx.pickup();
       }
       this.useToolDurability(false);
+      if (usedShears) this.slideDur(heldStack);
       this.ui.refreshHotbar();
     }
     this.player.swing = 1;
@@ -616,6 +630,28 @@ class Game {
     for (const s of [st.input, st.fuel, st.output]) {
       if (s && s.count > 0) this.inventory.addItem(s.id, s.count);
     }
+  }
+
+  // Tøm en container-bloks indhold ud i inventory og fjern dens tilstand
+  spillContainer(x, y, z) {
+    const key = World.posKey(x, y, z);
+    const c = this.world.containers.get(key);
+    this.world.containers.delete(key);
+    if (!c) return;
+    for (const s of c.slots) {
+      if (s && s.count > 0) this.inventory.addItem(s.id, s.count === Infinity ? 1 : s.count);
+    }
+  }
+
+  // Slide holdbarhed på et vilkårligt stack (bruges af saks m.m.)
+  slideDur(stack) {
+    if (!stack || stack.dur == null || stack.dur === Infinity) return;
+    stack.dur--;
+    if (stack.dur <= 0) {
+      this.inventory.hotbar[this.inventory.selected] = null;
+      this.ui.toastMsg(getItemDef(stack.id).name + ' gik i stykker!');
+    }
+    this.ui.refreshHotbar();
   }
 
   // Eksplosion: fjern blokke i radius, skad entiteter, kædereaktion på TNT
@@ -640,6 +676,7 @@ class Game {
             if (id === B.FURNACE || id === B.FURNACE_LIT) {
               w.furnaces.delete(World.posKey(wx, wy, wz));
             }
+            if (id === B.CHEST) w.containers.delete(World.posKey(wx, wy, wz));
             if (id === B.TNT || id === B.TNT_LIT) {
               // Kædereaktion!
               w.setBlock(wx, wy, wz, 0);
@@ -684,7 +721,9 @@ class Game {
     if (!stack || stack.dur == null || stack.dur === Infinity) return;
     const def = getItemDef(stack.id);
     if (!def.tool) return;
-    if (isSword !== (def.tool.kind === 'sword')) return;
+    const kind = def.tool.kind;
+    const mining = kind === 'pickaxe' || kind === 'axe' || kind === 'shovel';
+    if (isSword ? kind !== 'sword' : !mining) return;
     stack.dur--;
     if (stack.dur <= 0) {
       this.inventory.hotbar[this.inventory.selected] = null;
@@ -712,7 +751,7 @@ class Game {
       }
       this.eatCooldown = 0.9;
       this.inventory.consumeSelected();
-      this.player.eat(heldDef.food.hunger);
+      this.player.eat(heldDef.food.hunger, heldDef.food.heal || 0);
       this.sfx.eat();
       this.player.swing = 1;
       this.ui.refreshHotbar();
@@ -733,6 +772,25 @@ class Game {
       case 'furnace':
         this.openFurnace(hit);
         return true;
+      case 'chest':
+        this.openChest(hit);
+        return true;
+      case 'trapdoor': {
+        const newId = hit.id === B.TRAPDOOR_CLOSED ? B.TRAPDOOR_OPEN : B.TRAPDOOR_CLOSED;
+        this.world.setBlock(hit.x, hit.y, hit.z, newId);
+        this.sfx.door(newId === B.TRAPDOOR_OPEN);
+        return true;
+      }
+      case 'bed': {
+        const t = this.timeOfDay;
+        const isNight = t > 0.78 || t < 0.22;
+        if (!isNight) { this.ui.toastMsg('Du kan kun sove om natten'); return true; }
+        this.timeOfDay = 0.26;
+        this.player.health = this.player.maxHealth;
+        this.sfx.tone({ freq: 220, dur: 0.6, gain: 0.12, slideTo: 440 });
+        this.ui.toastMsg('Du sov til morgen');
+        return true;
+      }
       case 'door': {
         const newId = hit.id === B.DOOR_CLOSED ? B.DOOR_OPEN : B.DOOR_CLOSED;
         this.world.setBlock(hit.x, hit.y, hit.z, newId);
@@ -824,6 +882,9 @@ class Game {
       if (item.id === B.FURNACE) {
         this.world.furnaces.set(World.posKey(px, py, pz), createFurnaceState());
       }
+      if (item.id === B.CHEST) {
+        this.world.containers.set(World.posKey(px, py, pz), createContainer(item.id));
+      }
       this.inventory.consumeSelected();
       this.sfx.place();
       this.player.swing = 1;
@@ -856,6 +917,10 @@ class Game {
       this.sfx.pickup();
       this.ui.refreshHotbar();
       this.ui.toastMsg('+ ' + getItemDef(mob.def.drop.id).name);
+    }
+    if (this.player.mode === 'survival' && mob.def.drop2) {
+      this.inventory.addItem(mob.def.drop2.id, mob.def.drop2.count || 1);
+      this.ui.toastMsg('+ ' + getItemDef(mob.def.drop2.id).name);
     }
   }
 
@@ -1067,6 +1132,36 @@ class Game {
     this.furnaceOpen = null;
     this.state = 'playing';
     this.ui.closeFurnace();
+    this.ui.showHud(true);
+    this.requestLock();
+  }
+
+  openChest(hit) {
+    if (this.state !== 'playing') return;
+    this.state = 'chest';
+    this.chestOpen = World.posKey(hit.x, hit.y, hit.z);
+    this.keys = {};
+    this.mouseLeft = false;
+    this.mouseRight = false;
+    if (document.pointerLockElement) document.exitPointerLock();
+    this.ui.openChest();
+  }
+
+  chestState() {
+    return this.chestOpen ? this.world.containers.get(this.chestOpen) : null;
+  }
+
+  closeChest() {
+    if (this.state !== 'chest') return;
+    const cur = this.ui.cursorStack;
+    if (cur) {
+      const rest = this.inventory.addItem(cur.id, cur.count === Infinity ? 1 : cur.count);
+      if (rest > 0) this.ui.toastMsg('Inventory fuld — item tabt');
+      this.ui.cursorStack = null;
+    }
+    this.chestOpen = null;
+    this.state = 'playing';
+    this.ui.closeChest();
     this.ui.showHud(true);
     this.requestLock();
   }

@@ -11,6 +11,8 @@ export const B = {
   REDSTONE_BLOCK: 35, OBSIDIAN: 36, PORTAL: 37, END_PORTAL: 38,
   NETHERRACK: 39, SOUL_SAND: 40, LAVA: 41, END_STONE: 42, DRAGON_EGG: 43,
   FURNACE: 44, FURNACE_LIT: 45, DOOR_CLOSED: 46, DOOR_OPEN: 47, TNT: 48, TNT_LIT: 49,
+  CHEST: 50, LADDER: 51, FENCE: 52, TRAPDOOR_CLOSED: 53, TRAPDOOR_OPEN: 54,
+  STONE_BRICKS: 55, WOOL: 56, BED: 57,
 };
 
 // solid: kollision · opaque: culler nabo-flader & blokerer lys · liquid: væske-pass
@@ -45,7 +47,7 @@ def(B.STONE, 'Sten', { tiles: { top: 'stone' }, hardness: 2.2, drop: B.COBBLE, t
 def(B.COBBLE, 'Brosten', { tiles: { top: 'cobblestone' }, hardness: 2.2, toolKind: 'pickaxe', toolRequired: 'pickaxe' });
 def(B.SAND, 'Sand', { tiles: { top: 'sand' }, hardness: 0.5, toolKind: 'shovel' });
 def(B.LOG, 'Eg træstamme', { tiles: { top: 'log_top', side: 'log_side', bottom: 'log_top' }, hardness: 1.8, toolKind: 'axe' });
-def(B.LEAVES, 'Blade', { tiles: { top: 'leaves' }, hardness: 0.25, drop: 0, opaque: false, lightAtten: 2, dropAlt: { id: 134, chance: 0.08 } });
+def(B.LEAVES, 'Blade', { tiles: { top: 'leaves' }, hardness: 0.25, drop: 0, opaque: false, lightAtten: 2, dropAlt: { id: 134, chance: 0.08 }, dropAlts: [{ id: 137, chance: 0.12 }] });
 def(B.WATER, 'Vand', {
   tiles: { top: 'water' }, solid: false, opaque: false, aoSolid: false, liquid: true, pass: 'water',
   lightAtten: 3, hardness: Infinity, drop: 0, targetable: false,
@@ -170,6 +172,34 @@ def(B.TNT_LIT, 'TNT (antændt)', {
   emissive: true, lightEmit: 8, placeable: false,
 });
 
+// ---- Nye blokke (crafting-udvidelse) ----
+def(B.CHEST, 'Kiste', {
+  tiles: { top: 'chest_top', side: 'chest_side', bottom: 'chest_top' },
+  hardness: 2.5, toolKind: 'axe', interactive: 'chest', drop: B.CHEST,
+});
+def(B.LADDER, 'Stige', {
+  tiles: { top: 'ladder' }, hardness: 0.4, solid: false, opaque: false, aoSolid: false,
+  renderType: 'post', needsSupport: true, toolKind: 'axe', drop: B.LADDER, climbable: true,
+});
+def(B.FENCE, 'Hegn', {
+  tiles: { top: 'fence' }, hardness: 2, toolKind: 'axe', renderType: 'post', drop: B.FENCE,
+});
+def(B.TRAPDOOR_CLOSED, 'Lemm', {
+  tiles: { top: 'trapdoor' }, hardness: 3, toolKind: 'axe', interactive: 'trapdoor', drop: B.TRAPDOOR_CLOSED,
+});
+def(B.TRAPDOOR_OPEN, 'Lemm (åben)', {
+  tiles: { top: 'trapdoor' }, hardness: 3, toolKind: 'axe', interactive: 'trapdoor',
+  drop: B.TRAPDOOR_CLOSED, solid: false, opaque: false, aoSolid: false, placeable: false,
+});
+def(B.STONE_BRICKS, 'Sten-mursten', {
+  tiles: { top: 'stone_bricks' }, hardness: 2.2, toolKind: 'pickaxe', toolRequired: 'pickaxe', drop: B.STONE_BRICKS,
+});
+def(B.WOOL, 'Uld', { tiles: { top: 'wool' }, hardness: 0.8, drop: B.WOOL });
+def(B.BED, 'Seng', {
+  tiles: { top: 'bed_top', side: 'bed_side', bottom: 'planks' },
+  hardness: 1, toolKind: 'axe', interactive: 'bed', drop: B.BED,
+});
+
 export const MAX_BLOCK_ID = BLOCKS.length - 1;
 
 // Alle blokke der kan ligge i kreativ-inventory
@@ -180,6 +210,7 @@ export const CREATIVE_BLOCKS = [
   B.CRAFTING_TABLE, B.TORCH, B.REDSTONE_TORCH_ON, B.LEVER_OFF, B.BUTTON,
   B.REDSTONE_LAMP, B.REDSTONE_BLOCK, B.OBSIDIAN, B.NETHERRACK, B.SOUL_SAND,
   B.LAVA, B.WATER, B.END_STONE, B.DRAGON_EGG, B.FURNACE, B.DOOR_CLOSED, B.TNT,
+  B.CHEST, B.LADDER, B.FENCE, B.TRAPDOOR_CLOSED, B.STONE_BRICKS, B.WOOL, B.BED,
 ];
 
 // Redstone-komponenter (registreres i world.redstoneComponents)

@@ -7,6 +7,12 @@ import { BLOCKS, B, isRedstoneComponent, REDSTONE_IDS } from './blocks.js';
 import { recomputeRedstone } from './redstone.js';
 import { createFurnaceState, serializeFurnace, deserializeFurnace } from './furnace.js';
 
+// Container-blokke: blok-id -> antal slots (kiste 27; crafter/hopper tilføjes i batch 4)
+export const CONTAINER_SIZES = { [B.CHEST]: 27 };
+export function createContainer(blockId) {
+  return { kind: 'chest', blockId, slots: new Array(CONTAINER_SIZES[blockId] || 27).fill(null) };
+}
+
 const DIRS6 = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]];
 
 export class World {
@@ -26,6 +32,7 @@ export class World {
     this.redstoneTimer = 0;
     this.deferLight = false;   // batch-tilstand: udsæt lys-genberegning (bruges ved portal-byg m.m.)
     this.furnaces = new Map();         // "x,y,z" -> ovn-tilstand (input/fuel/output/burn/cook)
+    this.containers = new Map();       // "x,y,z" -> { kind, blockId, slots: [...] } (kiste m.m.)
   }
 
   static key(cx, cz) { return (cx + 32768) * 65536 + (cz + 32768); }
@@ -57,6 +64,10 @@ export class World {
           if (id === B.FURNACE || id === B.FURNACE_LIT) {
             const fk = World.posKey(cx * CHUNK + x, y, cz * CHUNK + z);
             if (!this.furnaces.has(fk)) this.furnaces.set(fk, createFurnaceState());
+          }
+          if (CONTAINER_SIZES[id]) {
+            const ck = World.posKey(cx * CHUNK + x, y, cz * CHUNK + z);
+            if (!this.containers.has(ck)) this.containers.set(ck, createContainer(id));
           }
         }
     computeLight(chunk);
@@ -418,6 +429,25 @@ export class World {
     if (!obj) return;
     for (const [key, o] of Object.entries(obj)) {
       this.furnaces.set(key, deserializeFurnace(o));
+    }
+  }
+
+  serializeContainers() {
+    const out = {};
+    for (const [key, c] of this.containers) {
+      out[key] = {
+        kind: c.kind, blockId: c.blockId,
+        slots: c.slots.map(s => s ? { id: s.id, count: s.count === Infinity ? -1 : s.count, ...(s.dur != null ? { dur: s.dur } : {}) } : null),
+      };
+    }
+    return out;
+  }
+
+  loadContainers(obj) {
+    if (!obj) return;
+    for (const [key, o] of Object.entries(obj)) {
+      const slots = (o.slots || []).map(s => s ? { id: s.id, count: s.count === -1 ? Infinity : s.count, ...(s.dur != null ? { dur: s.dur } : {}) } : null);
+      this.containers.set(key, { kind: o.kind || 'chest', blockId: o.blockId || B.CHEST, slots });
     }
   }
 

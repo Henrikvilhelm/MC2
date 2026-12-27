@@ -57,6 +57,26 @@ shapeless([B.REDSTONE_BLOCK], I.REDSTONE_DUST, 9);
 // ---- End ----
 shapeless([I.ENDER_PEARL, I.REDSTONE_DUST], I.EYE_OF_ENDER);
 
+// ---- Byggeblokke & decoration (nye) ----
+shaped(['SS', 'SS'], { S: B.SAND }, B.SANDSTONE);
+shaped(['SS', 'SS'], { S: B.STONE }, B.STONE_BRICKS, 4);
+shapeless([B.SNOW], I.SNOWBALL, 4);
+shaped(['SS', 'SS'], { S: I.SNOWBALL }, B.SNOW);
+shaped(['PPP', 'P.P', 'PPP'], { P: B.PLANKS }, B.CHEST);
+shaped(['S.S', 'SSS', 'S.S'], { S: I.STICK }, B.LADDER, 3);
+shaped(['PSP', 'PSP'], { P: B.PLANKS, S: I.STICK }, B.FENCE, 3);
+shaped(['PPP', 'PPP'], { P: B.PLANKS }, B.TRAPDOOR_CLOSED, 2);
+shapeless([I.STRING, I.STRING, I.STRING, I.STRING], B.WOOL);
+shaped(['WWW', 'PPP'], { W: B.WOOL, P: B.PLANKS }, B.BED);
+
+// ---- Combat & værktøj (nye) ----
+shaped(['.S$', 'S.$', '.S$'], { S: I.STICK, $: I.STRING }, I.BOW);
+shaped(['F', 'S', 'E'], { F: I.FLINT, S: I.STICK, E: I.FEATHER }, I.ARROW, 4);
+shaped(['.I.', 'IRI', '.I.'], { I: I.IRON_INGOT, R: I.REDSTONE_DUST }, I.COMPASS);
+shaped(['.G.', 'GRG', '.G.'], { G: I.GOLD_INGOT, R: I.REDSTONE_DUST }, I.CLOCK);
+shaped(['GGG', 'GAG', 'GGG'], { G: I.GOLD_INGOT, A: I.APPLE }, I.GOLDEN_APPLE);
+shaped(['.I', 'I.'], { I: I.IRON_INGOT }, I.SHEARS);
+
 // ---- Smelting (ovn) ----
 // SMELTING[inputId] = { result, count } · FUELS[id] = brændetid i sekunder
 export const SMELTING = {
@@ -69,6 +89,7 @@ export const SMELTING = {
   [I.RAW_PORKCHOP]: { result: I.COOKED_PORKCHOP, count: 1 },
   [I.RAW_CHICKEN]: { result: I.COOKED_CHICKEN, count: 1 },
   [I.RAW_MUTTON]: { result: I.COOKED_MUTTON, count: 1 },
+  [I.ROTTEN_FLESH]: { result: I.LEATHER, count: 1 },
 };
 
 export const FUELS = {
@@ -77,6 +98,9 @@ export const FUELS = {
   [B.LOG]: 15,
   [I.STICK]: 5,
   [B.CRAFTING_TABLE]: 15,
+  [B.LADDER]: 15, [B.FENCE]: 15, [B.TRAPDOOR_CLOSED]: 15, [B.DOOR_CLOSED]: 10,
+  [B.WOOL]: 3, [B.BED]: 10, [I.BOW]: 10,
+  [I.WOOD_PICKAXE]: 10, [I.WOOD_AXE]: 10, [I.WOOD_SHOVEL]: 10, [I.WOOD_SWORD]: 10,
 };
 
 export const COOK_TIME = 6; // sekunder pr. item
@@ -134,11 +158,15 @@ export function matchRecipe(grid, width) {
     if (r.type === 'shaped') {
       const pc = patternCells(r);
       if (!pc || pc.length !== h || pc[0].length !== w) continue;
-      let ok = true;
-      for (let y = 0; y < h && ok; y++)
-        for (let x = 0; x < w && ok; x++)
-          if (cells[y][x] !== pc[y][x]) ok = false;
-      if (ok) return r;
+      // Shaped recipes må spejles horisontalt (som i MC) — prøv begge varianter
+      const mirrored = pc.map(row => [...row].reverse());
+      for (const variant of [pc, mirrored]) {
+        let ok = true;
+        for (let y = 0; y < h && ok; y++)
+          for (let x = 0; x < w && ok; x++)
+            if (cells[y][x] !== variant[y][x]) ok = false;
+        if (ok) return r;
+      }
     } else {
       // shapeless: multiset-sammenligning
       const have = [];

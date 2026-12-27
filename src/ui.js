@@ -38,13 +38,13 @@ const SPLASHES = [
 
 // Kreative inventory-faner (som MC's creative tabs)
 const CREATIVE_TABS = [
-  { name: 'Byggeblokke', icon: B.GRASS, ids: [B.GRASS, B.DIRT, B.STONE, B.COBBLE, B.SAND, B.SANDSTONE, B.GRAVEL, B.LOG, B.PLANKS, B.GLASS, B.BRICKS, B.SNOW, B.SNOW_GRASS, B.CACTUS, B.BEDROCK, B.GLOWSTONE] },
-  { name: 'Malm & decoration', icon: B.CRAFTING_TABLE, ids: [B.COAL_ORE, B.IRON_ORE, B.GOLD_ORE, B.DIAMOND_ORE, B.LEAVES, B.CRAFTING_TABLE, B.FURNACE, B.DOOR_CLOSED, B.TORCH] },
+  { name: 'Byggeblokke', icon: B.GRASS, ids: [B.GRASS, B.DIRT, B.STONE, B.COBBLE, B.SAND, B.SANDSTONE, B.GRAVEL, B.LOG, B.PLANKS, B.GLASS, B.BRICKS, B.SNOW, B.SNOW_GRASS, B.CACTUS, B.BEDROCK, B.GLOWSTONE, B.STONE_BRICKS, B.WOOL] },
+  { name: 'Malm & decoration', icon: B.CRAFTING_TABLE, ids: [B.COAL_ORE, B.IRON_ORE, B.GOLD_ORE, B.DIAMOND_ORE, B.LEAVES, B.CRAFTING_TABLE, B.FURNACE, B.DOOR_CLOSED, B.TORCH, B.CHEST, B.LADDER, B.FENCE, B.TRAPDOOR_CLOSED, B.BED] },
   { name: 'Redstone', icon: B.REDSTONE_BLOCK, ids: [B.REDSTONE_ORE, B.REDSTONE_TORCH_ON, B.LEVER_OFF, B.BUTTON, B.REDSTONE_LAMP, B.REDSTONE_BLOCK, B.TNT, I.REDSTONE_DUST] },
   { name: 'Dimensioner', icon: B.OBSIDIAN, ids: [B.OBSIDIAN, B.NETHERRACK, B.SOUL_SAND, B.LAVA, B.WATER, B.END_STONE, B.DRAGON_EGG, I.ENDER_PEARL, I.EYE_OF_ENDER] },
-  { name: 'Værktøj', icon: I.DIAMOND_PICKAXE, ids: [I.WOOD_PICKAXE, I.STONE_PICKAXE, I.IRON_PICKAXE, I.DIAMOND_PICKAXE, I.WOOD_AXE, I.STONE_AXE, I.IRON_AXE, I.DIAMOND_AXE, I.WOOD_SHOVEL, I.STONE_SHOVEL, I.IRON_SHOVEL, I.DIAMOND_SHOVEL, I.WOOD_SWORD, I.STONE_SWORD, I.IRON_SWORD, I.DIAMOND_SWORD, I.FLINT_STEEL] },
-  { name: 'Mad', icon: I.COOKED_BEEF, ids: [I.RAW_BEEF, I.COOKED_BEEF, I.RAW_PORKCHOP, I.COOKED_PORKCHOP, I.RAW_CHICKEN, I.COOKED_CHICKEN, I.RAW_MUTTON, I.COOKED_MUTTON, I.APPLE, I.ROTTEN_FLESH] },
-  { name: 'Diverse', icon: I.DIAMOND, ids: [I.STICK, I.COAL, I.IRON_INGOT, I.GOLD_INGOT, I.DIAMOND, I.FLINT, I.MAGMA_CREAM] },
+  { name: 'Værktøj', icon: I.DIAMOND_PICKAXE, ids: [I.WOOD_PICKAXE, I.STONE_PICKAXE, I.IRON_PICKAXE, I.DIAMOND_PICKAXE, I.WOOD_AXE, I.STONE_AXE, I.IRON_AXE, I.DIAMOND_AXE, I.WOOD_SHOVEL, I.STONE_SHOVEL, I.IRON_SHOVEL, I.DIAMOND_SHOVEL, I.WOOD_SWORD, I.STONE_SWORD, I.IRON_SWORD, I.DIAMOND_SWORD, I.FLINT_STEEL, I.SHEARS, I.BOW, I.ARROW, I.CLOCK, I.COMPASS] },
+  { name: 'Mad', icon: I.COOKED_BEEF, ids: [I.RAW_BEEF, I.COOKED_BEEF, I.RAW_PORKCHOP, I.COOKED_PORKCHOP, I.RAW_CHICKEN, I.COOKED_CHICKEN, I.RAW_MUTTON, I.COOKED_MUTTON, I.APPLE, I.ROTTEN_FLESH, I.GOLDEN_APPLE] },
+  { name: 'Diverse', icon: I.DIAMOND, ids: [I.STICK, I.COAL, I.IRON_INGOT, I.GOLD_INGOT, I.DIAMOND, I.FLINT, I.MAGMA_CREAM, I.STRING, I.FEATHER, I.LEATHER, I.SNOWBALL] },
 ];
 
 export class UI {
@@ -701,6 +701,71 @@ export class UI {
     document.getElementById('furnace').classList.add('hidden');
     this.showHud(true);
     this.refreshHotbar();
+  }
+
+  // ---- Kiste-overlay ----
+  openChest() {
+    this.cursorStack = null;
+    this.cursorEl.style.display = 'none';
+    this.buildChest();
+    document.getElementById('chest').classList.remove('hidden');
+    this.showHud(false);
+  }
+
+  closeChest() {
+    this.cursorEl.style.display = 'none';
+    document.getElementById('chest').classList.add('hidden');
+    this.showHud(true);
+    this.refreshHotbar();
+  }
+
+  buildChest() {
+    const game = this.game;
+    const c = game.chestState();
+    const body = document.getElementById('chest-body');
+    if (!c || !body) return;
+    body.innerHTML = '';
+    const lbl = document.createElement('div');
+    lbl.className = 'inv-label';
+    lbl.textContent = 'Kiste';
+    body.appendChild(lbl);
+    const grid = document.createElement('div');
+    grid.className = 'inv-grid';
+    grid.style.gridTemplateColumns = 'repeat(9, 52px)';
+    for (let i = 0; i < c.slots.length; i++) {
+      grid.appendChild(this.makeSlotEl(c.slots[i], () => {
+        this.slotClick(c.slots, i, () => this.buildChest());
+      }));
+    }
+    body.appendChild(grid);
+    const inv = game.inventory;
+    const lbl2 = document.createElement('div');
+    lbl2.className = 'inv-label';
+    lbl2.style.marginTop = '14px';
+    lbl2.textContent = 'Inventory';
+    body.appendChild(lbl2);
+    const storageGrid = document.createElement('div');
+    storageGrid.className = 'inv-grid';
+    storageGrid.style.gridTemplateColumns = 'repeat(9, 52px)';
+    for (let i = 0; i < STORAGE_SIZE; i++) {
+      storageGrid.appendChild(this.makeSlotEl(inv.storage[i], () => {
+        this.slotClick(inv.storage, i, () => this.buildChest());
+      }));
+    }
+    const hotbarRow = document.createElement('div');
+    hotbarRow.className = 'inv-grid';
+    hotbarRow.style.marginTop = '6px';
+    hotbarRow.style.gridTemplateColumns = 'repeat(9, 52px)';
+    for (let i = 0; i < HOTBAR_SIZE; i++) {
+      const el = this.makeSlotEl(inv.hotbar[i], () => {
+        this.slotClick(inv.hotbar, i, () => this.buildChest());
+      });
+      if (i === inv.selected) el.classList.add('selected');
+      hotbarRow.appendChild(el);
+    }
+    body.appendChild(storageGrid);
+    body.appendChild(hotbarRow);
+    this.updateCursorEl();
   }
 
   buildFurnace() {
