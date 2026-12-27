@@ -94,6 +94,27 @@ const PAINTERS = {
     p.rect(6, 1, 7, 3, C(220, 150, 150)); p.rect(8, 1, 9, 3, C(220, 150, 150));
   },
   bat: (p) => { p.fill(C(72, 56, 88)); p.vary(0.08); p.speckle(null, 20, [C(52, 40, 64), C(96, 76, 112)]); },
+  slime: (p) => {
+    p.fill(C(110, 200, 110)); p.vary(0.08);
+    p.blob(5, 5, 2.5, C(150, 230, 150)); p.blob(11, 10, 2, C(150, 230, 150));
+    p.speckle(null, 15, [C(90, 170, 90)]);
+  },
+  slime_face: (p) => {
+    p.fill(C(110, 200, 110)); p.vary(0.08);
+    p.rect(3, 5, 5, 7, C(30, 60, 30)); p.rect(10, 5, 12, 7, C(30, 60, 30));
+    p.rect(5, 10, 10, 11, C(30, 60, 30));
+  },
+  skeleton: (p) => {
+    p.fill(C(190, 190, 190)); p.vary(0.05);
+    for (let y = 3; y < 14; y += 3) p.rect(2, y, 13, y, C(140, 140, 140));
+    p.rect(7, 0, 8, 15, C(160, 160, 160));
+  },
+  skeleton_face: (p) => {
+    p.fill(C(200, 200, 200)); p.vary(0.05);
+    p.rect(3, 4, 5, 7, C(40, 40, 40)); p.rect(10, 4, 12, 7, C(40, 40, 40));
+    p.rect(7, 8, 8, 9, C(120, 120, 120));
+    for (let x = 4; x < 12; x += 2) p.rect(x, 11, x, 13, C(120, 120, 120));
+  },
   // ---- Nye blok-teksturer (crafting-udvidelse) ----
   repeater_off: (p) => {
     p.fill(C(150, 150, 150)); p.vary(0.06);

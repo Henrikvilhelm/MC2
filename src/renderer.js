@@ -1014,6 +1014,7 @@ export class Renderer {
         const base = mat4.create();
         mat4.translate(base, base, mob.pos[0], mob.pos[1], mob.pos[2]);
         mat4.rotateY(base, base, mob.yaw);
+        if (mob.scale && mob.scale !== 1) mat4.scale(base, base, mob.scale, mob.scale, mob.scale);
         for (let pi = 0; pi < mob.def.parts.length; pi++) {
           const part = mob.def.parts[pi];
           const mesh = this.getMobMesh(mob.type, pi, part);
@@ -1038,6 +1039,43 @@ export class Renderer {
         }
       }
       gl.uniform1f(cup.uniforms.uHurt, 0);
+      gl.uniform1f(cup.uniforms.uFogEnabled, 0);
+    }
+
+    // --- Projektiler (pile og ildkugler) ---
+    if (game.projectiles && game.projectiles.length) {
+      const cup = this.cubeProg;
+      gl.useProgram(cup.prog);
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, this.atlasTex);
+      gl.uniform1i(cup.uniforms.uAtlas, 0);
+      gl.uniformMatrix4fv(cup.uniforms.uViewProj, false, this.viewProj);
+      gl.uniform1f(cup.uniforms.uFogEnabled, 1);
+      gl.uniform3fv(cup.uniforms.uFogColor, fogColor);
+      gl.uniform1f(cup.uniforms.uFogNear, fogNear);
+      gl.uniform1f(cup.uniforms.uFogFar, fogFar);
+      gl.uniform3fv(cup.uniforms.uCamPos, camPos);
+      gl.uniform1f(cup.uniforms.uAlpha, 1);
+      gl.disable(gl.BLEND);
+      gl.depthMask(true);
+      for (const p of game.projectiles) {
+        const isFire = p.kind === 'fireball';
+        const mesh = this.getMobMesh(isFire ? 'proj_fire' : 'proj_arrow', 0, { tile: isFire ? 'glowstone' : 'planks' });
+        const speed = Math.hypot(p.vel[0], p.vel[1], p.vel[2]) || 1;
+        const yaw = Math.atan2(p.vel[0], p.vel[2]);
+        const pitch = Math.asin(Math.max(-1, Math.min(1, p.vel[1] / speed)));
+        const m = mat4.create();
+        mat4.translate(m, m, p.pos[0], p.pos[1], p.pos[2]);
+        mat4.rotateY(m, m, yaw);
+        mat4.rotateX(m, m, -pitch);
+        if (isFire) mat4.scale(m, m, 0.35, 0.35, 0.35);
+        else mat4.scale(m, m, 0.06, 0.06, 0.7);
+        gl.uniform1f(cup.uniforms.uBrightness, isFire ? 1.6 : 0.9);
+        gl.uniform1f(cup.uniforms.uHurt, 0);
+        gl.uniformMatrix4fv(cup.uniforms.uModel, false, m);
+        gl.bindVertexArray(mesh.vao);
+        gl.drawElements(gl.TRIANGLES, mesh.count, gl.UNSIGNED_SHORT, 0);
+      }
       gl.uniform1f(cup.uniforms.uFogEnabled, 0);
     }
 

@@ -1,5 +1,7 @@
 // inventory.js — hotbar (9) + lager (27), stakke op til 64, kreativ = uendelig
 
+import { toolMaxDur } from './items.js';
+
 export const HOTBAR_SIZE = 9;
 export const STORAGE_SIZE = 27;
 export const MAX_STACK = 64;
@@ -49,7 +51,10 @@ export class Inventory {
       for (let i = 0; i < arr.length && remaining > 0; i++) {
         if (!arr[i]) {
           const add = Math.min(MAX_STACK, remaining);
-          arr[i] = { id, count: add }; remaining -= add;
+          arr[i] = { id, count: add };
+          const maxDur = toolMaxDur(id);
+          if (maxDur > 0) arr[i].dur = maxDur; // nye værktøjer starter med fuld holdbarhed
+          remaining -= add;
         }
       }
     }

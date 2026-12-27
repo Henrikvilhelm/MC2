@@ -139,6 +139,8 @@ const EGG_TYPES = [
   ['WOLF', 'wolf', 'Ulv', '#8c8c94', '#e0e0e8'],
   ['RABBIT', 'rabbit', 'Kanin', '#a88460', '#f0e0d0'],
   ['BAT', 'bat', 'Flagermus', '#483858', '#2a2038'],
+  ['SLIME', 'slime', 'Slime', '#7ec850', '#3a7a2a'],
+  ['SKELETON', 'skeleton', 'Skelet', '#c8c8c8', '#4a4a4a'],
 ];
 let nextEggId = 166;
 for (const [key, type, name, col, spot] of EGG_TYPES) {

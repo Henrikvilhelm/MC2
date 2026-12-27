@@ -143,6 +143,24 @@ export const MOB_TYPES = {
       { off: [0.3, 0.25, 0], size: [0.42, 0.05, 0.25], tile: 'bat', leg: 1 },
     ],
   },
+  slime: {
+    name: 'Slime', width: 0.9, height: 0.9, health: 12, speed: 1.8, passive: false,
+    parts: [
+      { off: [0, 0.45, 0], size: [0.9, 0.9, 0.9], tile: 'slime', faceTile: 'slime_face' },
+    ],
+  },
+  skeleton: {
+    name: 'Skelet', width: 0.6, height: 1.8, health: 20, speed: 2.0, passive: false,
+    drop: { id: 164, count: 2 }, // ben
+    parts: [
+      { off: [0, 1.0, 0], size: [0.4, 0.7, 0.25], tile: 'skeleton' },
+      { off: [0, 1.55, 0], size: [0.4, 0.4, 0.4], tile: 'skeleton_face' },
+      { off: [-0.28, 1.15, 0], size: [0.12, 0.6, 0.12], tile: 'skeleton', arm: true },
+      { off: [0.28, 1.15, 0], size: [0.12, 0.6, 0.12], tile: 'skeleton', arm: true },
+      { off: [-0.12, 0.35, 0], size: [0.14, 0.7, 0.14], tile: 'skeleton', leg: 0 },
+      { off: [0.12, 0.35, 0], size: [0.14, 0.7, 0.14], tile: 'skeleton', leg: 1 },
+    ],
+  },
 };
 
 // Ray mod AABB (slab-metoden). Returnerer t (afstand) eller null.
@@ -192,10 +210,11 @@ export class Mob {
   }
 
   aabb() {
-    const w = this.def.width / 2;
+    const w = this.def.width / 2 * this.scale;
+    const h = this.def.height * this.scale;
     return {
       min: [this.pos[0] - w, this.pos[1], this.pos[2] - w],
-      max: [this.pos[0] + w, this.pos[1] + this.def.height, this.pos[2] + w],
+      max: [this.pos[0] + w, this.pos[1] + h, this.pos[2] + w],
     };
   }
 
@@ -203,7 +222,7 @@ export class Mob {
     const d = this.vel[axis] * dt;
     if (d === 0) return;
     this.pos[axis] += d;
-    const w = this.def.width / 2, h = this.def.height;
+    const w = this.def.width / 2 * this.scale, h = this.def.height * this.scale;
     const EPS = 0.0001;
     let minX = Math.floor(this.pos[0] - w), maxX = Math.floor(this.pos[0] + w);
     let minY = Math.floor(this.pos[1]), maxY = Math.floor(this.pos[1] + h);
@@ -414,8 +433,8 @@ export class Mob {
         this.vel[0] = Math.sin(this.yaw) * speed;
         this.vel[2] = -Math.cos(this.yaw) * speed;
       }
-    } else if (this.type === 'magma') {
-      // Magma-kube: hopper efter spilleren og angriber ved kontakt
+    } else if (this.type === 'magma' || this.type === 'slime') {
+      // Magma-kube/slime: hopper efter spilleren og angriber ved kontakt
       const dx = player.pos[0] - this.pos[0], dz = player.pos[2] - this.pos[2];
       const dist = Math.hypot(dx, dz);
       this.hopTimer = (this.hopTimer || 0) - dt;
@@ -429,7 +448,7 @@ export class Mob {
         }
         if (dist < 1.7 && this.attackCd <= 0 && Math.abs(player.pos[1] - this.pos[1]) < 2.2) {
           this.attackCd = 1.0;
-          player.damage(3, 'magma');
+          player.damage(this.type === 'magma' ? 3 : 2, this.type);
           player.vel[1] = Math.max(player.vel[1], 5);
         }
       } else {
@@ -439,6 +458,50 @@ export class Mob {
           this.vel[1] = 6;
           this.yaw = Math.random() * Math.PI * 2;
         }
+      }
+    } else if (this.type === 'skeleton') {
+      // Skelet: brænder i dagslys, holder afstand og skyder pile
+      if (day > 0.55 && game.dim === 'overworld') {
+        this.health -= dt * 5;
+        this.hurtTime = Math.max(this.hurtTime, 0.1);
+        if (this.health <= 0) {
+          this.dead = true;
+          if (game.onMobDeath) game.onMobDeath(this);
+          return;
+        }
+      }
+      const dx = player.pos[0] - this.pos[0], dz = player.pos[2] - this.pos[2];
+      const dist = Math.hypot(dx, dz);
+      this.shootTimer = (this.shootTimer ?? (1 + Math.random() * 2)) - dt;
+      if (dist < 16 && dist > 0.01 && day < 0.6) {
+        this.yaw = Math.atan2(dx, -dz);
+        if (dist < 5) {
+          this.vel[0] = -Math.sin(this.yaw) * this.def.speed * 0.6;
+          this.vel[2] = Math.cos(this.yaw) * this.def.speed * 0.6;
+        } else if (dist > 10) {
+          this.vel[0] = Math.sin(this.yaw) * this.def.speed;
+          this.vel[2] = -Math.cos(this.yaw) * this.def.speed;
+        } else { this.vel[0] = 0; this.vel[2] = 0; }
+        // Skyd pil kun med frit sigte
+        if (this.shootTimer <= 0 && game.spawnProjectile) {
+          const eye = [this.pos[0], this.pos[1] + 1.5, this.pos[2]];
+          const tx = player.pos[0] - eye[0], ty = (player.pos[1] + 1.2) - eye[1], tz = player.pos[2] - eye[2];
+          const len = Math.hypot(tx, ty, tz) || 1;
+          const dir = [tx / len, ty / len, tz / len];
+          const hit = game.world.raycast(eye, dir, len + 1);
+          if (!hit || hit.t >= len - 0.5) {
+            this.shootTimer = 2 + Math.random() * 1.5;
+            game.spawnProjectile('arrow', eye, [player.pos[0], player.pos[1] + 1.2, player.pos[2]], false);
+            if (game.sfx) game.sfx.tone({ freq: 800, dur: 0.08, gain: 0.05, slideTo: 400 });
+          } else {
+            this.shootTimer = 0.5;
+          }
+        }
+      } else {
+        this.wanderTimer -= dt;
+        if (this.wanderTimer <= 0) { this.wanderTimer = 3 + Math.random() * 3; this.yaw = Math.random() * Math.PI * 2; }
+        this.vel[0] = Math.sin(this.yaw) * this.def.speed * 0.35;
+        this.vel[2] = -Math.cos(this.yaw) * this.def.speed * 0.35;
       }
     } else {
       // Zombie: brænder i dagslys
@@ -560,6 +623,19 @@ export class Mob {
       this.vel[1] = Math.max(this.vel[1], 4.5);
     }
     if (this.health <= 0) {
+      // Slime deler sig i to mindre ved død (indtil mindste størrelse)
+      if (this.type === 'slime' && this.scale > 0.4 && game.mobs) {
+        const childScale = this.scale * 0.55;
+        for (let i = 0; i < 2; i++) {
+          const child = new Mob('slime',
+            this.pos[0] + (Math.random() - 0.5) * 0.8,
+            this.pos[1] + 0.1,
+            this.pos[2] + (Math.random() - 0.5) * 0.8);
+          child.scale = childScale;
+          child.health = Math.max(1, Math.round(this.def.health * childScale));
+          game.mobs.mobs.push(child);
+        }
+      }
       this.dead = true;
       if (game.onMobDeath) game.onMobDeath(this);
     }
@@ -626,6 +702,8 @@ export class MobManager {
     const wolfCount = count(m => m.type === 'wolf', 48);
     const rabbitCount = count(m => m.type === 'rabbit', 48);
     const batCount = count(m => m.type === 'bat', 40);
+    const skeletonCount = count(m => m.type === 'skeleton', 40);
+    const slimeCount = count(m => m.type === 'slime', 40);
 
     // Kandidater med vægte afhængig af dimension, tid og lys
     const candidates = [];
@@ -640,6 +718,8 @@ export class MobManager {
         if (creeperCount < 3) candidates.push(['creeper', 3]);
         if (spiderCount < 3) candidates.push(['spider', 3]);
         if (batCount < 4) candidates.push(['bat', 2]);
+        if (skeletonCount < 4) candidates.push(['skeleton', 3]);
+        if (slimeCount < 2) candidates.push(['slime', 1]);
         if (enderCount < 1) candidates.push(['enderman', 1]);
       }
     } else if (dim === 'end') {
@@ -679,7 +759,7 @@ export class MobManager {
         this.mobs.push(new Mob('enderman', wx + 0.5, sy + 1.02, wz + 0.5));
         return;
       }
-      if (type === 'zombie' || type === 'creeper' || type === 'spider' || type === 'bat') {
+      if (type === 'zombie' || type === 'creeper' || type === 'spider' || type === 'bat' || type === 'skeleton' || type === 'slime') {
         if (badGround) continue;
         if (light > 7) continue; // kun i mørke
         if (type === 'bat' && light > 4) continue; // flagermus kræver ekstra mørke

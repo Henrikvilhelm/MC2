@@ -80,6 +80,8 @@ class Game {
     this.unlockTimer = 0;
     this.furnaceOpen = null;      // posKey på åben ovn (state 'furnace')
     this.chestOpen = null;        // posKey på åben kiste (state 'chest')
+    this.projectiles = [];        // pile/ildkugler i flugt
+    this.bowCooldown = 0;
     this.eatCooldown = 0;
     this.furnaceUiTimer = 0;
     this.weather = { mode: 'clear', timer: 90 + Math.random() * 120, intensity: 0, thunderTimer: 15 + Math.random() * 20 };
@@ -162,6 +164,7 @@ class Game {
     this.pendingEdits = (save && save.edits) || null;
     this.pendingFurnaces = (save && save.furnaces) || null;
     this.pendingContainers = (save && save.containers) || null;
+    this.projectiles = [];
     this.dim = (save && save.dim) || 'overworld';
     this.dimPositions = (save && save.dimPositions) || {};
     this.world = this.getOrCreateWorld(this.dim);
@@ -795,6 +798,22 @@ class Game {
       this.ui.refreshHunger();
       return;
     }
+    // Bue: højreklik skyder en pil (kræver pile i inventory)
+    if (heldDef && heldDef.tool && heldDef.tool.kind === 'bow' && !this.targetMob) {
+      if (this.bowCooldown > 0) return;
+      if (this.inventory.countItem(I.ARROW) <= 0) { this.ui.toastMsg('Du har ingen pile'); return; }
+      this.bowCooldown = 0.7;
+      this.inventory.removeItem(I.ARROW, 1);
+      const eye = this.player.getEye();
+      const dir = this.player.getLookDir();
+      const from = [eye[0] + dir[0] * 0.5, eye[1] + dir[1] * 0.5 - 0.1, eye[2] + dir[2] * 0.5];
+      const to = [eye[0] + dir[0] * 30, eye[1] + dir[1] * 30, eye[2] + dir[2] * 30];
+      this.spawnProjectile('arrow', from, to, true);
+      this.slideDur(held);
+      this.sfx.tone({ freq: 900, dur: 0.1, gain: 0.08, slideTo: 300 });
+      this.player.swing = 1;
+      return;
+    }
     if (!hit || this.targetMob || !this.inventory) return;
     this.placeBlock();
   }
@@ -973,6 +992,11 @@ class Game {
     if (this.player.mode === 'survival' && mob.def.drop2) {
       this.inventory.addItem(mob.def.drop2.id, mob.def.drop2.count || 1);
       this.ui.toastMsg('+ ' + getItemDef(mob.def.drop2.id).name);
+    }
+    // Lille slime dropper slimeball
+    if (this.player.mode === 'survival' && mob.type === 'slime' && mob.scale <= 0.4) {
+      this.inventory.addItem(I.SLIMEBALL, 1);
+      this.ui.toastMsg('+ Slimeball');
     }
   }
 
@@ -1385,6 +1409,67 @@ class Game {
     }
   }
 
+  // Affyr et projektil ('arrow' | 'fireball') fra from mod to
+  spawnProjectile(kind, from, to, fromPlayer) {
+    const dx = to[0] - from[0], dy = to[1] - from[1], dz = to[2] - from[2];
+    const len = Math.hypot(dx, dy, dz) || 1;
+    const speed = kind === 'fireball' ? 8 : 22;
+    this.projectiles.push({
+      kind, fromPlayer,
+      pos: [from[0], from[1], from[2]],
+      vel: [dx / len * speed, dy / len * speed, dz / len * speed],
+      life: 5,
+      damage: kind === 'arrow' ? 5 : 6,
+    });
+  }
+
+  updateProjectiles(dt) {
+    if (!this.projectiles || !this.projectiles.length || !this.world) return;
+    const w = this.world;
+    for (let i = this.projectiles.length - 1; i >= 0; i--) {
+      const p = this.projectiles[i];
+      p.life -= dt;
+      if (p.life <= 0) { this.projectiles.splice(i, 1); continue; }
+      if (p.kind === 'arrow') p.vel[1] -= 9 * dt; // tyngdekraft på pile
+      const steps = Math.max(1, Math.ceil(Math.hypot(p.vel[0], p.vel[1], p.vel[2]) * dt / 0.25));
+      let removed = false;
+      for (let s = 0; s < steps && !removed; s++) {
+        p.pos[0] += p.vel[0] * dt / steps;
+        p.pos[1] += p.vel[1] * dt / steps;
+        p.pos[2] += p.vel[2] * dt / steps;
+        const bx = Math.floor(p.pos[0]), by = Math.floor(p.pos[1]), bz = Math.floor(p.pos[2]);
+        const bid = w.getBlock(bx, by, bz);
+        if (bid && BLOCKS[bid].solid) {
+          if (p.kind === 'fireball') this.explode(bx, by, bz, 2);
+          else if (this.renderer) this.renderer.spawnBreakParticles(p.pos[0], p.pos[1], p.pos[2], B.STONE, 4);
+          this.projectiles.splice(i, 1); removed = true; break;
+        }
+        if (p.fromPlayer) {
+          if (this.mobs) for (const m of this.mobs.mobs) {
+            if (m.dead) continue;
+            const a = m.aabb();
+            if (p.pos[0] > a.min[0] && p.pos[0] < a.max[0] &&
+                p.pos[1] > a.min[1] && p.pos[1] < a.max[1] &&
+                p.pos[2] > a.min[2] && p.pos[2] < a.max[2]) {
+              m.damage(p.damage, this, [p.vel[0] * 0.1, 0, p.vel[2] * 0.1]);
+              this.projectiles.splice(i, 1); removed = true; break;
+            }
+          }
+        } else {
+          const pl = this.player;
+          const pw = pl.width / 2;
+          if (Math.abs(p.pos[0] - pl.pos[0]) < pw + 0.15 &&
+              p.pos[1] > pl.pos[1] - 0.1 && p.pos[1] < pl.pos[1] + pl.height + 0.1 &&
+              Math.abs(p.pos[2] - pl.pos[2]) < pw + 0.15) {
+            pl.damage(p.damage, p.kind);
+            if (p.kind === 'fireball') this.explode(p.pos[0], p.pos[1], p.pos[2], 2);
+            this.projectiles.splice(i, 1); removed = true; break;
+          }
+        }
+      }
+    }
+  }
+
   onCraftChanged() {
     this.updateCraftResults();
     this.ui.buildCrafting();
@@ -1689,6 +1774,7 @@ class Game {
     if (this.state === 'playing' && this.player) {
       const input = this.readInput();
       if (this.eatCooldown > 0) this.eatCooldown -= dt;
+      if (this.bowCooldown > 0) this.bowCooldown -= dt;
       // Survival: sult, regenerering og udsultning
       if (this.player.tickSurvival(dt, this.sprinting)) {
         this.ui.refreshHearts();
@@ -1750,6 +1836,7 @@ class Game {
     // Ovne tikker i alle tilstande (også mens ovn-UI er åben)
     if (this.world && this.player) this.tickFurnaces(dt);
     if (this.world && this.player) this.tickHoppers(dt);
+    if (this.world && this.player) this.updateProjectiles(dt);
     if (this.player) this.tickWeather(dt);
 
     if (this.renderer) this.renderer.updateParticles(dt, this.world);
