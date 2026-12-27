@@ -796,6 +796,42 @@ const PAINTERS = {
     }
     p.speckle(null, 24, [C(58, 48, 40), C(88, 68, 52), C(50, 60, 64)]);
   },
+  brewing_stand_top: (p) => {
+    p.fill(C(72, 72, 78)); p.vary(0.05);
+    p.rect(0, 0, 15, 1, C(42, 42, 48)); p.rect(0, 14, 15, 15, C(42, 42, 48));
+    p.rect(0, 0, 1, 15, C(42, 42, 48)); p.rect(14, 0, 15, 15, C(42, 42, 48));
+    p.blob(4, 5, 2, C(80, 120, 220)); p.blob(11, 5, 2, C(220, 80, 120)); p.blob(8, 11, 2, C(240, 180, 60));
+  },
+  brewing_stand_side: (p) => {
+    p.fill(C(92, 92, 100)); p.vary(0.05);
+    p.rect(1, 2, 2, 15, C(48, 48, 54)); p.rect(13, 2, 14, 15, C(48, 48, 54));
+    p.rect(3, 11, 12, 15, C(58, 58, 64)); p.rect(5, 4, 10, 5, C(36, 36, 42));
+    p.rect(6, 5, 9, 8, C(240, 160, 50)); p.rect(7, 4, 8, 5, C(255, 230, 130));
+  },
+  sugar_cane: (p) => {
+    p.fill(C(0, 0, 0, 0));
+    for (const x of [3, 8, 12]) {
+      p.rect(x, 0, x + 1, 15, C(92, 168, 72));
+      for (let y = 2; y < 16; y += 4) p.rect(x - 1, y, x + 2, y + 1, C(132, 196, 92));
+    }
+  },
+  melon_top: (p) => {
+    p.fill(C(86, 154, 62)); p.vary(0.06);
+    for (let x = 1; x < 16; x += 4) p.rect(x, 0, x + 1, 15, C(42, 102, 44));
+    p.speckle(null, 16, [C(112, 176, 76), C(64, 128, 52)]);
+  },
+  melon_side: (p) => {
+    PAINTERS.melon_top(p);
+    p.rect(0, 0, 15, 1, C(52, 112, 46)); p.rect(0, 14, 15, 15, C(52, 112, 46));
+  },
+  nether_wart: (p) => {
+    p.fill(C(0, 0, 0, 0));
+    for (const [x, y] of [[4, 5], [9, 3], [7, 9], [12, 8]]) {
+      p.rect(x, y, x + 2, y + 5, C(142, 44, 62));
+      p.rect(x + 1, y - 2, x + 2, y, C(196, 64, 80));
+      p.rect(x, y + 5, x + 1, 15, C(82, 38, 52));
+    }
+  },
 };
 
 // Crops deler en procedurel painter pr. type/stadium. Geometrien skaleres også

@@ -31,6 +31,7 @@ export const B = {
   CARROT_CROP_4: 210, CARROT_CROP_5: 211, CARROT_CROP_6: 212, CARROT_CROP_7: 213,
   POTATO_CROP_0: 214, POTATO_CROP_1: 215, POTATO_CROP_2: 216, POTATO_CROP_3: 217,
   POTATO_CROP_4: 218, POTATO_CROP_5: 219, POTATO_CROP_6: 220, POTATO_CROP_7: 221,
+  BREWING_STAND: 231, SUGAR_CANE: 232, MELON: 233, NETHER_WART: 234,
 };
 
 // solid: kollision · opaque: culler nabo-flader & blokerer lys · liquid: væske-pass
@@ -336,6 +337,25 @@ for (const [key, type, name] of CROP_BLOCK_TYPES) {
   }
 }
 
+// ---- Brygning og ingredienser (ID 231-234) ----
+def(B.BREWING_STAND, 'Bryggestand', {
+  tiles: { top: 'brewing_stand_top', side: 'brewing_stand_side', bottom: 'brewing_stand_top' },
+  hardness: 3, toolKind: 'pickaxe', toolRequired: 'pickaxe', interactive: 'brewing',
+});
+def(B.SUGAR_CANE, 'Sukkerrør', {
+  tiles: { top: 'sugar_cane' }, solid: false, opaque: false, aoSolid: false,
+  renderType: 'cross', hardness: 0.1, needsSupport: true, drop: B.SUGAR_CANE,
+});
+def(B.MELON, 'Melon', {
+  tiles: { top: 'melon_top', side: 'melon_side', bottom: 'melon_top' },
+  hardness: 1, toolKind: 'axe', drop: 267, dropMin: 3, dropMax: 7, // melon slices
+});
+def(B.NETHER_WART, 'Nether vorte', {
+  tiles: { top: 'nether_wart' }, solid: false, opaque: false, aoSolid: false,
+  renderType: 'cross', hardness: 0.1, needsSupport: true, placeable: false,
+  drop: 259, dropMin: 1, dropMax: 4, // nether wart item
+});
+
 export const MAX_BLOCK_ID = BLOCKS.length - 1;
 
 // Alle blokke der kan ligge i kreativ-inventory
@@ -352,7 +372,7 @@ export const CREATIVE_BLOCKS = [
   B.CLAY, B.TERRACOTTA, B.CONCRETE, B.QUARTZ_ORE, B.QUARTZ_BLOCK, B.NETHER_BRICKS,
   B.RED_NETHER_BRICKS, B.PURPUR_BLOCK, B.PRISMARINE, B.SEA_LANTERN, B.BOOKSHELF,
   B.BONE_BLOCK, B.HAY_BALE, B.SLIME_BLOCK, B.HONEY_BLOCK, B.NOTE_BLOCK, B.MAGMA_BLOCK, B.BEE_NEST,
-  B.FARMLAND,
+  B.FARMLAND, B.BREWING_STAND, B.SUGAR_CANE, B.MELON,
 ];
 
 // Redstone-komponenter (registreres i world.redstoneComponents)

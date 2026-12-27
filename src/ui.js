@@ -5,6 +5,8 @@ import { drawBlockIcon } from './textures.js';
 import { HOTBAR_SIZE, STORAGE_SIZE, MAX_STACK } from './inventory.js';
 import { getItemDef, drawItemIcon, I, ITEMS, toolMaxDur } from './items.js';
 import { COOK_TIME, RECIPES } from './recipes.js';
+import { EFFECT_DEFS } from './effects.js';
+import { BREW_TIME, BREWING_SLOTS } from './brewing.js';
 
 const HEART_PX = [
   ' XX XX ',
@@ -31,7 +33,7 @@ const HUNGER_PX = [
 // Splash-tekster til hovedmenuen (som Minecrafts gule roterede tekst)
 const SPLASHES = [
   'Nu med TNT!', '100% procedurel!', 'Ingen build-step!', 'WebGL2 power!',
-  'Også med redstone!', 'Free look!', '60 tests bestået!', 'Nu med Vibrant Visuals!', 'Nu med landbrug!',
+  'Også med redstone!', 'Free look!', '78 tests bestået!', 'Nu med Vibrant Visuals!', 'Nu med landbrug!', 'Nu med brygning!',
   'Blokken er større!', 'Husk at spise!', 'Nether venter!', 'Crafting since 2025!',
   'Armen er 3D!', 'Lavet fra bunden!', 'Ingen eksterne assets!',
 ];
@@ -65,6 +67,15 @@ const CREATIVE_TABS = [
     ],
   },
   {
+    name: 'Brygning', icon: I.POTION_SWIFTNESS, ids: [
+      B.BREWING_STAND, B.SUGAR_CANE, B.MELON, I.GLASS_BOTTLE, I.WATER_BOTTLE,
+      I.BLAZE_POWDER, I.BLAZE_ROD, I.GHAST_TEAR, I.GOLD_NUGGET, I.MAGMA_CREAM,
+      I.NETHER_WART, I.AWKWARD_POTION, I.POTION_HEALING,
+      I.POTION_SWIFTNESS, I.POTION_FIRE_RESISTANCE, I.POTION_POISON, I.POTION_REGENERATION,
+      I.SUGAR, I.MELON_SLICE, I.GLISTERING_MELON, I.SPIDER_EYE,
+    ],
+  },
+  {
     name: 'Diverse', icon: I.DIAMOND, ids: [
       I.STICK, I.COAL, I.IRON_INGOT, I.GOLD_INGOT, I.DIAMOND, I.FLINT, I.MAGMA_CREAM,
       I.STRING, I.FEATHER, I.LEATHER, I.SNOWBALL, I.BONE, I.SLIMEBALL,
@@ -88,6 +99,7 @@ export class UI {
       hearts: document.getElementById('hearts'),
       hunger: document.getElementById('hunger'),
       debug: document.getElementById('debug'),
+      effects: document.getElementById('effects'),
       breakbar: document.getElementById('breakbar'),
       breakbarFill: document.getElementById('breakbar-fill'),
       selname: document.getElementById('selname'),
@@ -281,6 +293,59 @@ export class UI {
     this.el.hunger.style.display = (p.mode === 'survival') ? 'flex' : 'none';
   }
 
+  drawEffectIcon(canvas, type, color) {
+    const ctx = canvas.getContext('2d');
+    const S = canvas.width / 16;
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.imageSmoothingEnabled = false;
+    const R = (x, y, w, h, c) => { ctx.fillStyle = c; ctx.fillRect(x * S, y * S, w * S, h * S); };
+    R(1, 1, 14, 14, '#00000055');
+    R(2, 2, 12, 12, color);
+    if (type === 'speed') {
+      R(3, 9, 8, 2, '#ffffff'); R(6, 5, 7, 2, '#d8ffff'); R(4, 11, 5, 2, '#d8ffff');
+      R(10, 3, 2, 2, '#ffffff'); R(3, 6, 2, 2, '#ffffff');
+    } else if (type === 'fire_resistance') {
+      R(5, 3, 6, 2, '#fff0b0'); R(4, 5, 8, 5, '#fff0b0'); R(5, 10, 6, 2, '#fff0b0');
+      R(7, 12, 2, 2, '#fff0b0'); R(7, 5, 2, 6, '#e87820');
+    } else if (type === 'poison') {
+      R(5, 4, 6, 6, '#f0e8ff'); R(4, 6, 8, 4, '#f0e8ff'); R(5, 10, 2, 2, '#f0e8ff');
+      R(9, 10, 2, 2, '#f0e8ff'); R(5, 6, 2, 2, '#3a1a4a'); R(9, 6, 2, 2, '#3a1a4a');
+      R(7, 9, 2, 1, '#3a1a4a');
+    } else if (type === 'regeneration') {
+      for (let y = 0; y < HEART_PX.length; y++)
+        for (let x = 0; x < 7; x++) if (HEART_PX[y][x] === 'X') R(4 + x, 4 + y, 1, 1, '#fff0f4');
+    }
+  }
+
+  refreshEffects() {
+    const root = this.el.effects;
+    if (!root) return;
+    const player = this.game.player;
+    const effects = player && player.effects ? [...player.effects.values()] : [];
+    root.innerHTML = '';
+    root.style.display = effects.length ? 'flex' : 'none';
+    for (const effect of effects) {
+      const def = EFFECT_DEFS[effect.type];
+      if (!def) continue;
+      const row = document.createElement('div');
+      row.className = 'effect';
+      const cv = document.createElement('canvas');
+      cv.width = cv.height = 32;
+      cv.className = 'effect-icon';
+      this.drawEffectIcon(cv, effect.type, def.color);
+      const seconds = Math.max(0, Math.ceil(effect.time));
+      const time = document.createElement('span');
+      time.className = 'effect-time';
+      time.textContent = seconds >= 60
+        ? `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`
+        : String(seconds);
+      const level = effect.amplifier > 0 ? ` ${effect.amplifier + 1}` : '';
+      row.title = `${def.nameDa || def.name}${level} — ${seconds}s`;
+      row.appendChild(cv); row.appendChild(time);
+      root.appendChild(row);
+    }
+  }
+
   // Hånd-item: 2D-ikon for items (blokke renderes som 3D-kube af renderer)
   updateHand() {
     // 2D-håndikonet er erstattet af 3D-arm + item-quad i renderer.js
@@ -422,7 +487,6 @@ export class UI {
 
   // ---- Inventory ----
   openInventory() {
-    this.cursorStack = null;
     this.cursorEl.style.display = 'none';
     this.buildInventory();
     this.el.inventory.classList.remove('hidden');
@@ -430,17 +494,14 @@ export class UI {
   }
 
   closeInventory() {
-    // Læg cursor-stak tilbage
-    if (this.cursorStack) {
-      const inv = this.game.inventory;
-      const rest = inv.addItem(this.cursorStack.id, this.cursorStack.count === Infinity ? 1 : this.cursorStack.count);
-      if (rest > 0) this.game.ui.toastMsg('Inventory fuld — item tabt');
-      this.cursorStack = null;
-    }
+    // Direkt kald skal også være tabsikre; Game.returnCursorStack beholder
+    // remainder på cursoren og lader vinduet stå åbent, hvis inventory er fuldt.
+    if (this.cursorStack && this.game && !this.game.returnCursorStack()) return false;
     this.cursorEl.style.display = 'none';
     this.el.inventory.classList.add('hidden');
     this.showHud(true);
     this.refreshHotbar();
+    return true;
   }
 
   makeSlotEl(stack, onClick) {
@@ -735,9 +796,10 @@ export class UI {
     if (!cur) { this.cursorStack = slot; arr[i] = null; }
     else if (!slot) { arr[i] = cur; this.cursorStack = null; }
     else if (slot.id === cur.id && slot.count !== Infinity && cur.count !== Infinity) {
+      const maxStack = getItemDef(cur.id).stack || MAX_STACK;
       const total = slot.count + cur.count;
-      if (total <= MAX_STACK) { slot.count = total; this.cursorStack = null; }
-      else { slot.count = MAX_STACK; cur.count = total - MAX_STACK; }
+      if (total <= maxStack) { slot.count = total; this.cursorStack = null; }
+      else { slot.count = maxStack; cur.count = total - maxStack; }
     } else { arr[i] = cur; this.cursorStack = slot; }
     this.game.sfx.click();
     if (refreshFn) refreshFn();
@@ -747,7 +809,6 @@ export class UI {
 
   // ---- Ovn-overlay ----
   openFurnace() {
-    this.cursorStack = null;
     this.cursorEl.style.display = 'none';
     this.buildFurnace();
     document.getElementById('furnace').classList.remove('hidden');
@@ -763,7 +824,6 @@ export class UI {
 
   // ---- Kiste-overlay ----
   openChest() {
-    this.cursorStack = null;
     this.cursorEl.style.display = 'none';
     this.buildChest();
     document.getElementById('chest').classList.remove('hidden');
@@ -828,7 +888,6 @@ export class UI {
 
   // ---- Crafter- og hopper-overlays ----
   openCrafter() {
-    this.cursorStack = null;
     this.cursorEl.style.display = 'none';
     this.buildCrafter();
     document.getElementById('crafter').classList.remove('hidden');
@@ -870,8 +929,9 @@ export class UI {
       const cur = this.cursorStack;
       const slot = c.slots[9];
       if (!slot) return;
+      const maxStack = getItemDef(slot.id).stack || MAX_STACK;
       if (!cur) { this.cursorStack = slot; c.slots[9] = null; }
-      else if (cur.id === slot.id && cur.count !== Infinity && cur.count + slot.count <= 64) {
+      else if (cur.id === slot.id && cur.count !== Infinity && cur.count + slot.count <= maxStack) {
         cur.count += slot.count;
         c.slots[9] = null;
       } else return;
@@ -887,7 +947,6 @@ export class UI {
   }
 
   openHopper() {
-    this.cursorStack = null;
     this.cursorEl.style.display = 'none';
     this.buildHopper();
     document.getElementById('hopper').classList.remove('hidden');
@@ -921,6 +980,65 @@ export class UI {
     }
     body.appendChild(grid);
     this.buildPlayerInv(body, () => this.buildHopper());
+    this.updateCursorEl();
+  }
+
+  // ---- Brewing stand-overlay ----
+  openBrewing() {
+    this.cursorEl.style.display = 'none';
+    this.buildBrewing();
+    document.getElementById('brewing').classList.remove('hidden');
+    this.showHud(false);
+  }
+
+  closeBrewing() {
+    this.cursorEl.style.display = 'none';
+    document.getElementById('brewing').classList.add('hidden');
+    this.showHud(true);
+    this.refreshHotbar();
+  }
+
+  buildBrewing() {
+    const game = this.game;
+    const st = game.brewingState();
+    const body = document.getElementById('brewing-body');
+    if (!st || !body) return;
+    body.innerHTML = '';
+    const mk = (index, label) => {
+      const wrap = document.createElement('div');
+      wrap.style.textAlign = 'center';
+      const lbl = document.createElement('div');
+      lbl.className = 'inv-label';
+      lbl.textContent = label;
+      wrap.appendChild(lbl);
+      wrap.appendChild(this.makeSlotEl(st.slots[index], () => game.brewingSlotClick(index)));
+      return wrap;
+    };
+    const top = document.createElement('div');
+    top.className = 'craft-row';
+    top.appendChild(mk(BREWING_SLOTS.INGREDIENT, 'Ingredient'));
+    const mid = document.createElement('div');
+    mid.style.display = 'flex'; mid.style.flexDirection = 'column'; mid.style.alignItems = 'center'; mid.style.gap = '6px';
+    const flame = document.createElement('div');
+    flame.className = 'furnace-flame' + (st.fuel > 0 ? ' on' : '');
+    const prog = document.createElement('div');
+    prog.className = 'furnace-cookbar brewing-progress';
+    const fill = document.createElement('div');
+    fill.style.width = Math.round(100 * Math.min(1, st.brewTime / BREW_TIME)) + '%';
+    prog.appendChild(fill);
+    mid.appendChild(flame); mid.appendChild(prog);
+    top.appendChild(mid);
+    top.appendChild(mk(BREWING_SLOTS.FUEL, 'Fuel'));
+    body.appendChild(top);
+    const status = document.createElement('div');
+    status.className = 'brewing-status';
+    status.textContent = `Fuel: ${st.fuel} batches · ${st.brewTime.toFixed(1)} / ${BREW_TIME}s`;
+    body.appendChild(status);
+    const bottles = document.createElement('div');
+    bottles.className = 'brewing-bottle-row';
+    BREWING_SLOTS.BOTTLES.forEach((index, i) => bottles.appendChild(mk(index, `Flaske ${i + 1}`)));
+    body.appendChild(bottles);
+    this.buildPlayerInv(body, () => this.buildBrewing());
     this.updateCursorEl();
   }
 
@@ -1037,6 +1155,7 @@ export class UI {
     else if (st === 'inventory') this.buildInventory();
     else if (st === 'chest') this.buildChest();
     else if (st === 'furnace') this.buildFurnace();
+    else if (st === 'brewing') this.buildBrewing();
   }
 
   buildFurnace() {
@@ -1118,7 +1237,6 @@ export class UI {
 
   // ---- Crafting-bord overlay ----
   openCrafting() {
-    this.cursorStack = null;
     this.cursorEl.style.display = 'none';
     this.buildCrafting();
     document.getElementById('crafting').classList.remove('hidden');

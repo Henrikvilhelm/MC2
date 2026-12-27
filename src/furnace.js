@@ -1,6 +1,7 @@
 // furnace.js — ren ovn-logik (ingen DOM/WebGL): tilstand + tick. Testbar i isolation.
 
 import { SMELTING, FUELS, COOK_TIME } from './recipes.js';
+import { getItemDef } from './items.js';
 
 // Tilstand: { input, fuel, output } = stack ({id,count}) eller null
 //           burn = resterende brændetid (s) · burnMax = total · cook = fremskridt (s)
@@ -16,7 +17,8 @@ export function canSmelt(st) {
   if (!st.input || !SMELTING[st.input.id]) return false;
   const r = SMELTING[st.input.id];
   if (!st.output) return true;
-  return st.output.id === r.result && st.output.count + r.count <= 64;
+  const maxStack = getItemDef(r.result).stack || 64;
+  return st.output.id === r.result && st.output.count + r.count <= maxStack;
 }
 
 // Ét tick. Returnerer { litChanged, finished } så kalderen kan opdatere blok/UI.

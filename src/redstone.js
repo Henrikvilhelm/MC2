@@ -3,7 +3,7 @@
 
 import { B, repeaterDir, isRepeaterOn, repeaterId } from './blocks.js';
 import { matchRecipe } from './recipes.js';
-import { toolMaxDur } from './items.js';
+import { toolMaxDur, getItemDef } from './items.js';
 
 const DIRS6 = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]];
 const key = (x, y, z) => x + ',' + y + ',' + z;
@@ -132,7 +132,8 @@ function tryCraftCrafter(c) {
   const r = matchRecipe(c.slots.slice(0, 9), 3);
   if (!r) return false;
   const out = c.slots[9];
-  if (out && (out.id !== r.result || out.count >= 64)) return false;
+  const maxStack = getItemDef(r.result).stack || 64;
+  if (out && (out.id !== r.result || out.count + r.count > maxStack)) return false;
   for (let i = 0; i < 9; i++) {
     const s = c.slots[i];
     if (!s) continue;

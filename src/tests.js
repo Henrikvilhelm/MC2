@@ -18,7 +18,10 @@ import {
   CROP_TYPES, cropInfo, cropDrops, cropGrowthChance, zombieCropDrop,
   hasWaterNearby, updateFarmlandHydration,
 } from './farming.js';
-import { saveGame, loadGame, weatherFromSave } from './save.js';
+import { saveGame, loadGame, weatherFromSave, stackToSave, stackFromSave } from './save.js';
+import {
+  BREW_TIME, BREWING_SLOTS, brewedPotion, brewingRecipeKey, createBrewingState, tickBrewing,
+} from './brewing.js';
 
 export function runTests(game) {
   const results = [];
@@ -711,6 +714,10 @@ export function runTests(game) {
     assert(slots[1].count === 64 && slots[0] && slots[0].count === 6, 'merge + ny stak: ' + JSON.stringify(slots));
     const rest2 = game.insertIntoSlots(slots, { id: I.DIAMOND, count: 1 }, 0, 3);
     assert(rest2 === 0 && slots[2] && slots[2].id === I.DIAMOND, 'ny item i tom slot');
+    const limited = [null, null];
+    const rest3 = game.insertIntoSlots(limited, { id: I.SNOWBALL, count: 20 }, 0, 2);
+    assert(rest3 === 0 && limited[0].count === 16 && limited[1].count === 4,
+      'tomme slots skal også respektere maxStack: ' + JSON.stringify(limited));
   });
 
   test('Recipe book: unlockRecipesFor låser opskrifter op', () => {
@@ -945,6 +952,509 @@ export function runTests(game) {
     assert(falling.onGround && falling.health === 20, 'honey skal fjerne faldskade');
   });
 
+  // ---- Brygning ----
+  test('Brygning: registry, opskrifter og item-specifikke stacks', () => {
+    assert(B.BREWING_STAND === 231 && B.NETHER_WART === 234, 'brewing-blok-ID-er');
+    assert(I.GLASS_BOTTLE === 256 && I.SPIDER_EYE === 269, 'brewing-item-ID-er');
+    for (const id of [B.BREWING_STAND, B.SUGAR_CANE, B.MELON, B.NETHER_WART]) {
+      assert(BLOCKS[id] && tileIndex[BLOCKS[id].tiles.top] !== undefined, 'mangler brewing-blok/tekstur: ' + id);
+    }
+    for (const id of [I.GLASS_BOTTLE, I.WATER_BOTTLE, I.BLAZE_POWDER, I.NETHER_WART,
+      I.AWKWARD_POTION, I.POTION_HEALING, I.POTION_SWIFTNESS, I.POTION_FIRE_RESISTANCE,
+      I.POTION_POISON, I.POTION_REGENERATION, I.SUGAR, I.MELON_SLICE, I.GLISTERING_MELON, I.SPIDER_EYE]) {
+      assert(getItemDef(id).name !== 'Ukendt', 'mangler brewing-item: ' + id);
+    }
+    const P = (id) => ({ id, count: 1 });
+    const bottles = new Array(9).fill(null);
+    bottles[0] = P(B.GLASS); bottles[2] = P(B.GLASS); bottles[4] = P(B.GLASS);
+    const bottleRecipe = matchRecipe(bottles, 3);
+    assert(bottleRecipe?.result === I.GLASS_BOTTLE && bottleRecipe.count === 3, 'tre glasflasker');
+    const stand = new Array(9).fill(null);
+    stand[1] = P(I.BLAZE_ROD); stand[3] = P(B.COBBLE); stand[4] = P(B.COBBLE); stand[5] = P(B.COBBLE);
+    assert(matchRecipe(stand, 3)?.result === B.BREWING_STAND, 'brewing stand-opskrift');
+    const powder = matchRecipe([P(I.BLAZE_ROD)], 2);
+    assert(powder?.result === I.BLAZE_POWDER && powder.count === 2, 'blaze powder-opskrift');
+    assert(matchRecipe([P(B.SUGAR_CANE)], 2)?.result === I.SUGAR, 'sugar-opskrift');
+    const glister = new Array(9).fill(null).map(() => P(I.GOLD_NUGGET));
+    glister[4] = P(I.MELON_SLICE);
+    assert(matchRecipe(glister, 3)?.result === I.GLISTERING_MELON, 'glistering melon-opskrift');
+    assert(matchRecipe(new Array(9).fill(null).map(() => P(I.MELON_SLICE)), 3)?.result === B.MELON, 'melon-blok-opskrift');
+    assert(RECIPES.length >= 89, 'mindst 89 opskrifter: ' + RECIPES.length);
+    assert(game.pickItemForBlock(B.NETHER_WART) === I.NETHER_WART, 'pick block på nether wart skal give item');
+
+    const inv = new Inventory('survival');
+    inv.addItem(I.POTION_HEALING, 3);
+    const potionStacks = inv.hotbar.concat(inv.storage).filter(s => s && s.id === I.POTION_HEALING);
+    assert(potionStacks.length === 3 && potionStacks.every(s => s.count === 1), 'potions må ikke stables');
+    inv.addItem(I.SNOWBALL, 20);
+    const snow = inv.hotbar.concat(inv.storage).filter(s => s && s.id === I.SNOWBALL);
+    assert(snow.reduce((n, s) => n + s.count, 0) === 20 && snow.every(s => s.count <= 16), 'snowballs skal respektere stack 16');
+  });
+
+  test('Brewing: opskrifter, 20 sekunder og blaze powder fuel', () => {
+    assert(brewedPotion(I.NETHER_WART, I.WATER_BOTTLE) === I.AWKWARD_POTION, 'water + nether wart');
+    assert(brewedPotion(I.GLISTERING_MELON, I.AWKWARD_POTION) === I.POTION_HEALING, 'healing');
+    assert(brewedPotion(I.SUGAR, I.AWKWARD_POTION) === I.POTION_SWIFTNESS, 'swiftness');
+    assert(brewedPotion(I.MAGMA_CREAM, I.AWKWARD_POTION) === I.POTION_FIRE_RESISTANCE, 'fire resistance');
+    assert(brewedPotion(I.SPIDER_EYE, I.AWKWARD_POTION) === I.POTION_POISON, 'poison');
+    assert(brewedPotion(I.GHAST_TEAR, I.AWKWARD_POTION) === I.POTION_REGENERATION, 'regeneration');
+    const st = createBrewingState();
+    st.slots[0] = { id: I.NETHER_WART, count: 1 };
+    st.slots[1] = { id: I.BLAZE_POWDER, count: 1 };
+    st.slots[2] = { id: I.WATER_BOTTLE, count: 1 };
+    st.slots[3] = { id: I.WATER_BOTTLE, count: 1 };
+    let r = tickBrewing(st, 0);
+    assert(r.fuelStarted && st.fuel === 20 && !st.slots[1], 'én powder skal starte 20 batches');
+    r = tickBrewing(st, BREW_TIME - 1);
+    assert(!r.completed && st.slots[2].id === I.WATER_BOTTLE, 'flasker må ikke brygges for tidligt');
+    r = tickBrewing(st, 1);
+    assert(r.completed && st.slots[2].id === I.AWKWARD_POTION && st.slots[3].id === I.AWKWARD_POTION, 'begge flasker skal brygges');
+    assert(!st.slots[0] && st.fuel === 19, 'ingredient og én batch skal forbruges');
+    st.slots[0] = { id: I.SUGAR, count: 1 };
+    r = tickBrewing(st, BREW_TIME);
+    assert(r.completed && st.slots[2].id === I.POTION_SWIFTNESS && st.slots[3].id === I.POTION_SWIFTNESS, 'anden brygning skal give swiftness');
+    assert(st.fuel === 18, 'anden batch skal bruge fuel');
+
+    const idle = createBrewingState();
+    idle.slots[0] = { id: I.STICK, count: 1 };
+    idle.slots[1] = { id: I.BLAZE_POWDER, count: 1 };
+    idle.slots[2] = { id: I.WATER_BOTTLE, count: 1 };
+    tickBrewing(idle, BREW_TIME);
+    assert(idle.fuel === 0 && idle.slots[1].count === 1 && idle.slots[2].id === I.WATER_BOTTLE, 'ugyldigt arbejde må ikke bruge fuel');
+  });
+
+  test('Brewing: container og bryggetid overlever save-roundtrip', () => {
+    const c = createContainer(B.BREWING_STAND);
+    assert(c.kind === 'brewing' && c.slots.length === 5, 'brewing container skal have fem slots');
+    c.fuel = 7; c.brewTime = 3.5;
+    c.slots[0] = { id: I.NETHER_WART, count: 1 };
+    c.slots[2] = { id: I.WATER_BOTTLE, count: 1 };
+    c.brewKey = brewingRecipeKey(c);
+    const w = new World(6061);
+    w.containers.set('1,2,3', c);
+    const serialized = JSON.parse(JSON.stringify(w.serializeContainers()));
+    const w2 = new World(6061);
+    w2.loadContainers(serialized);
+    const restored = w2.containers.get('1,2,3');
+    assert(restored.kind === 'brewing' && restored.fuel === 7, 'fuel skal genindlæses');
+    approx(restored.brewTime, 3.5, 1e-9, 'brewTime');
+    assert(restored.brewKey === c.brewKey, 'brewKey skal genindlæses');
+    assert(restored.slots[2].id === I.WATER_BOTTLE, 'flaske skal genindlæses');
+    const legacy = JSON.parse(JSON.stringify(serialized));
+    delete legacy['1,2,3'].brewKey;
+    const w3 = new World(6061); w3.loadContainers(legacy);
+    assert(w3.containers.get('1,2,3').brewKey === c.brewKey,
+      'ældre saves uden brewKey skal bevare operationens nøgle');
+  });
+
+  test('Brygning: naturlige ingredienser genereres deterministisk', () => {
+    const overworld = new World(42);
+    overworld.tileIndex = tileIndex;
+    overworld.ensureChunk(-7, 1);
+    assert(overworld.getBlock(-101, 31, 21) === B.MELON, 'melon skal findes ved fast seed-position');
+    for (let cz = -2; cz <= 2; cz++)
+      for (let cx = -2; cx <= 2; cx++) overworld.ensureChunk(cx, cz);
+    // Den gamle fast position (7,29,26) var netop en ugyldig plante over
+    // en erstatningstop/vand. Den må ikke komme tilbage.
+    assert(overworld.getBlock(7, 29, 26) !== B.SUGAR_CANE, 'sugar cane må ikke stå på clay/prismarine eller svæve over vand');
+    let caneCount = 0;
+    for (let x = -32; x < 32; x++) for (let z = -32; z < 32; z++) for (let y = 1; y < WORLD_H - 1; y++) {
+      if (overworld.getBlock(x, y, z) !== B.SUGAR_CANE) continue;
+      caneCount++;
+      const below = overworld.getBlock(x, y - 1, z);
+      assert(below === B.GRASS || below === B.DIRT || below === B.SAND || below === B.SUGAR_CANE,
+        `sugar cane ved ${x},${y},${z} har ugyldig blok under: ${below}`);
+    }
+    assert(caneCount > 0, 'der skal stadig genereres gyldige sukkerrør ved vand');
+    const nether = new World(1042, 'nether');
+    nether.tileIndex = tileIndex;
+    nether.ensureChunk(0, 1);
+    assert(nether.getBlock(2, 34, 31) === B.NETHER_WART, 'nether wart skal findes på soul sand');
+    assert(BLOCKS[B.MELON].dropMin === 3 && BLOCKS[B.MELON].dropMax === 7, 'melon drop-interval');
+    assert(BLOCKS[B.BREWING_STAND].interactive === 'brewing', 'brewing stand skal være interaktiv');
+  });
+
+  test('Brygning: fyld flaske ved vand og drik potions', () => {
+    const keys = ['world', 'player', 'inventory', 'ui', 'sfx'];
+    const saved = {};
+    for (const k of keys) saved[k] = game[k];
+    try {
+      const w = flatMobWorld(6060);
+      const p = new Player(w);
+      p.mode = 'survival';
+      vec3.set(p.pos, 5.5, 40.02, 8.5);
+      w.setBlockRaw(5, 41, 5, B.WATER);
+      const eye = p.getEye();
+      const dx = 5.5 - eye[0], dy = 41.5 - eye[1], dz = 5.5 - eye[2];
+      const len = Math.hypot(dx, dy, dz);
+      p.yaw = Math.atan2(dx, -dz); p.pitch = Math.asin(dy / len);
+      const inv = new Inventory('survival');
+      inv.selected = 0;
+      inv.hotbar[0] = { id: I.GLASS_BOTTLE, count: 2 };
+      game.world = w; game.player = p; game.inventory = inv;
+      game.ui = { toastMsg() {}, refreshHotbar() {}, refreshHearts() {}, refreshEffects() {} };
+      game.sfx = { splash() {}, eat() {} };
+      assert(game.tryFillBottle(), 'glasflaske skal fyldes ved sigte mod vand');
+      assert(inv.countItem(I.GLASS_BOTTLE) === 1 && inv.countItem(I.WATER_BOTTLE) === 1, 'én glassflaske skal blive vandflaske');
+      w.setBlockRaw(5, 41, 6, B.STONE);
+      assert(!game.tryFillBottle(), 'flaske må ikke fyldes gennem en væg');
+      assert(inv.countItem(I.WATER_BOTTLE) === 1, 'blokeret fyldning må ikke give vand');
+      w.setBlockRaw(5, 41, 6, 0);
+
+      p.health = 10;
+      inv.selected = 2;
+      inv.hotbar[2] = { id: I.POTION_HEALING, count: 1 };
+      let held = inv.selectedItem();
+      assert(game.drinkPotion(held, getItemDef(held.id)), 'healing-potion skal drikkes');
+      assert(p.health === 14 && inv.countItem(I.POTION_HEALING) === 0, 'healing skal give 4 HP og forbruge potion');
+      assert(inv.countItem(I.GLASS_BOTTLE) === 2, 'healing skal returnere en glasflaske');
+      inv.selected = 3; // tomt slot: overskriv ikke glasset returneret i slot 2
+      inv.hotbar[3] = { id: I.POTION_SWIFTNESS, count: 1 };
+      held = inv.selectedItem();
+      assert(game.drinkPotion(held, getItemDef(held.id)), 'swiftness-potion skal drikkes');
+      assert(p.hasEffect('speed'), 'swiftness skal aktivere speed-effekt');
+      assert(inv.countItem(I.GLASS_BOTTLE) === 3, 'swiftness skal også returnere glasflaske');
+    } finally {
+      for (const k of keys) game[k] = saved[k];
+    }
+  });
+
+  // ---- Status effects ----
+  test('Effects: swiftness øger hastighed og timers udløber', () => {
+    const w = flatMobWorld(5050);
+    const normal = new Player(w), swift = new Player(w);
+    normal.mode = swift.mode = 'survival';
+    vec3.set(normal.pos, 5.5, 40.02, 5.5); vec3.set(swift.pos, 5.5, 40.02, 5.5);
+    normal.onGround = swift.onGround = true;
+    normal.yaw = swift.yaw = 0;
+    swift.applyEffect('speed', 120, 0);
+    const input = { forward: true, back: false, left: false, right: false, jump: false, sneak: false, sprint: false };
+    normal.update(1 / 60, input); swift.update(1 / 60, input);
+    const a = Math.hypot(normal.vel[0], normal.vel[2]), b = Math.hypot(swift.vel[0], swift.vel[2]);
+    assert(b > a * 1.15, `swiftness skal øge farten: ${b} vs ${a}`);
+    assert(swift.hasEffect('speed'), 'speed-effekt skal være aktiv');
+    swift.tickEffects(121);
+    assert(!swift.hasEffect('speed'), 'speed-effekt skal udløbe');
+  });
+
+  test('Effects: poison stopper ved 1 HP og regeneration heler', () => {
+    const w = flatMobWorld(5051);
+    const p = new Player(w);
+    p.mode = 'survival'; p.health = 10;
+    p.applyEffect('poison', 10, 0);
+    p.tickEffects(2);
+    assert(p.health === 9, 'poison skal tage 1 HP pr. interval: ' + p.health);
+    p.health = 1; p.hurtCooldown = 0;
+    p.tickEffects(2);
+    assert(p.health === 1, 'poison må ikke dræbe spilleren');
+    p.effects.delete('poison');
+    p.health = 5; p.hurtCooldown = 0;
+    p.applyEffect('regeneration', 10, 0);
+    p.tickEffects(3);
+    assert(p.health === 6, 'regeneration skal hele 1 HP pr. interval: ' + p.health);
+  });
+
+  test('Effects: aktive effekter overlever player save-roundtrip', () => {
+    const w = flatMobWorld(5052);
+    const p = new Player(w);
+    p.applyEffect('speed', 120, 1);
+    p.applyEffect('fire_resistance', 90, 0);
+    p.effects.get('speed').timer = 0.75;
+    const restored = new Player(w);
+    restored.deserialize(JSON.parse(JSON.stringify(p.serialize())));
+    assert(restored.hasEffect('speed') && restored.hasEffect('fire_resistance'), 'begge effekter skal genindlæses');
+    assert(restored.effects.get('speed').amplifier === 1, 'amplifier skal bevares');
+    approx(restored.effects.get('speed').time, 120, 1e-9, 'effekt-timer');
+    approx(restored.effects.get('speed').timer, 0.75, 1e-9, 'interval-timer');
+    assert(restored.serialize().effects.length === 2, 'effekter skal kunne serialiseres igen');
+  });
+
+  // ---- Review-regressioner: itemtab, stack-grænser og skadesårsager ----
+  test('Review: cursor, container-close og crafting-grid return uden itemtab', () => {
+    const keys = ['inventory', 'ui', 'state', 'chestOpen'];
+    const saved = {}; for (const k of keys) saved[k] = game[k];
+    try {
+      const inv = new Inventory('survival');
+      const fill = () => {
+        for (const arr of [inv.hotbar, inv.storage]) for (let i = 0; i < arr.length; i++) arr[i] = { id: B.STONE, count: 64 };
+      };
+      fill();
+      let closed = false;
+      game.inventory = inv;
+      game.ui = {
+        cursorStack: { id: I.POTION_HEALING, count: 1 }, toastMsg() {}, updateCursorEl() {},
+        closeBrewing() { closed = true; },
+      };
+      game.state = 'brewing'; game.chestOpen = '1,2,3';
+      game.closeContainerUI();
+      assert(game.state === 'brewing' && game.chestOpen === '1,2,3' && !closed,
+        'fuldt inventory skal holde container-overlayet åbent');
+      assert(game.ui.cursorStack && game.ui.cursorStack.id === I.POTION_HEALING && inv.countItem(I.POTION_HEALING) === 0,
+        'cursor-potion må ikke slettes ved mislykket close');
+      inv.hotbar[0] = null;
+      assert(game.returnCursorStack() && !game.ui.cursorStack && inv.countItem(I.POTION_HEALING) === 1,
+        'cursor skal kunne returneres når der bliver plads');
+
+      fill(); inv.hotbar[0] = null;
+      const grid = [{ id: I.SNOWBALL, count: 20 }, null, null, null];
+      assert(!game.returnCraftGrid(grid), 'delvis fyldning skal rapportere rest');
+      assert(grid[0] && grid[0].count === 4 && inv.countItem(I.SNOWBALL) === 16,
+        'grid skal beholde remainder: ' + JSON.stringify(grid));
+      inv.storage[0] = null;
+      assert(game.returnCraftGrid(grid) && !grid[0] && inv.countItem(I.SNOWBALL) === 20,
+        'resten skal kunne returneres uden duplikering');
+    } finally { for (const k of keys) game[k] = saved[k]; }
+  });
+
+  test('Review: flaske- og potion-forbrug er transaktionelt ved fuld inventory', () => {
+    const keys = ['inventory', 'ui', 'player', 'sfx'];
+    const saved = {}; for (const k of keys) saved[k] = game[k];
+    try {
+      const inv = new Inventory('survival'); inv.selected = 0;
+      const fill = () => {
+        for (const arr of [inv.hotbar, inv.storage]) for (let i = 0; i < arr.length; i++) arr[i] = { id: B.STONE, count: 64 };
+      };
+      const p = new Player(flatMobWorld(7201)); p.mode = 'survival'; p.health = 10;
+      game.inventory = inv; game.player = p;
+      game.ui = { toastMsg() {}, refreshHotbar() {}, refreshHearts() {}, refreshEffects() {} };
+      game.sfx = { eat() {}, splash() {} };
+      fill(); inv.hotbar[0] = { id: I.GLASS_BOTTLE, count: 2 };
+      assert(!game.consumeSelectedForItem(I.WATER_BOTTLE), 'fyldning må ikke forbruge glas uden plads');
+      assert(inv.hotbar[0].count === 2 && inv.countItem(I.WATER_BOTTLE) === 0, 'glasstakken skal være urørt');
+      inv.hotbar[1] = null;
+      assert(game.consumeSelectedForItem(I.WATER_BOTTLE) && inv.hotbar[0].count === 1 && inv.countItem(I.WATER_BOTTLE) === 1,
+        'fyldning skal forbruge præcis ét glas efter succes');
+      fill(); inv.hotbar[0] = { id: I.GLASS_BOTTLE, count: 1 };
+      assert(game.consumeSelectedForItem(I.WATER_BOTTLE) && inv.hotbar[0].id === I.WATER_BOTTLE,
+        'én selected flaske skal kunne erstattes direkte selv ved fuldt inventory');
+
+      fill(); inv.hotbar[0] = { id: I.POTION_HEALING, count: 1 };
+      let held = inv.selectedItem();
+      assert(game.drinkPotion(held, getItemDef(held.id)) && p.health === 14 && inv.hotbar[0].id === I.GLASS_BOTTLE,
+        'én potion skal drikkes og returnere glas i samme slot ved fuldt inventory');
+      fill(); inv.hotbar[0] = { id: I.POTION_SWIFTNESS, count: 2 }; p.effects.clear();
+      held = inv.selectedItem();
+      assert(!game.drinkPotion(held, getItemDef(held.id)) && held.count === 2 && !p.hasEffect('speed'),
+        'mislykket glas-return må hverken forbruge potion eller give effekt');
+      inv.hotbar[1] = null;
+      assert(game.drinkPotion(held, getItemDef(held.id)) && held.count === 1 && p.hasEffect('speed') && inv.countItem(I.GLASS_BOTTLE) === 1,
+        'potion skal først forbruges når glasflasken kan returneres');
+    } finally { for (const k of keys) game[k] = saved[k]; }
+  });
+
+  test('Hopper: fulde modtagere og brewing-sider uden tab eller over-skip', () => {
+    const keys = ['world', 'ui', 'state', 'chestOpen', 'hopperTimer'];
+    const saved = {}; for (const k of keys) saved[k] = game[k];
+    let seed = 7300;
+    const setup = (aboveKind, belowKind, full = false) => {
+      const w = flatMobWorld(seed++);
+      const h = createContainer(B.HOPPER);
+      if (full) for (let i = 0; i < h.slots.length; i++) h.slots[i] = { id: B.STONE, count: 64 };
+      w.containers.set('5,40,5', h);
+      const a = aboveKind ? createContainer(aboveKind) : null;
+      const b = belowKind ? createContainer(belowKind) : null;
+      if (a) w.containers.set('5,41,5', a);
+      if (b) w.containers.set('5,39,5', b);
+      game.world = w; game.hopperTimer = 0;
+      return { h, a, b };
+    };
+    try {
+      game.ui = { buildHopper() {}, buildCrafter() {} }; game.state = 'playing'; game.chestOpen = null;
+      let { h, a } = setup(B.CHEST, null, true); a.slots[0] = { id: I.DIAMOND, count: 1 };
+      game.tickHoppers(0.4);
+      assert(a.slots[0] && a.slots[0].count === 1, 'fuld hopper må ikke slette item fra kilden ovenover');
+
+      ({ h, a } = setup(B.CHEST, B.BREWING_STAND)); a.slots[0] = { id: I.DIAMOND, count: 1 };
+      game.tickHoppers(0.4);
+      assert(!a.slots[0] && h.slots.some(s => s && s.id === I.DIAMOND),
+        'brewing under hopperen må ikke stoppe et gyldigt træk ovenfra');
+
+      let b;
+      ({ h, a, b } = setup(B.BREWING_STAND, B.CHEST));
+      h.slots[0] = { id: I.DIAMOND, count: 1 }; a.slots[2] = { id: I.WATER_BOTTLE, count: 1 };
+      game.tickHoppers(0.4);
+      assert(!h.slots[0] && b.slots.some(s => s && s.id === I.DIAMOND) && a.slots[2].id === I.WATER_BOTTLE,
+        'brewing ovenover må kun stoppe træk, ikke gyldigt push nedad');
+    } finally { for (const k of keys) game[k] = saved[k]; }
+  });
+
+  test('Effects: fire resistance dækker fireball-eksplosion, ikke almindelig eksplosion', () => {
+    const keys = ['world', 'player', 'mobs', 'renderer', 'sfx', 'pendingTasks'];
+    const saved = {}; for (const k of keys) saved[k] = game[k];
+    try {
+      const w = flatMobWorld(7400); const p = new Player(w);
+      p.mode = 'survival'; vec3.set(p.pos, 5.5, 40.02, 5.5); p.applyEffect('fire_resistance', 60, 0);
+      game.world = w; game.player = p; game.mobs = { mobs: [] }; game.renderer = null;
+      game.sfx = { explosion() {} }; game.pendingTasks = [];
+      game.explode(5, 40, 5, 1, 'fireball');
+      assert(p.health === 20, 'fireball-eksplosion skal ikke skade med fire resistance: ' + p.health);
+      p.hurtCooldown = 0;
+      game.explode(5, 40, 5, 1);
+      assert(p.health < 20, 'TNT/almindelig eksplosion skal stadig skade med fire resistance');
+    } finally { for (const k of keys) game[k] = saved[k]; }
+  });
+
+  test('Brewing: ingredient-swap nulstiller de 20 sekunder', () => {
+    const st = createBrewingState();
+    st.slots[0] = { id: I.SUGAR, count: 1 }; st.slots[1] = { id: I.BLAZE_POWDER, count: 1 };
+    st.slots[2] = { id: I.AWKWARD_POTION, count: 1 };
+    tickBrewing(st, 0); tickBrewing(st, BREW_TIME - 1);
+    approx(st.brewTime, 19, 1e-9, 'før swap');
+    st.slots[0] = { id: I.GLISTERING_MELON, count: 1 };
+    let r = tickBrewing(st, 1);
+    assert(!r.completed && st.brewTime === 1 && st.slots[2].id === I.AWKWARD_POTION,
+      'ny ingredient må ikke arve 19 sekunders fremskridt');
+    r = tickBrewing(st, BREW_TIME - 1);
+    assert(r.completed && st.slots[2].id === I.POTION_HEALING && st.fuel === 19,
+      'den nye opskrift skal bruge sit eget fulde tidsforløb');
+  });
+
+  test('Creative: brygning-fanen og søgning indeholder råmaterialer', () => {
+    const ui = game.ui, tab = ui.ccTab, search = ui.ccSearch;
+    try {
+      ui.ccTab = 7; ui.ccSearch = '';
+      const ids = ui.ccIds();
+      assert(ids.includes(B.BREWING_STAND), 'test skal læse Brygning-fanen');
+      for (const id of [I.GHAST_TEAR, I.BLAZE_ROD, I.GOLD_NUGGET, I.MAGMA_CREAM])
+        assert(ids.includes(id), 'mangler råmateriale i Brygning-fanen: ' + getItemDef(id).name);
+    } finally { ui.ccTab = tab; ui.ccSearch = search; }
+  });
+
+  test('Stack limits: mode-switch, craft-output og redstone-crafter', () => {
+    const inv = new Inventory('creative');
+    inv.hotbar[0] = { id: I.POTION_HEALING, count: Infinity };
+    inv.hotbar[1] = { id: I.SNOWBALL, count: Infinity };
+    inv.storage[0] = { id: I.WOOD_PICKAXE, count: Infinity, dur: 12 };
+    inv.setMode('survival');
+    assert(inv.hotbar[0].count === 1 && inv.hotbar[1].count === 16 && inv.storage[0].count === 1,
+      'creative → survival skal bruge item-specifikke grænser i hotbar og storage');
+
+    const keys = ['inventory', 'ui', 'craft', 'invCraft', 'sfx'];
+    const saved = {}; for (const k of keys) saved[k] = game[k];
+    try {
+      game.inventory = new Inventory('survival');
+      game.craft = { grid: new Array(9).fill(null), result: null };
+      game.invCraft = { grid: new Array(4).fill(null), result: { id: I.WOOD_PICKAXE, count: 1 } };
+      game.ui = { cursorStack: { id: I.WOOD_PICKAXE, count: 1, dur: 7 }, buildInventory() {}, refreshHotbar() {}, updateCursorEl() {} };
+      game.sfx = { pickup() {} };
+      game.takeCraftResult('inv');
+      assert(game.ui.cursorStack.count === 1 && game.ui.cursorStack.dur === 7 && game.invCraft.result,
+        'craft-output må ikke merge to stack-1-værktøjer');
+      game.ui.cursorStack = null; game.invCraft.result = { id: I.WOOD_PICKAXE, count: 1 };
+      game.takeCraftResult('inv');
+      assert(game.ui.cursorStack.count === 1 && game.ui.cursorStack.dur === toolMaxDur(I.WOOD_PICKAXE),
+        'nyt værktøj skal stadig craftes med fuld holdbarhed');
+    } finally { for (const k of keys) game[k] = saved[k]; }
+
+    const P = id => ({ id, count: 1 });
+    const pattern = [P(B.PLANKS), P(B.PLANKS), P(B.PLANKS), null, P(I.STICK), null, null, P(I.STICK), null];
+    assert(matchRecipe(pattern, 3)?.result === I.WOOD_PICKAXE, 'testpattern skal være wood pickaxe');
+    const w = flatMobWorld(7500); w.setBlockRaw(4, 40, 5, B.CRAFTER); w.setBlockRaw(5, 40, 5, B.LEVER_OFF);
+    const c = createContainer(B.CRAFTER); w.containers.set('4,40,5', c);
+    for (let i = 0; i < 9; i++) c.slots[i] = pattern[i] ? { ...pattern[i] } : null;
+    c.slots[9] = { id: I.WOOD_PICKAXE, count: 1, dur: 7 };
+    recomputeRedstone(w); w.setBlockRaw(5, 40, 5, B.LEVER_ON); recomputeRedstone(w);
+    assert(c.slots[0] && c.slots[0].count === 1 && c.slots[9].count === 1 && c.slots[9].dur === 7,
+      'fuld stack-1-output skal blokere crafter før ingredienser forbruges');
+    w.setBlockRaw(5, 40, 5, B.LEVER_OFF); recomputeRedstone(w); c.slots[9] = null;
+    w.setBlockRaw(5, 40, 5, B.LEVER_ON); recomputeRedstone(w);
+    assert(c.slots[9] && c.slots[9].count === 1 && c.slots[9].dur === toolMaxDur(I.WOOD_PICKAXE) && !c.slots[0],
+      'crafter skal stadig kunne lave ét nyt værktøj i tom output');
+  });
+
+  test('Review 2: transient save bevarer cursor, grids og durability', () => {
+    const key = 'mc2-save-v2', previous = localStorage.getItem(key);
+    try {
+      const tool = { id: I.WOOD_PICKAXE, count: 1, dur: 7 };
+      const mock = {
+        worlds: {}, baseSeed: 42, dim: 'overworld', dimPositions: {}, timeOfDay: 0.3, renderDist: 4,
+        player: { serialize: () => ({ mode: 'survival' }) },
+        inventory: { serialize: () => ({ mode: 'survival' }) },
+        ui: { cursorStack: tool },
+        craft: { grid: [tool, null, null, null, null, null, null, null, null] },
+        invCraft: { grid: [{ id: I.DIAMOND, count: 2 }, null, null, null] },
+        unlocked: new Set(),
+      };
+      assert(saveGame(mock), 'transient save skal kunne skrives');
+      const loaded = loadGame();
+      assert(loaded.version === 5 && loaded.transient.cursor.dur === 7 && loaded.transient.craftGrid[0].dur === 7,
+        'save v5 skal indeholde cursor/grid og dur');
+      assert(loaded.transient.invCraftGrid[0].count === 2, 'invCraft-grid skal serialiseres');
+      const restored = stackFromSave(JSON.parse(JSON.stringify(stackToSave(tool))));
+      assert(restored.id === I.WOOD_PICKAXE && restored.count === 1 && restored.dur === 7,
+        'stack-roundtrip må ikke nulstille holdbarhed');
+    } finally {
+      if (previous === null) localStorage.removeItem(key); else localStorage.setItem(key, previous);
+    }
+  });
+
+  test('Review 2: chest- og furnace-break er atomare ved fuld inventory', () => {
+    const keys = ['world', 'player', 'inventory', 'ui', 'sfx', 'renderer'];
+    const saved = {}; for (const k of keys) saved[k] = game[k];
+    try {
+      const w = flatMobWorld(7600), p = new Player(w), inv = new Inventory('survival');
+      p.mode = 'survival'; game.world = w; game.player = p; game.inventory = inv;
+      game.ui = { toastMsg() {}, refreshHotbar() {} }; game.sfx = { breakBlock() {}, pickup() {} }; game.renderer = null;
+      const fill = () => {
+        for (const arr of [inv.hotbar, inv.storage]) for (let i = 0; i < arr.length; i++) arr[i] = { id: B.STONE, count: 64 };
+      };
+      w.setBlockRaw(5, 40, 5, B.CHEST);
+      const chest = createContainer(B.CHEST), chestKey = World.posKey(5, 40, 5);
+      chest.slots[0] = { id: I.DIAMOND, count: 1 }; chest.slots[1] = { id: I.WOOD_PICKAXE, count: 1, dur: 7 };
+      w.containers.set(chestKey, chest); fill();
+      game.breakBlock({ x: 5, y: 40, z: 5 });
+      assert(w.getBlock(5, 40, 5) === B.CHEST && w.containers.get(chestKey) === chest && inv.countItem(I.DIAMOND) === 0,
+        'fuldt inventory skal efterlade chest og alt indhold urørt');
+      inv.hotbar[0] = null; game.breakBlock({ x: 5, y: 40, z: 5 });
+      assert(w.getBlock(5, 40, 5) === B.CHEST && !inv.hotbar[0] && chest.slots[0].count === 1 && chest.slots[1].dur === 7,
+        'én ledig slot må ikke give delvis spild og tab af resten');
+      inv.hotbar[1] = null; inv.hotbar[2] = null; game.breakBlock({ x: 5, y: 40, z: 5 });
+      const returnedTool = inv.hotbar.concat(inv.storage).find(s => s && s.id === I.WOOD_PICKAXE);
+      assert(w.getBlock(5, 40, 5) === 0 && !w.containers.has(chestKey) && inv.countItem(I.DIAMOND) === 1 && inv.countItem(B.CHEST) === 1,
+        'med plads til indhold + blokkens drop skal break gennemføres');
+      assert(returnedTool && returnedTool.dur === 7, 'spild skal bevare værktøjets durability');
+
+      w.setBlockRaw(6, 40, 5, B.FURNACE);
+      const furnace = createFurnaceState(), furnaceKey = World.posKey(6, 40, 5);
+      furnace.input = { id: B.COBBLE, count: 1 }; furnace.output = { id: I.WOOD_PICKAXE, count: 1, dur: 6 };
+      w.furnaces.set(furnaceKey, furnace); fill(); game.breakBlock({ x: 6, y: 40, z: 5 });
+      assert(w.getBlock(6, 40, 5) === B.FURNACE && w.furnaces.get(furnaceKey) === furnace && furnace.output.dur === 6,
+        'fuldt inventory skal også blokere furnace-break uden tab');
+      inv.hotbar[0] = null; inv.hotbar[1] = null; game.breakBlock({ x: 6, y: 40, z: 5 });
+      const furnaceTool = inv.hotbar.concat(inv.storage).find(s => s && s.id === I.WOOD_PICKAXE);
+      assert(w.getBlock(6, 40, 5) === 0 && !w.furnaces.has(furnaceKey) && inv.countItem(B.COBBLE) >= 1,
+        'furnace skal spilde alt når kapaciteten passer');
+      assert(furnaceTool && furnaceTool.dur === 6, 'furnace-output skal bevare durability');
+    } finally { for (const k of keys) game[k] = saved[k]; }
+  });
+
+  test('Review 2: cursor/grid return og mode-roundtrip bevarer stacks', () => {
+    const keys = ['inventory', 'ui'];
+    const saved = {}; for (const k of keys) saved[k] = game[k];
+    try {
+      const inv = new Inventory('survival'); game.inventory = inv;
+      game.ui = { cursorStack: { id: I.WOOD_PICKAXE, count: 1, dur: 7 }, toastMsg() {}, updateCursorEl() {} };
+      assert(game.returnCursorStack(), 'cursor-værktøj skal kunne returneres til tomt inventory');
+      const cursorTool = inv.hotbar.concat(inv.storage).find(s => s && s.id === I.WOOD_PICKAXE);
+      assert(cursorTool && cursorTool.dur === 7, 'cursor-return må ikke reparere værktøjet');
+      const grid = [{ id: I.WOOD_AXE, count: 1, dur: 6 }];
+      assert(game.returnCraftGrid(grid), 'grid-værktøj skal kunne returneres');
+      const gridTool = inv.hotbar.concat(inv.storage).find(s => s && s.id === I.WOOD_AXE);
+      assert(gridTool && gridTool.dur === 6 && !grid[0], 'grid-return skal bevare dur og tømme slot');
+
+      const round = new Inventory('survival');
+      round.hotbar[0] = { id: B.STONE, count: 1 }; round.hotbar[1] = { id: I.SNOWBALL, count: 1 };
+      round.storage[0] = { id: I.STICK, count: 7 };
+      round.setMode('creative');
+      assert(round.hotbar[0].count === Infinity && round.storage[0].count === Infinity, 'creative skal gøre stakke uendelige');
+      const restored = new Inventory('survival');
+      restored.deserialize(JSON.parse(JSON.stringify(round.serialize())));
+      restored.setMode('survival');
+      assert(restored.hotbar[0].count === 1 && restored.hotbar[1].count === 1 && restored.storage[0].count === 7,
+        'mode-roundtrip inkl. save må ikke duplicere partial stacks: ' + JSON.stringify(restored.serialize()));
+    } finally { for (const k of keys) game[k] = saved[k]; }
+  });
+
   // ---- Landbrug ----
   test('Landbrug: blokke, items, teksturer og opskrifter', () => {
     const itemIds = new Set(Object.keys(ITEMS).map(Number));
@@ -988,7 +1498,7 @@ export function runTests(game) {
     assert(game.pickItemForBlock(B.WHEAT_CROP_7) === I.WHEAT_SEEDS, 'pick block på crop skal give frø');
     assert(game.pickItemForBlock(B.CARROT_CROP_7) === I.CARROT, 'pick block på carrot skal give carrot');
     assert(game.pickItemForBlock(B.FARMLAND_WET) === B.FARMLAND, 'pick block på våd jord skal give placerbar farmland');
-    assert(RECIPES.length >= 83, 'mindst 83 opskrifter: ' + RECIPES.length);
+    assert(RECIPES.length >= 89, 'mindst 89 opskrifter: ' + RECIPES.length);
   });
 
   test('Landbrug: vand og regn hydrerer farmland og øger vækst', () => {

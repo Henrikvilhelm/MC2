@@ -50,6 +50,14 @@ for (const [tier, mat] of MATERIALS) {
 // ---- Landbrug ----
 shaped(['WWW'], { W: I.WHEAT }, I.BREAD);
 
+// ---- Brygning og ingredienser ----
+shaped(['.B.', 'CCC'], { B: I.BLAZE_ROD, C: B.COBBLE }, B.BREWING_STAND);
+shaped(['G.G', '.G.'], { G: B.GLASS }, I.GLASS_BOTTLE, 3);
+shapeless([I.BLAZE_ROD], I.BLAZE_POWDER, 2);
+shapeless([B.SUGAR_CANE], I.SUGAR, 1);
+shaped(['NNN', 'NMN', 'NNN'], { N: I.GOLD_NUGGET, M: I.MELON_SLICE }, I.GLISTERING_MELON);
+shaped(['MMM', 'MMM', 'MMM'], { M: I.MELON_SLICE }, B.MELON);
+
 // ---- Redstone ----
 shaped(['D', 'S'], { D: I.REDSTONE_DUST, S: I.STICK }, B.REDSTONE_TORCH_ON);
 shaped(['S', 'C'], { S: I.STICK, C: B.COBBLE }, B.LEVER_OFF);

@@ -10,7 +10,7 @@ import { Inventory } from './inventory.js';
 import { Renderer } from './renderer.js';
 import { UI } from './ui.js';
 import { Sfx, materialOf } from './audio.js';
-import { saveGame, loadGame, clearSave, weatherFromSave } from './save.js';
+import { saveGame, loadGame, clearSave, weatherFromSave, stackFromSave } from './save.js';
 import { generateMeshData, CHUNK, WORLD_H } from './chunk.js';
 import { runTests } from './tests.js';
 import { MobManager, Mob, MOB_TYPES, deserializeMob } from './mobs.js';
@@ -22,6 +22,10 @@ import {
   cropInfo, cropDrops, cropStageId, cropGrowthChance, zombieCropDrop,
   isFarmlandBlock, isHydratedFarmland, updateFarmlandHydration,
 } from './farming.js';
+import {
+  tickBrewing, isBrewingIngredient, isBrewingFuel, isBrewingBottle,
+  BREW_TIME, BREWING_SLOTS,
+} from './brewing.js';
 
 function parseSeed(str) {
   if (!str || !str.trim()) return (Math.random() * 0x7fffffff) | 0;
@@ -67,6 +71,7 @@ class Game {
     this.sprinting = false;
     this.saveTimer = 0;
     this.debugTimer = 0;
+    this.effectUiTimer = 0;
     this.pendingSave = null;
     this.world = null;
     this.player = null;
@@ -89,6 +94,7 @@ class Game {
     this.bowCooldown = 0;
     this.eatCooldown = 0;
     this.furnaceUiTimer = 0;
+    this.brewingUiTimer = 0;
     this.weather = { mode: 'clear', timer: 90 + Math.random() * 120, intensity: 0, thunderTimer: 15 + Math.random() * 20 };
     this.weatherDrops = null;
     this._weatherDrawn = false;
@@ -191,10 +197,14 @@ class Game {
     this.mouseRight = false;
     this.craft = { grid: new Array(9).fill(null), result: null };
     this.invCraft = { grid: new Array(4).fill(null), result: null };
+    if (this.ui) this.ui.cursorStack = null;
     this.unlocked = new Set();   // oplåste opskrifter (recipe book)
     this.unlockTimer = 0;
     this.furnaceOpen = null;
+    this.chestOpen = null;
     this.eatCooldown = 0;
+    this.brewingUiTimer = 0;
+    this.effectUiTimer = 0;
     this.weather = weatherFromSave(save && save.weather) || {
       mode: 'clear', timer: 90 + Math.random() * 120, intensity: 0, thunderTimer: 15 + Math.random() * 20,
     };
@@ -247,6 +257,16 @@ class Game {
     this.renderDist = save.renderDist || 8;
     this.timeOfDay = save.timeOfDay ?? 0.3;
     this.unlocked = new Set(save.unlocked || []);
+    const transient = save.transient || null;
+    if (transient) {
+      const grid = (arr, length) => Array.from({ length }, (_, i) => stackFromSave(arr && arr[i]));
+      this.craft.grid = grid(transient.craftGrid, 9);
+      this.invCraft.grid = grid(transient.invCraftGrid, 4);
+      this.ui.cursorStack = stackFromSave(transient.cursor);
+      this.updateCraftResults();
+    }
+    const restoreTable = !!(transient && this.craft.grid.some(Boolean));
+    const restoreInventory = !!(transient && (this.ui.cursorStack || this.invCraft.grid.some(Boolean)));
     // Gendan mobs pr. dimension
     if (save.mobs) {
       for (const [dim, list] of Object.entries(save.mobs)) {
@@ -261,6 +281,10 @@ class Game {
     }
     this.pregenerate();
     this.enterPlaying();
+    // Genåbn overlayet med transient items, så de kan placeres eller returneres
+    // tabsikkert i stedet for at ligge skjult i en playing-state.
+    if (restoreTable) this.openCrafting();
+    else if (restoreInventory) this.toggleInventory();
     this.ui.toastMsg('Verden indlæst ✔');
   }
 
@@ -455,12 +479,12 @@ class Game {
       else if (e.code === 'KeyE') {
         if (this.state === 'crafting') this.closeCrafting();
         else if (this.state === 'furnace') this.closeFurnace();
-        else if (this.state === 'chest' || this.state === 'crafter' || this.state === 'hopper') this.closeContainerUI();
+        else if (this.state === 'chest' || this.state === 'crafter' || this.state === 'hopper' || this.state === 'brewing') this.closeContainerUI();
         else this.toggleInventory();
       }
       else if (e.code === 'Escape' && this.state === 'crafting') { this.closeCrafting(); }
       else if (e.code === 'Escape' && this.state === 'furnace') { this.closeFurnace(); }
-      else if (e.code === 'Escape' && (this.state === 'chest' || this.state === 'crafter' || this.state === 'hopper')) { this.closeContainerUI(); }
+      else if (e.code === 'Escape' && (this.state === 'chest' || this.state === 'crafter' || this.state === 'hopper' || this.state === 'brewing')) { this.closeContainerUI(); }
       else if (e.code === 'KeyF' && this.state === 'playing' && this.player && this.player.mode === 'creative') {
         this.player.flying = !this.player.flying;
         this.player.vel[1] = 0;
@@ -569,8 +593,13 @@ class Game {
       if (document.pointerLockElement) document.exitPointerLock();
       this.ui.openInventory();
     } else if (this.state === 'inventory') {
-      this.returnCraftGrid(this.invCraft.grid);
+      const gridOk = this.returnCraftGrid(this.invCraft.grid);
+      const cursorOk = this.returnCursorStack();
       this.updateCraftResults();
+      if (!gridOk || !cursorOk) {
+        this.ui.buildInventory(); this.ui.refreshHotbar(); this.ui.updateCursorEl();
+        return;
+      }
       this.ui.closeInventory();
       this.state = 'playing';
       this.ui.showHud(true);
@@ -612,6 +641,7 @@ class Game {
   pickItemForBlock(id) {
     const crop = cropInfo(id);
     if (crop) return crop.seed;
+    if (id === B.NETHER_WART) return I.NETHER_WART;
     if (id === B.FARMLAND_WET) return B.FARMLAND;
     return id;
   }
@@ -622,14 +652,23 @@ class Game {
     const def = BLOCKS[id];
     const crop = cropInfo(id);
     const info = this.player.mode === 'survival' ? this.breakInfo(def) : { canDrop: false };
+    // Container-indhold skal passe samlet (inkl. blokkens eget drop), før noget
+    // ændres. Ellers bliver blokken stående med hele sit indhold intakt.
+    if ((id === B.FURNACE || id === B.FURNACE_LIT) && !this.spillFurnace(hit.x, hit.y, hit.z)) return;
+    if (CONTAINER_SIZES[id] && !this.spillContainer(hit.x, hit.y, hit.z)) return;
+    // Hele sukkerrørsplanten droppes, også når man rammer den nederste blok.
+    if (id === B.SUGAR_CANE) {
+      let aboveY = hit.y + 1;
+      while (this.world.getBlock(hit.x, aboveY, hit.z) === B.SUGAR_CANE) {
+        this.breakBlock({ x: hit.x, y: aboveY, z: hit.z, id: B.SUGAR_CANE });
+        aboveY++;
+      }
+    }
     // Når farmland fjernes, høstes/droppes croppen ovenover først.
     if (isFarmlandBlock(id)) {
       const aboveId = this.world.getBlock(hit.x, hit.y + 1, hit.z);
       if (cropInfo(aboveId)) this.breakBlock({ x: hit.x, y: hit.y + 1, z: hit.z, id: aboveId });
     }
-    // Tøm ovnen (input/brændsel/output) før den fjernes
-    if (id === B.FURNACE || id === B.FURNACE_LIT) this.spillFurnace(hit.x, hit.y, hit.z);
-    if (CONTAINER_SIZES[id]) this.spillContainer(hit.x, hit.y, hit.z);
     this.world.setBlock(hit.x, hit.y, hit.z, 0);
     if (this.renderer) this.renderer.spawnBreakParticles(hit.x, hit.y, hit.z, id, 16);
     this.sfx.breakBlock(materialOf(id, BLOCKS));
@@ -642,6 +681,10 @@ class Game {
         if (drops.length) this.sfx.pickup();
       } else {
         let dropId = def.drop, count = def.dropCount || 1;
+        if (def.dropMin != null) {
+          const max = def.dropMax ?? def.dropMin;
+          count = def.dropMin + Math.floor(Math.random() * (max - def.dropMin + 1));
+        }
         if (def.dropAlt && Math.random() < def.dropAlt.chance) { dropId = def.dropAlt.id; count = 1; }
         if (def.dropAlts) for (const alt of def.dropAlts) {
           if (Math.random() < alt.chance) { dropId = alt.id; count = 1; }
@@ -668,26 +711,51 @@ class Game {
     this.player.swing = 1;
   }
 
-  // Tøm en ovns indhold ud i inventory og fjern dens tilstand
+  // Fælles transaktionel spild-logik. Kapacitetssimuleringen inkluderer
+  // blokkens eget drop; rollback dækker en eventuel uventet addition-rest.
+  spillStacks(blockId, stacks) {
+    const contents = stacks.filter(s => s && s.count > 0 &&
+      !(s.count === Infinity && this.inventory.mode === 'creative'));
+    const simulated = contents.map(s => ({ id: s.id, count: s.count === Infinity ? 1 : s.count, dur: s.dur }));
+    const def = BLOCKS[blockId];
+    const info = this.player.mode === 'survival' ? this.breakInfo(def) : { canDrop: false };
+    if (info.canDrop && def.drop) simulated.push({ id: def.drop, count: def.dropCount || 1 });
+    if (!this.inventory.canAddStacks(simulated, true)) {
+      this.ui.toastMsg('Inventory fuld — blokken og dens indhold blev ikke ødelagt');
+      return false;
+    }
+    const before = this.inventory.serialize();
+    for (const s of contents) {
+      const rest = this.inventory.addItem(s.id, s.count === Infinity ? 1 : s.count, true, s.dur ?? null);
+      if (rest > 0) {
+        this.inventory.deserialize(before);
+        this.ui.toastMsg('Inventory fuld — intet indhold blev tabt');
+        return false;
+      }
+    }
+    return true;
+  }
+
+  // Tøm en ovns indhold ud i inventory og fjern dens tilstand kun ved succes.
   spillFurnace(x, y, z) {
     const key = World.posKey(x, y, z);
     const st = this.world.furnaces.get(key);
+    if (!st) return true;
+    const blockId = this.world.getBlock(x, y, z) || B.FURNACE;
+    if (!this.spillStacks(blockId, [st.input, st.fuel, st.output])) return false;
     this.world.furnaces.delete(key);
-    if (!st) return;
-    for (const s of [st.input, st.fuel, st.output]) {
-      if (s && s.count > 0) this.inventory.addItem(s.id, s.count);
-    }
+    return true;
   }
 
-  // Tøm en container-bloks indhold ud i inventory og fjern dens tilstand
+  // Tøm en container-blok transaktionelt og fjern tilstanden kun ved succes.
   spillContainer(x, y, z) {
     const key = World.posKey(x, y, z);
     const c = this.world.containers.get(key);
+    if (!c) return true;
+    const blockId = this.world.getBlock(x, y, z) || c.blockId;
+    if (!this.spillStacks(blockId, c.slots)) return false;
     this.world.containers.delete(key);
-    if (!c) return;
-    for (const s of c.slots) {
-      if (s && s.count > 0) this.inventory.addItem(s.id, s.count === Infinity ? 1 : s.count);
-    }
+    return true;
   }
 
   // Slide holdbarhed på et vilkårligt stack (bruges af saks m.m.)
@@ -702,7 +770,7 @@ class Game {
   }
 
   // Eksplosion: fjern blokke i radius, skad entiteter, kædereaktion på TNT
-  explode(x, y, z, radius) {
+  explode(x, y, z, radius, cause = 'explosion') {
     x = Math.floor(x); y = Math.floor(y); z = Math.floor(z); // mobs kalder med float-positioner
     const R = radius || 4;
     const w = this.world;
@@ -742,7 +810,8 @@ class Game {
     // Skade på spiller og mobs efter afstand
     const pd = Math.hypot(this.player.pos[0] - x, this.player.pos[1] + 0.9 - y, this.player.pos[2] - z);
     if (pd < R * 1.6) {
-      this.player.damage(Math.max(1, Math.round(18 * (1 - pd / (R * 1.6)))), 'eksplosion');
+      const fireImmune = cause === 'fireball' && this.player.hasEffect('fire_resistance');
+      if (!fireImmune) this.player.damage(Math.max(1, Math.round(18 * (1 - pd / (R * 1.6)))), 'eksplosion');
       const k = 1 - pd / (R * 1.6);
       this.player.vel[0] += (this.player.pos[0] - x) * k * 1.5;
       this.player.vel[2] += (this.player.pos[2] - z) * k * 1.5;
@@ -801,13 +870,80 @@ class Game {
   plantCrop(hit, heldDef) {
     if (!hit || !heldDef || !heldDef.crop || hit.ny !== 1) return false;
     const soil = this.world.getBlock(hit.x, hit.y, hit.z);
-    if (!isFarmlandBlock(soil)) return false;
+    const netherWart = heldDef.crop === 'nether_wart';
+    if (netherWart ? soil !== B.SOUL_SAND : !isFarmlandBlock(soil)) return false;
     const y = hit.y + 1;
     if (this.world.getBlock(hit.x, y, hit.z) !== 0) return false;
-    const stageId = cropStageId(heldDef.crop, 0);
+    const stageId = netherWart ? B.NETHER_WART : cropStageId(heldDef.crop, 0);
     if (!stageId || !this.world.setBlock(hit.x, y, hit.z, stageId)) return false;
     this.inventory.consumeSelected();
     this.sfx.place();
+    this.player.swing = 1;
+    this.ui.refreshHotbar();
+    return true;
+  }
+
+  // Forbrug én selected item og giv én erstatning uden at slette noget ved
+  // fuld inventory. Ved stak > 1 indsættes erstatningen først; ved stak 1
+  // kan selected slot altid erstattes direkte.
+  consumeSelectedForItem(resultId) {
+    const held = this.inventory.selectedItem();
+    if (!held) return false;
+    if (held.count === 1 || held.count === Infinity) {
+      this.inventory.hotbar[this.inventory.selected] = { id: resultId, count: 1 };
+      return true;
+    }
+    const rest = this.inventory.addItem(resultId, 1);
+    if (rest > 0) {
+      this.ui.toastMsg('Inventory fuld — frigør plads til ' + getItemDef(resultId).name);
+      return false;
+    }
+    held.count--;
+    return true;
+  }
+
+  tryFillBottle() {
+    const held = this.inventory.selectedItem();
+    if (!held || held.id !== I.GLASS_BOTTLE) return false;
+    const eye = this.player.getEye(), dir = this.player.getLookDir();
+    let found = false;
+    for (let t = 0.35; t <= 5.5; t += 0.2) {
+      const id = this.world.getBlock(
+        Math.floor(eye[0] + dir[0] * t),
+        Math.floor(eye[1] + dir[1] * t),
+        Math.floor(eye[2] + dir[2] * t));
+      if (id === B.WATER) { found = true; break; }
+      if (id && BLOCKS[id].solid) break; // fyld ikke gennem vægge
+    }
+    if (!found) {
+      this.ui.toastMsg('Sig mod vand for at fylde glasflasken');
+      return false;
+    }
+    if (this.player.mode === 'creative') {
+      this.inventory.hotbar[this.inventory.selected] = { id: I.WATER_BOTTLE, count: Infinity };
+    } else if (!this.consumeSelectedForItem(I.WATER_BOTTLE)) return false;
+    this.sfx.splash();
+    this.player.swing = 1;
+    this.ui.refreshHotbar();
+    return true;
+  }
+
+  drinkPotion(held, heldDef) {
+    const potion = heldDef && heldDef.potion;
+    if (!potion) return false;
+    if (potion.instantHeal && this.player.health >= this.player.maxHealth) {
+      this.ui.toastMsg('Du har allerede fuldt helbred');
+      return true;
+    }
+    if (this.player.mode === 'survival' && !this.consumeSelectedForItem(I.GLASS_BOTTLE)) return false;
+    if (potion.instantHeal) {
+      this.player.health = Math.min(this.player.maxHealth, this.player.health + potion.instantHeal);
+      this.ui.refreshHearts();
+    } else {
+      this.player.applyEffect(potion.effect, potion.duration, potion.amplifier || 0);
+      this.ui.refreshEffects();
+    }
+    this.sfx.eat();
     this.player.swing = 1;
     this.ui.refreshHotbar();
     return true;
@@ -876,6 +1012,11 @@ class Game {
     if (hit && !this.targetMob && BLOCKS[hit.id].interactive && (!heldDef || !heldDef.isBlock || sneaking)) {
       if (this.interact(hit)) return;
     }
+    // Flasker og potions (efter blok-interaktion, så brewing stand stadig kan åbnes)
+    if (!this.targetMob && heldDef) {
+      if (heldDef.id === I.GLASS_BOTTLE) { this.tryFillBottle(); return; }
+      if (heldDef.potion) { this.drinkPotion(held, heldDef); return; }
+    }
     // Spis mad (virker også når man ikke sigter på en blok)
     if (heldDef && heldDef.food && this.player.mode === 'survival' && this.eatCooldown <= 0 && !this.targetMob) {
       if (this.player.hunger >= this.player.maxHunger) {
@@ -930,6 +1071,9 @@ class Game {
         return true;
       case 'hopper':
         this.openContainerUI(hit, 'hopper');
+        return true;
+      case 'brewing':
+        this.openContainerUI(hit, 'brewing');
         return true;
       case 'trapdoor': {
         const newId = hit.id === B.TRAPDOOR_CLOSED ? B.TRAPDOOR_OPEN : B.TRAPDOOR_CLOSED;
@@ -1037,6 +1181,16 @@ class Game {
     return false;
   }
 
+  canPlaceSugarCane(x, y, z) {
+    const below = this.world.getBlock(x, y - 1, z);
+    if (below !== B.GRASS && below !== B.DIRT && below !== B.SAND) return false;
+    for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      if (this.world.getBlock(x + dx, y - 1, z + dz) === B.WATER ||
+          this.world.getBlock(x + dx, y, z + dz) === B.WATER) return true;
+    }
+    return false;
+  }
+
   placeBlock() {
     const hit = this.target;
     if (!hit || !this.inventory || this.targetMob) return;
@@ -1055,6 +1209,7 @@ class Game {
           a.max[1] > py && a.min[1] < py + 1 &&
           a.max[2] > pz && a.min[2] < pz + 1) return;
     }
+    if (item.id === B.SUGAR_CANE && !this.canPlaceSugarCane(px, py, pz)) return;
     // Cross/wire-blokke kræver fast støtte nedenunder
     if (def.needsSupport && !BLOCKS[this.world.getBlock(px, py - 1, pz)].solid) return;
     // Repeatere placeres med output rettet væk fra spilleren
@@ -1128,7 +1283,8 @@ class Game {
       this.ui.refreshHotbar();
       this.ui.toastMsg('+ ' + getItemDef(mob.def.drop.id).name);
     }
-    if (this.player.mode === 'survival' && mob.def.drop2) {
+    if (this.player.mode === 'survival' && mob.def.drop2 &&
+        (mob.def.drop2.chance == null || Math.random() < mob.def.drop2.chance)) {
       this.inventory.addItem(mob.def.drop2.id, mob.def.drop2.count || 1);
       this.ui.toastMsg('+ ' + getItemDef(mob.def.drop2.id).name);
     }
@@ -1223,8 +1379,13 @@ class Game {
 
   closeCrafting() {
     if (this.state !== 'crafting') return;
-    this.returnCraftGrid(this.craft.grid);
+    const gridOk = this.returnCraftGrid(this.craft.grid);
+    const cursorOk = this.returnCursorStack();
     this.updateCraftResults();
+    if (!gridOk || !cursorOk) {
+      this.ui.buildCrafting(); this.ui.refreshHotbar(); this.ui.updateCursorEl();
+      return;
+    }
     this.state = 'playing';
     this.ui.closeCrafting();
     this.ui.showHud(true);
@@ -1232,13 +1393,39 @@ class Game {
   }
 
   returnCraftGrid(grid) {
+    let ok = true;
     for (let i = 0; i < grid.length; i++) {
       const s = grid[i];
       if (!s) continue;
-      const rest = this.inventory.addItem(s.id, s.count === Infinity ? 1 : s.count);
-      if (rest > 0) this.ui.toastMsg('Inventory fuld — items tabt');
-      grid[i] = null;
+      if (s.count === Infinity && this.inventory.mode === 'creative') { grid[i] = null; continue; }
+      const rest = this.inventory.addItem(s.id, s.count === Infinity ? 1 : s.count, true, s.dur ?? null);
+      if (rest > 0) { s.count = rest; ok = false; }
+      else grid[i] = null;
     }
+    if (!ok) this.ui.toastMsg('Inventory fuld — resten bliver i gitteret');
+    return ok;
+  }
+
+  // Returnér cursor-stakken transaktionelt. Return false betyder at overlayet
+  // skal forblive åbent; en eventuel rest bliver på cursoren, ikke slettet.
+  returnCursorStack() {
+    const cur = this.ui.cursorStack;
+    if (!cur) return true;
+    if (cur.count === Infinity && this.inventory.mode === 'creative') {
+      this.ui.cursorStack = null;
+      if (this.ui.updateCursorEl) this.ui.updateCursorEl();
+      return true;
+    }
+    const rest = this.inventory.addItem(cur.id, cur.count === Infinity ? 1 : cur.count, true, cur.dur ?? null);
+    if (rest > 0) {
+      cur.count = rest;
+      this.ui.toastMsg('Inventory fuld — frigør plads til cursor-item');
+      if (this.ui.updateCursorEl) this.ui.updateCursorEl();
+      return false;
+    }
+    this.ui.cursorStack = null;
+    if (this.ui.updateCursorEl) this.ui.updateCursorEl();
+    return true;
   }
 
   // ---- Vejr (regn/sne) ----
@@ -1346,12 +1533,7 @@ class Game {
 
   closeFurnace() {
     if (this.state !== 'furnace') return;
-    const cur = this.ui.cursorStack;
-    if (cur) {
-      const rest = this.inventory.addItem(cur.id, cur.count === Infinity ? 1 : cur.count);
-      if (rest > 0) this.ui.toastMsg('Inventory fuld — item tabt');
-      this.ui.cursorStack = null;
-    }
+    if (!this.returnCursorStack()) return;
     this.furnaceOpen = null;
     this.state = 'playing';
     this.ui.closeFurnace();
@@ -1363,7 +1545,7 @@ class Game {
 
   openContainerUI(hit, kind) {
     if (this.state !== 'playing') return;
-    this.state = kind; // 'chest' | 'crafter' | 'hopper'
+    this.state = kind; // 'chest' | 'crafter' | 'hopper' | 'brewing'
     this.chestOpen = World.posKey(hit.x, hit.y, hit.z);
     this.keys = {};
     this.mouseLeft = false;
@@ -1371,6 +1553,7 @@ class Game {
     if (document.pointerLockElement) document.exitPointerLock();
     if (kind === 'crafter') this.ui.openCrafter();
     else if (kind === 'hopper') this.ui.openHopper();
+    else if (kind === 'brewing') this.ui.openBrewing();
     else this.ui.openChest();
   }
 
@@ -1382,17 +1565,13 @@ class Game {
 
   closeContainerUI() {
     const st = this.state;
-    if (st !== 'chest' && st !== 'crafter' && st !== 'hopper') return;
-    const cur = this.ui.cursorStack;
-    if (cur) {
-      const rest = this.inventory.addItem(cur.id, cur.count === Infinity ? 1 : cur.count);
-      if (rest > 0) this.ui.toastMsg('Inventory fuld — item tabt');
-      this.ui.cursorStack = null;
-    }
+    if (st !== 'chest' && st !== 'crafter' && st !== 'hopper' && st !== 'brewing') return;
+    if (!this.returnCursorStack()) return;
     this.chestOpen = null;
     this.state = 'playing';
     if (st === 'crafter') this.ui.closeCrafter();
     else if (st === 'hopper') this.ui.closeHopper();
+    else if (st === 'brewing') this.ui.closeBrewing();
     else this.ui.closeChest();
     this.ui.showHud(true);
     this.requestLock();
@@ -1411,7 +1590,7 @@ class Game {
       // Output: kun tag imod
       if (!slot) return;
       if (!cur) { this.ui.cursorStack = slot; st.output = null; }
-      else if (cur.id === slot.id && cur.count !== Infinity && cur.count + slot.count <= 64) {
+      else if (cur.id === slot.id && cur.count !== Infinity && cur.count + slot.count <= (getItemDef(slot.id).stack || 64)) {
         cur.count += slot.count;
         st.output = null;
       } else return;
@@ -1427,15 +1606,72 @@ class Game {
       if (!cur) { this.ui.cursorStack = slot; st[which] = null; }
       else if (!slot) { st[which] = cur; this.ui.cursorStack = null; }
       else if (slot.id === cur.id && slot.count !== Infinity && cur.count !== Infinity) {
+        const maxStack = getItemDef(cur.id).stack || 64;
         const total = slot.count + cur.count;
-        if (total <= 64) { slot.count = total; this.ui.cursorStack = null; }
-        else { slot.count = 64; cur.count = total - 64; }
+        if (total <= maxStack) { slot.count = total; this.ui.cursorStack = null; }
+        else { slot.count = maxStack; cur.count = total - maxStack; }
       } else { st[which] = cur; this.ui.cursorStack = slot; }
     }
     this.sfx.click();
     this.ui.buildFurnace();
     this.ui.refreshHotbar();
     this.ui.updateCursorEl();
+  }
+
+  brewingState() {
+    const st = this.chestState();
+    return st && st.kind === 'brewing' ? st : null;
+  }
+
+  brewingSlotClick(index) {
+    const st = this.brewingState();
+    if (!st) return;
+    const cur = this.ui.cursorStack;
+    const slot = st.slots[index];
+    if (!cur && !slot) return;
+    if (cur) {
+      const ok = index === BREWING_SLOTS.INGREDIENT ? isBrewingIngredient(cur.id)
+        : index === BREWING_SLOTS.FUEL ? isBrewingFuel(cur.id) : isBrewingBottle(cur.id);
+      if (!ok) {
+        this.ui.toastMsg(index === BREWING_SLOTS.INGREDIENT ? 'Det er ikke en brewing-ingredient'
+          : index === BREWING_SLOTS.FUEL ? 'Kun blaze powder kan bruges som fuel' : 'Brug vand- eller awkward-flasker');
+        return;
+      }
+    }
+    if (!cur) { this.ui.cursorStack = slot; st.slots[index] = null; }
+    else if (!slot) { st.slots[index] = cur; this.ui.cursorStack = null; }
+    else if (slot.id === cur.id && slot.count !== Infinity && cur.count !== Infinity) {
+      const maxStack = getItemDef(cur.id).stack || 64;
+      const total = slot.count + cur.count;
+      if (total <= maxStack) { slot.count = total; this.ui.cursorStack = null; }
+      else { slot.count = maxStack; cur.count = total - maxStack; }
+    } else { st.slots[index] = cur; this.ui.cursorStack = slot; }
+    this.sfx.click();
+    this.ui.buildBrewing();
+    this.ui.refreshHotbar();
+    this.ui.updateCursorEl();
+  }
+
+  tickBrews(dt) {
+    if (!this.world || !this.player) return;
+    const px = this.player.pos[0], pz = this.player.pos[2];
+    for (const [key, st] of this.world.containers) {
+      if (st.kind !== 'brewing') continue;
+      const [x, , z] = key.split(',').map(Number);
+      if (Math.abs(x - px) > 64 || Math.abs(z - pz) > 64) continue;
+      const r = tickBrewing(st, dt);
+      if (r.completed) {
+        this.sfx.tone({ freq: 420, dur: 0.35, gain: 0.10, slideTo: 780 });
+        if (this.chestOpen === key && this.state === 'brewing') this.ui.buildBrewing();
+      }
+    }
+    if (this.state === 'brewing' && this.chestOpen) {
+      this.brewingUiTimer = (this.brewingUiTimer || 0) + dt;
+      if (this.brewingUiTimer > 0.25) {
+        this.brewingUiTimer = 0;
+        this.ui.buildBrewing();
+      }
+    }
   }
 
   // Tik alle ovne nær spilleren (køring, brændsel, smelting)
@@ -1469,19 +1705,21 @@ class Game {
   // Indsæt stack i slots [from, to); returnerer rest (0 = alt passede)
   insertIntoSlots(slots, stack, from, to) {
     let remaining = stack.count;
+    const maxStack = getItemDef(stack.id).stack || 64;
     if (stack.dur == null) {
       for (let i = from; i < to && remaining > 0; i++) {
         const s = slots[i];
-        if (s && s.id === stack.id && s.count < 64 && s.dur == null) {
-          const add = Math.min(64 - s.count, remaining);
+        if (s && s.id === stack.id && s.count < maxStack && s.dur == null) {
+          const add = Math.min(maxStack - s.count, remaining);
           s.count += add; remaining -= add;
         }
       }
     }
     for (let i = from; i < to && remaining > 0; i++) {
       if (!slots[i]) {
-        slots[i] = { id: stack.id, count: remaining, ...(stack.dur != null ? { dur: stack.dur } : {}) };
-        remaining = 0;
+        const add = Math.min(maxStack, remaining);
+        slots[i] = { id: stack.id, count: add, ...(stack.dur != null ? { dur: stack.dur } : {}) };
+        remaining -= add;
       }
     }
     return remaining;
@@ -1497,59 +1735,72 @@ class Game {
     for (const [key, c] of w.containers) {
       if (c.kind !== 'hopper') continue;
       const [x, y, z] = key.split(',').map(Number);
-      // 1) Træk fra ovenover (container eller ovn-output)
       const aboveKey = World.posKey(x, y + 1, z);
       const above = w.containers.get(aboveKey);
+      const belowKey = World.posKey(x, y - 1, z);
+      const below = w.containers.get(belowKey);
       const aboveFurnace = w.furnaces.get(aboveKey);
-      let pulled = null;
-      if (above) {
+
+      // 1) Træk fra ovenover. Brewing blokerer kun denne side, ikke et gyldigt
+      // push nedad. Kilden forbruges først når hele item-et er indsat.
+      let pulled = null, pullContainer = null, pullIndex = -1, pullFurnace = false;
+      if (above && above.kind !== 'brewing') {
         const order = above.kind === 'crafter' ? [9, 0, 1, 2, 3, 4, 5, 6, 7, 8] : above.slots.map((_, i) => i);
         for (const i of order) {
           const s = above.slots[i];
           if (s && s.count > 0) {
             pulled = { id: s.id, count: 1, ...(s.dur != null ? { dur: s.dur } : {}) };
-            s.count--;
-            if (s.count <= 0) above.slots[i] = null;
+            pullContainer = above; pullIndex = i;
             break;
           }
         }
-      } else if (aboveFurnace && aboveFurnace.output && aboveFurnace.output.count > 0) {
+      } else if (!above && aboveFurnace && aboveFurnace.output && aboveFurnace.output.count > 0) {
         const s = aboveFurnace.output;
         pulled = { id: s.id, count: 1, ...(s.dur != null ? { dur: s.dur } : {}) };
-        s.count--;
-        if (s.count <= 0) aboveFurnace.output = null;
+        pullFurnace = true;
       }
-      if (pulled) this.insertIntoSlots(c.slots, pulled, 0, c.slots.length);
-      // 2) Skub ét item ned i blokken under
-      const belowId = w.getBlock(x, y - 1, z);
-      const belowKey = World.posKey(x, y - 1, z);
-      const below = w.containers.get(belowKey);
-      const belowFurnace = w.furnaces.get(belowKey);
-      for (let i = 0; i < c.slots.length; i++) {
-        const s = c.slots[i];
-        if (!s || s.count <= 0) continue;
-        let moved = false;
-        if (below) {
-          const to = below.kind === 'crafter' ? 9 : below.slots.length;
-          moved = this.insertIntoSlots(below.slots, { id: s.id, count: 1, ...(s.dur != null ? { dur: s.dur } : {}) }, 0, to) === 0;
-        } else if (belowFurnace && (belowId === B.FURNACE || belowId === B.FURNACE_LIT)) {
-          if (isSmeltable(s.id) && (!belowFurnace.input || (belowFurnace.input.id === s.id && belowFurnace.input.count < 64))) {
-            if (!belowFurnace.input) belowFurnace.input = { id: s.id, count: 1 };
-            else belowFurnace.input.count++;
-            moved = true;
-          } else if (isFuel(s.id) && (!belowFurnace.fuel || (belowFurnace.fuel.id === s.id && belowFurnace.fuel.count < 64))) {
-            if (!belowFurnace.fuel) belowFurnace.fuel = { id: s.id, count: 1 };
-            else belowFurnace.fuel.count++;
-            moved = true;
+      if (pulled && this.insertIntoSlots(c.slots, pulled, 0, c.slots.length) === 0) {
+        if (pullFurnace) {
+          aboveFurnace.output.count--;
+          if (aboveFurnace.output.count <= 0) aboveFurnace.output = null;
+        } else {
+          const s = pullContainer.slots[pullIndex];
+          s.count--;
+          if (s.count <= 0) pullContainer.slots[pullIndex] = null;
+        }
+      }
+
+      // 2) Skub ét item nedad. En brewing stand under hopperen stopper kun
+      // pushet; træk fra en almindelig container ovenover virker stadig.
+      if (!below || below.kind !== 'brewing') {
+        const belowId = w.getBlock(x, y - 1, z);
+        const belowFurnace = w.furnaces.get(belowKey);
+        for (let i = 0; i < c.slots.length; i++) {
+          const s = c.slots[i];
+          if (!s || s.count <= 0) continue;
+          let moved = false;
+          if (below) {
+            const to = below.kind === 'crafter' ? 9 : below.slots.length;
+            moved = this.insertIntoSlots(below.slots, { id: s.id, count: 1, ...(s.dur != null ? { dur: s.dur } : {}) }, 0, to) === 0;
+          } else if (belowFurnace && (belowId === B.FURNACE || belowId === B.FURNACE_LIT)) {
+            const maxStack = getItemDef(s.id).stack || 64;
+            if (isSmeltable(s.id) && (!belowFurnace.input || (belowFurnace.input.id === s.id && belowFurnace.input.count < maxStack))) {
+              if (!belowFurnace.input) belowFurnace.input = { id: s.id, count: 1 };
+              else belowFurnace.input.count++;
+              moved = true;
+            } else if (isFuel(s.id) && (!belowFurnace.fuel || (belowFurnace.fuel.id === s.id && belowFurnace.fuel.count < maxStack))) {
+              if (!belowFurnace.fuel) belowFurnace.fuel = { id: s.id, count: 1 };
+              else belowFurnace.fuel.count++;
+              moved = true;
+            }
+          }
+          if (moved) {
+            s.count--;
+            if (s.count <= 0) c.slots[i] = null;
+            break;
           }
         }
-        if (moved) {
-          s.count--;
-          if (s.count <= 0) c.slots[i] = null;
-          break;
-        }
       }
-      // Opdatér åbne overlays for berørte containere
       if (this.chestOpen === key && this.state === 'hopper') this.ui.buildHopper();
       if (this.chestOpen === aboveKey && this.state === 'crafter') this.ui.buildCrafter();
       if (this.chestOpen === belowKey && this.state === 'crafter') this.ui.buildCrafter();
@@ -1587,7 +1838,7 @@ class Game {
         const bx = Math.floor(p.pos[0]), by = Math.floor(p.pos[1]), bz = Math.floor(p.pos[2]);
         const bid = w.getBlock(bx, by, bz);
         if (bid && BLOCKS[bid].solid) {
-          if (p.kind === 'fireball') this.explode(bx, by, bz, 2);
+          if (p.kind === 'fireball') this.explode(bx, by, bz, 2, 'fireball');
           else if (this.renderer) this.renderer.spawnBreakParticles(p.pos[0], p.pos[1], p.pos[2], p.kind === 'small_fireball' ? B.GLOWSTONE : B.STONE, 4);
           this.projectiles.splice(i, 1); removed = true; break;
         }
@@ -1608,8 +1859,10 @@ class Game {
           if (Math.abs(p.pos[0] - pl.pos[0]) < pw + 0.15 &&
               p.pos[1] > pl.pos[1] - 0.1 && p.pos[1] < pl.pos[1] + pl.height + 0.1 &&
               Math.abs(p.pos[2] - pl.pos[2]) < pw + 0.15) {
-            pl.damage(p.damage, p.kind);
-            if (p.kind === 'fireball') this.explode(p.pos[0], p.pos[1], p.pos[2], 2);
+            const fireImmune = this.player.hasEffect('fire_resistance') &&
+              (p.kind === 'fireball' || p.kind === 'small_fireball');
+            if (!fireImmune) pl.damage(p.damage, p.kind);
+            if (p.kind === 'fireball') this.explode(p.pos[0], p.pos[1], p.pos[2], 2, 'fireball');
             this.projectiles.splice(i, 1); removed = true; break;
           }
         }
@@ -1641,7 +1894,8 @@ class Game {
     const r = craft.result;
     if (!r) return;
     const cur = this.ui.cursorStack;
-    if (cur && (cur.id !== r.id || cur.count === Infinity || cur.count + r.count > 64)) return;
+    const maxStack = getItemDef(r.id).stack || 64;
+    if (cur && (cur.id !== r.id || cur.count === Infinity || cur.count + r.count > maxStack)) return;
     consumeGrid(craft.grid);
     if (cur) cur.count += r.count;
     else this.ui.cursorStack = { id: r.id, count: r.count };
@@ -1716,8 +1970,13 @@ class Game {
         return;
       }
     }
-    // Returnér gitterets nuværende indhold, forbrug materialer, placér
-    this.returnCraftGrid(craft.grid);
+    // Returnér gitterets nuværende indhold, forbrug materialer, placér.
+    // Ved fuld inventory abortes før nogle materialer forbruges.
+    if (!this.returnCraftGrid(craft.grid)) {
+      this.updateCraftResults();
+      if (table) this.ui.buildCrafting(); else this.ui.buildInventory();
+      return;
+    }
     for (const [id, n] of Object.entries(need)) this.inventory.removeItem(Number(id), n);
     for (let i = 0; i < cells.length; i++) craft.grid[i] = cells[i] ? { id: cells[i], count: 1 } : null;
     this.updateCraftResults();
@@ -1975,6 +2234,7 @@ class Game {
         this.ui.refreshHearts();
         this.ui.refreshHunger();
       }
+      if (this.player.tickEffects(dt)) this.ui.refreshHearts();
       // Piletaster: se rundt (virker altid, også uden pointer lock)
       const lookSpeed = 2.2 * dt;
       if (this.keys['ArrowLeft']) this.player.yaw -= lookSpeed;
@@ -2014,7 +2274,7 @@ class Game {
       this.wasInWater = this.player.inWater || this.player.inLava;
 
       // Lava-skade
-      if (this.player.inLava && this.player.mode === 'survival') {
+      if (this.player.inLava && this.player.mode === 'survival' && !this.player.hasEffect('fire_resistance')) {
         this.lavaTimer += dt;
         if (this.lavaTimer > 0.5) { this.lavaTimer = 0; this.player.damage(2, 'lava'); }
       } else this.lavaTimer = 0;
@@ -2022,7 +2282,7 @@ class Game {
       // Magma-blok skader lidt når man står på den i survival.
       const groundId = this.world.getBlock(
         Math.floor(this.player.pos[0]), Math.floor(this.player.pos[1] - 0.2), Math.floor(this.player.pos[2]));
-      if (groundId === B.MAGMA_BLOCK && this.player.onGround && this.player.mode === 'survival') {
+      if (groundId === B.MAGMA_BLOCK && this.player.onGround && this.player.mode === 'survival' && !this.player.hasEffect('fire_resistance')) {
         this.magmaTimer += dt;
         if (this.magmaTimer > 0.5) { this.magmaTimer = 0; this.player.damage(1, 'magma'); }
       } else this.magmaTimer = 0;
@@ -2044,6 +2304,7 @@ class Game {
 
     // Ovne tikker i alle tilstande (også mens ovn-UI er åben)
     if (this.world && this.player) this.tickFurnaces(dt);
+    if (this.world && this.player) this.tickBrews(dt);
     if (this.world && this.player) this.tickHoppers(dt);
     if (this.world && this.player) this.tickFarming(dt);
     if (this.world && this.player) this.updateProjectiles(dt);
@@ -2058,6 +2319,12 @@ class Game {
       this._hintShown = showHint;
       this.ui.showLockHint(showHint);
       this.canvas.style.cursor = showHint ? 'none' : '';
+    }
+
+    this.effectUiTimer = (this.effectUiTimer || 0) + dt;
+    if (this.effectUiTimer > 0.25) {
+      this.effectUiTimer = 0;
+      this.ui.refreshEffects();
     }
 
     this.debugTimer += dt;

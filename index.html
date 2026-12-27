@@ -19,6 +19,7 @@
   <div id="lookdot" class="hidden"></div>
   <div id="lockhint" class="hidden">Fri musestyring: <b>flyt musen</b> for at se rundt — skub mod skærmkanten for at dreje videre · klik for at fange musen</div>
   <div id="debug" class="hidden"></div>
+  <div id="effects"></div>
   <div id="breakbar" class="hidden"><div id="breakbar-fill"></div></div>
   <div id="bottom">
     <div id="hearts"></div>
@@ -84,7 +85,10 @@
         <tr><td>Ctrl</td><td>Løb</td></tr>
         <tr><td>F</td><td>Slå flyvning til/fra (kreativ)</td></tr>
         <tr><td>Venstre klik</td><td>Ødelæg blok / angrib mob (hold)</td></tr>
-        <tr><td>Højre klik</td><td>Placér blok</td></tr>
+        <tr><td>Højre klik</td><td>Placér blok / brug genstand</td></tr>
+        <tr><td>Højre klik med glasflaske</td><td>Fyld ved vand</td></tr>
+        <tr><td>Højre klik med potion</td><td>Drik og aktivér effekt</td></tr>
+        <tr><td>Højre klik på brewing stand</td><td>Åbn brygge-UI</td></tr>
         <tr><td>1–9 / musehjul</td><td>Vælg blok i hotbar</td></tr>
         <tr><td>E</td><td>Inventory</td></tr>
         <tr><td>F3</td><td>Debug-info</td></tr>
@@ -158,6 +162,15 @@
     <h2>Hopper</h2>
     <div id="hopper-body"></div>
     <p class="fine">Trækker items fra blokken ovenover og skubber dem ned i blokken under. Esc/E lukker.</p>
+  </div>
+</div>
+
+<!-- Brewing stand -->
+<div id="brewing" class="overlay hidden">
+  <div class="panel">
+    <h2>Brewing Stand</h2>
+    <div id="brewing-body"></div>
+    <p class="fine">Ingrediens øverst, blaze powder som fuel og op til tre flasker nederst. Esc/E lukker.</p>
   </div>
 </div>
 

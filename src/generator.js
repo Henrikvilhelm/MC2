@@ -114,6 +114,7 @@ export class Generator {
     }
     this.addOres(chunk);
     this.decorate(chunk);
+    this.decoratePlants(chunk);
   }
 
   addOres(chunk) {
@@ -178,6 +179,39 @@ export class Generator {
             this.placeTree(chunk, wx, h + 1, wz, rng);
           }
         }
+      }
+    }
+  }
+
+  // Sukker rør ved vand og sjældne meloner på græs. Deterministisk pr. chunk/seed.
+  decoratePlants(chunk) {
+    const rng = makeRNG((Math.imul(chunk.cx, 591131) + Math.imul(chunk.cz, 971221) + this.seed * 47) >>> 0);
+    for (let i = 0; i < 20; i++) {
+      const lx = Math.floor(rng() * CHUNK), lz = Math.floor(rng() * CHUNK);
+      const wx = chunk.cx * CHUNK + lx, wz = chunk.cz * CHUNK + lz;
+      const biome = this.biomeAt(wx, wz);
+      const h = this.heightAt(wx, wz, biome);
+      // Brug den faktiske genererede top-blok: clay/prismarine kan have
+      // erstattet den biombestemte top efter heightAt/topBlock-beregningen.
+      const actualTop = chunk.get(lx, h, lz);
+      const nearWater = h <= SEA_LEVEL && [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dz]) => {
+        const nBiome = this.biomeAt(wx + dx, wz + dz);
+        return this.heightAt(wx + dx, wz + dz, nBiome) < h;
+      });
+      if (nearWater && (actualTop === B.GRASS || actualTop === B.DIRT || actualTop === B.SAND) &&
+          h + 1 < WORLD_H && chunk.get(lx, h + 1, lz) === 0 && rng() < 0.65) {
+        const height = 1 + Math.floor(rng() * 3);
+        // Plant kun en sammenhængende stak. Stop ved vand/træ/andet i stedet
+        // for at fortsætte højere op og efterlade svævende sukkerrør.
+        for (let y = 1; y <= height && h + y < WORLD_H; y++) {
+          if (chunk.get(lx, h + y, lz) !== 0) break;
+          chunk.set(lx, h + y, lz, B.SUGAR_CANE);
+        }
+        continue;
+      }
+      if (h > SEA_LEVEL + 1 && actualTop === B.GRASS &&
+          (biome === 'plains' || biome === 'forest') && rng() < 0.025) {
+        this.putInChunk(chunk, wx, h + 1, wz, B.MELON);
       }
     }
   }
@@ -290,6 +324,15 @@ export class Generator {
     };
     netherVein(B.QUARTZ_ORE, 14, 5);
     netherVein(B.MAGMA_BLOCK, 8, 4);
+    // Nether wart vokser på eksponerede soul sand-blocks nær lava-niveau.
+    for (let i = 0; i < 40; i++) {
+      const x = Math.floor(rng() * CHUNK), z = Math.floor(rng() * CHUNK);
+      const y = LAVA_LEVEL - 1 + Math.floor(rng() * 5);
+      if (y >= 1 && y < WORLD_H - 2 && chunk.get(x, y, z) === B.SOUL_SAND &&
+          chunk.get(x, y + 1, z) === 0 && rng() < 0.55) {
+        chunk.set(x, y + 1, z, B.NETHER_WART);
+      }
+    }
   }
 
   // ================= END =================

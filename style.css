@@ -46,6 +46,16 @@ html, body {
   text-shadow: 2px 2px 0 #3f3f3f;
 }
 
+#effects {
+  position: absolute; top: 8px; right: 8px; display: none; flex-direction: column; gap: 4px;
+}
+.effect {
+  display: flex; align-items: center; gap: 5px; padding: 3px 5px;
+  background: rgba(0,0,0,.48); border: 1px solid rgba(255,255,255,.28);
+}
+.effect-icon { width: 28px; height: 28px; image-rendering: pixelated; }
+.effect-time { min-width: 34px; color: #fff; font: 11px monospace; text-shadow: 2px 2px 0 #3f3f3f; }
+
 #breakbar {
   position: absolute; left: 50%; top: calc(50% + 26px); transform: translateX(-50%);
   width: 120px; height: 10px; background: rgba(0,0,0,.5);
@@ -117,6 +127,11 @@ html, body {
   border: 2px solid; border-color: #373737 #fff #fff #373737;
 }
 .furnace-cookbar > div { height: 100%; background: #ffb040; transition: width .2s; }
+
+/* Brewing stand */
+.brewing-bottle-row { display: flex; gap: 8px; justify-content: center; margin-top: 10px; }
+.brewing-status { margin: 8px 0; color: #3f3f3f; font: 12px monospace; }
+.brewing-progress > div { background: #b45ad8; }
 
 /* ---------- Overlays / menuer ---------- */
 .overlay {

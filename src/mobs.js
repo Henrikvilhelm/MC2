@@ -107,6 +107,7 @@ export const MOB_TYPES = {
   spider: {
     name: 'Edderkop', width: 1.1, height: 0.9, health: 16, speed: 2.6, passive: false, neutral: true,
     drop: { id: 137, count: 2 }, // snor
+    drop2: { id: 269, count: 1, chance: 0.35 }, // spider eye til brygning
     parts: [
       { off: [0, 0.45, 0.15], size: [0.7, 0.5, 0.9], tile: 'spider' },
       { off: [0, 0.45, -0.5], size: [0.5, 0.45, 0.5], tile: 'spider_face' },

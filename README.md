@@ -39,6 +39,9 @@ Det kan også hosts gratis på GitHub Pages, Netlify, Cloudflare Pages osv. — 
 | Højre klik på bistade med saks | Høst 3 honeycomb (bistadet bliver tomt) |
 | Højre klik med hoe på græs/jord | Lav farmland (agerjord) |
 | Højre klik med frø/gulerod/kartoffel på farmland | Plant afgrøden |
+| Højre klik med glasflaske mod vand | Fyld flasken med vand |
+| Højre klik med potion | Drik den og aktivér effekten |
+| Højre klik på brewing stand | Åbn brygge-UI med ingredient, fuel og tre flasker |
 | Middle klik | Pick block (kreativ) |
 | 1–9 / musehjul | Vælg hotbar-slot |
 | E | Inventory (med 2×2-crafting) |
@@ -69,6 +72,7 @@ Det kan også hosts gratis på GitHub Pages, Netlify, Cloudflare Pages osv. — 
 ### Spiller og overlevelse
 - **Kreativ og survival**: flyvning, ødelæggelsestid pr. blok, drops, faldskade, hjerter
 - **Sult-system**: sult-bar, spis mad med højreklik, helbred regenerer når du er mæt, udsultning skader
+- **Status effects**: swiftness, brandmodstand, gift og regenerering med ikon-HUD, timere, amplifier og save/load
 - **Inventory**: hotbar (9), lager (27), stakke op til 64, kreativ-palette
 - **Partikler** når blokke ødelægges, crack-overlay mens man graver, blok-highlight
 - **Procedurel lyd**: grave-, placer-, skridt-, splash-, skades-, spise-, dør-, torden- og eksplosionslyde
@@ -84,10 +88,10 @@ Det kan også hosts gratis på GitHub Pages, Netlify, Cloudflare Pages osv. — 
 ### Crafting, ovn og items
 - **Crafting**: 2×2-gitters i inventory, 3×3 ved crafting-bord (højre klik). Både shaped (mønstre) og shapeless opskrifter — shaped må **spejles horisontalt** som i MC
 - **Recipe book**: knap i inventory og crafting-bord åbner et sidepanel med oplåste opskrifter i kategorifaner. Opskrifter **låses op løbende** når du samler ingredienser (MC Java-stil). Klik på en opskrift for at **auto-placere ingredienserne** i gitteret (hvis du har materialerne)
-- **83 opskrifter** på tværs af kategorier: byggeblokke, decoration, redstone, transportation, landbrug, mad, værktøj, utilities, combat og materialer
+- **89 opskrifter** på tværs af kategorier: byggeblokke, decoration, redstone, transportation, landbrug, brygning, mad, værktøj, utilities, combat og materialer
 - **Ovn**: smelt malm til barrer, steg kød, lav glas af sand. Brændsel: kul (80 s), planker, stammer, pinde. Tændt ovn lyser op
 - **Items**: pinde, kul, jern/guld-barrer, diamanter, flint, flint-og-stål, redstone-støv, ender-perler, eye of ender, magma-creme
-- **Mad**: råt og stegt okse-/svine-/fårekød og kylling, æbler (fra blade), rådnende kød (fra zombier), brød, gulerødder, kartofler og bagte kartofler
+- **Mad**: råt og stegt okse-/svine-/fårekød og kylling, æbler (fra blade), rådnende kød (fra zombier), brød, gulerødder, kartofler, bagte kartofler og melonskiver
 - **Værktøj i 4 tiers** (træ, sten, jern, diamant) × 5 typer (hakke, økse, skovl, sværd, luge/hoe) — med **holdbarhed** der slides ved brug og vises som bjælke
 - **Værktøjskrav**: malm kræver hakke for at droppe; højere tier = hurtigere (diamant er 8× hurtigere end hånd)
 
@@ -107,6 +111,16 @@ Det kan også hosts gratis på GitHub Pages, Netlify, Cloudflare Pages osv. — 
 - **Første carrots/potatoes** kan droppes sjældent fra zombier (2,5 % samlet chance fordelt på carrot, potato og baked potato), så begge farms kan startes i survival uden creative
 - **Fire hoe-tier**, bread-opskrift (3 hvede) og bagte kartofler i ovnen. Crop-stadier og hydration gemmes som blok-ID'er i det eksisterende save-format v5; vejr gemmes også, så regnhydrering overlever reload
 - Kreativ-fanen **Landbrug** samler farmland, frø, afgrøder, mad og hoes. Pick block på crops/våd jord giver altid et placerbart item
+
+### Brygning og status effects
+- **ID-er**: brewing stand, sugar cane, melon og nether wart bruger blok-ID 231–234; flasker, potions og ingredienser bruger item-ID 256–269. Registry-tests afviser kollisioner med alle eksisterende ID-er
+- **Glasflasker** craftes af tre glas og fyldes ved at sigte mod vand med frit udsyn. Drikkelige potions stables ikke og returnerer en glasflaske i survival
+- **Brewing stand**: centreret UI med ingredient, fuel og tre flaske-slots. Én operation tager 20 sekunder, én blaze powder giver 20 batches, og én ingredient kan brygge op til tre flasker samtidig. Ugyldige ingredients brænder ikke fuel. Skift af ingredient/flasker nulstiller igangværende tid; fuel, brewTime og recipe-nøgle gemmes
+- **Bryggekæde**: vandflaske + nether wart → awkward potion. Derefter giver glimrende melon **healing** (4 HP øjeblikkeligt), sukker **swiftness** (180 s, +20 % fart), magma-creme **brandmodstand** (180 s), spider eye **gift** (45 s, 1 HP pr. 2 s, stopper ved 1 HP) og ghast-tåre **regenerering** (45 s, 1 HP pr. 3 s)
+- **Brandmodstand** beskytter mod lava, magma-blokke, direkte ildkugle-skade og ildkugle-eksplosioner. Effekter vises med ikon og nedtælling øverst til højre og gemmes på spilleren i save v5
+- **Naturlige kilder**: sugar cane ved vand, meloner på græs i plains/forest og nether wart på soul sand i Nether. Melon dropper 3–7 skiver; spider eye har en forenklet 35 % dropchance fra spiders
+- **Crafting**: blaze rod → 2 blaze powder, sugar cane → sugar, melonskive + 8 gold nuggets → glimrende melon, samt brewing stand og melon-blok. Kreativ-fanen **Brygning** samler hele systemet og alle råmaterialer
+- **Tabsikre overførsler**: cursor og crafting-grids gemmes som valgfrie transient v5-data og genåbnes efter reload. Fuldt inventory blokerer container-/ovn-break uden tab, hopper-overførsler forbruger først kilden efter succes, og værktøjsdurability bevares ved return og spild
 
 ### Redstone og mekanik
 - **Redstone-wire** der forbinder til naboer og transporterer signal op til 15 blokke
@@ -157,6 +171,8 @@ src/
   items.js          — item-registry (items 100+, mad, værktøj med tiers og holdbarhed)
   recipes.js        — crafting-opskrifter, smelting og brændsel
   farming.js        — crops, vækststadier, hydration og høst-regler (ren, testbar)
+  brewing.js        — brewing-opskrifter, fuel og 20-sekunders logik (ren, testbar)
+  effects.js        — status effect-definitioner og save-venlige tilstande
   furnace.js        — ovn-logik (ren, testbar)
   redstone.js       — redstone-signalpropagation og komponent-logik
   portal.js         — portal-ramme-detektion
@@ -171,19 +187,19 @@ src/
   renderer.js       — alle shadere og render-passes
   audio.js          — WebAudio-syntese
   ui.js             — hotbar, hjerter, sult, inventory, crafting, ovn, menuer, debug
-  save.js           — localStorage gem/load (format v5: dimensioner, ovne, containere, mobs, opskrifter, vejr)
+  save.js           — localStorage gem/load (v5: dimensioner, containere/brewing, mobs, vejr, effekter, transient cursor/grids)
   tests.js          — selv-tests (?test=1)
 ```
 
 ## Tests
 
-Åbn `index.html?test=1` — en selv-test-suite med **60 tests** kører og viser PASS/FAIL direkte på siden
+Åbn `index.html?test=1` — en selv-test-suite med **78 tests** kører og viser PASS/FAIL direkte på siden
 (tester støj-determinisme, terrængenerering, mesh-integritet, raycast, kollision, inventory-stakke,
 save/load-roundtrip, item-registry, crafting-matching, ovn/smelting, mad/sult, holdbarhed,
 lys-motor, redstone-logik, portal-detektion, dør, mob-serialisering, TNT, nether/end-generering,
 crafting-udvidelsen (spejling, recipe book, kiste, repeater, crafter, hopper) samt mob-udvidelsen
 (nye typer og spawn-æg, slime-deling, zombificeret grisemands gruppe-aggro, avl og baby-vækst,
-hop over 1-blok trin og Ender-dragens flyve-AI), de udvidede blokke (registry, teksturer, opskrifter, slime-bounce og honey-fysik) samt landbrug (ID-kollisionscheck, registry, hydration inkl. glastag, drops, zombie-startitems, save/vejr-roundtrip og hele survival-loopet fra tilling til høst).
+hop over 1-blok trin og Ender-dragens flyve-AI), de udvidede blokke (registry, teksturer, opskrifter, slime-bounce og honey-fysik) samt landbrug (ID-kollisionscheck, registry, hydration inkl. glastag, drops, zombie-startitems, save/vejr-roundtrip og hele survival-loopet fra tilling til høst) og brygning/effekter (registry og stacks, opskrifter, fuel/timer, container-save, naturlige ingredienser, flaskefyldning, drik, swiftness, gift/regenerering og effect-save) samt review-regressioner for tabsikre cursor/grid/hopper-overførsler, recipe-swaps, stack-grænser, fireball-eksplosioner, transient reload, atomar container-spild, durability og mode-roundtrips).
 
 Andre nyttige URL-parametre:
 - `?play=1&seed=123&mode=survival&render=8` — start direkte uden menu
@@ -196,9 +212,10 @@ Andre nyttige URL-parametre:
 
 Dette er en selvstændig klon, ikke en komplet Minecraft-genimplementering. Mangler bl.a.:
 - **Redstone**: comparators, observers, pistons; døre/TNT aktiveres ikke af redstone-signal (repeaters, crafter og hoppere er implementeret)
-- **Landbrug**: beetroot, melon/pumpkin, sugar cane og farmland decay over tid
+- **Landbrug**: beetroot, melon-/pumpkin-crops, sugar cane-vækst i højden, nether wart-vækststadier og farmland decay over tid
 - Fiskning, både
-- **Enchanting, brewing og potions** (blaze-stang og ghast-tåre har endnu ingen crafting-brug)
+- **Enchanting og anvil**
+- **Brygning**: redstone/glowstone-modifiers, fermented spider eye, splash/lingering potions og hopper-automation af brewing stand
 - Rigtige strongholds med end-portal-rammer (End-portalen aktiveres på en obsidian-ramme med eye of ender — en forenkling) og end-crystals der heler dragen
 - Multiplayer, og de fleste avancerede lys-mekanikker
 - TNT bruger kul som "krudt" (der er ikke gunpowder)

@@ -7,10 +7,12 @@ import { BLOCKS, B, isRedstoneComponent } from './blocks.js';
 import { recomputeRedstone } from './redstone.js';
 import { createFurnaceState, serializeFurnace, deserializeFurnace } from './furnace.js';
 import { isCropBlock, isFarmlandBlock } from './farming.js';
+import { createBrewingState, brewingRecipeKey } from './brewing.js';
 
 // Container-blokke: blok-id -> antal slots
-export const CONTAINER_SIZES = { [B.CHEST]: 27, [B.CRAFTER]: 10, [B.HOPPER]: 5 };
+export const CONTAINER_SIZES = { [B.CHEST]: 27, [B.CRAFTER]: 10, [B.HOPPER]: 5, [B.BREWING_STAND]: 5 };
 export function createContainer(blockId) {
+  if (blockId === B.BREWING_STAND) return createBrewingState();
   const kind = blockId === B.CRAFTER ? 'crafter' : blockId === B.HOPPER ? 'hopper' : 'chest';
   return { kind, blockId, slots: new Array(CONTAINER_SIZES[blockId] || 27).fill(null), powered: false };
 }
@@ -467,6 +469,7 @@ export class World {
       out[key] = {
         kind: c.kind, blockId: c.blockId,
         slots: c.slots.map(s => s ? { id: s.id, count: s.count === Infinity ? -1 : s.count, ...(s.dur != null ? { dur: s.dur } : {}) } : null),
+        ...(c.kind === 'brewing' ? { fuel: c.fuel || 0, brewTime: c.brewTime || 0, brewKey: c.brewKey || '' } : {}),
       };
     }
     return out;
@@ -476,7 +479,14 @@ export class World {
     if (!obj) return;
     for (const [key, o] of Object.entries(obj)) {
       const slots = (o.slots || []).map(s => s ? { id: s.id, count: s.count === -1 ? Infinity : s.count, ...(s.dur != null ? { dur: s.dur } : {}) } : null);
-      this.containers.set(key, { kind: o.kind || 'chest', blockId: o.blockId || B.CHEST, slots });
+      this.containers.set(key, {
+        kind: o.kind || 'chest', blockId: o.blockId || B.CHEST, slots,
+        ...(o.kind === 'brewing' ? {
+          fuel: o.fuel || 0, brewTime: o.brewTime || 0,
+          // Ældre saves uden nøgle bevarer deres igangværende operation.
+          brewKey: o.brewKey != null ? o.brewKey : brewingRecipeKey({ slots }),
+        } : {}),
+      });
     }
   }
 

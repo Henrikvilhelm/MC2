@@ -3,6 +3,9 @@
 import { vec3 } from './math.js';
 import { isSolid, B } from './blocks.js';
 import { WORLD_H } from './chunk.js';
+import {
+  EFFECT_DEFS, createEffect, speedMultiplier, serializeEffects, deserializeEffects,
+} from './effects.js';
 
 const GRAVITY = 28;
 const JUMP_VEL = 8.6;
@@ -40,6 +43,7 @@ export class Player {
     this.onHoney = false;
     this.onSlime = false;
     this.didBounce = false;
+    this.effects = new Map();           // type -> { type, time, duration, amplifier, timer }
   }
 
   // Teleport med nulstilling af fald-sporing (undgår falsk faldskade)
@@ -160,6 +164,8 @@ export class Player {
     const belowBlock = this.world.getBlock(effectX, Math.floor(this.pos[1] - 0.2), effectZ);
     const feetHoney = this.world.getBlock(effectX, Math.floor(this.pos[1] + 0.4), effectZ);
     this.onHoney = !this.flying && (belowBlock === B.HONEY_BLOCK || feetHoney === B.HONEY_BLOCK);
+    const speedEffect = this.effects.get('speed');
+    if (speedEffect) speed *= speedMultiplier(speedEffect);
     if (this.onHoney) speed *= 0.45;
 
     if (this.flying) {
@@ -244,6 +250,7 @@ export class Player {
     this.teleport(spawn[0], spawn[1], spawn[2]);
     this.health = this.maxHealth;
     this.hunger = this.maxHunger;
+    this.effects.clear();
   }
 
   // Spis mad: genopret sult (0-20)
@@ -282,11 +289,48 @@ export class Player {
     return before !== this.health * 100 + this.hunger;
   }
 
+  applyEffect(type, duration, amplifier = 0) {
+    const effect = createEffect(type, duration, amplifier);
+    if (!effect) return null;
+    this.effects.set(type, effect);
+    return effect;
+  }
+
+  hasEffect(type) { return this.effects.has(type) && this.effects.get(type).time > 0; }
+
+  // Tik timers og periodiske effekter. Gift/regenerering virker kun i survival.
+  tickEffects(dt) {
+    let changed = false;
+    for (const [type, effect] of this.effects) {
+      effect.time -= dt;
+      if (effect.time <= 0) {
+        this.effects.delete(type);
+        changed = true;
+        continue;
+      }
+      if (this.mode !== 'survival') continue;
+      const def = EFFECT_DEFS[type];
+      if (!def || !def.interval) continue;
+      effect.timer = (effect.timer || 0) + dt;
+      if (effect.timer < def.interval) continue;
+      effect.timer -= def.interval;
+      if (type === 'poison' && this.health > def.minHealth) {
+        this.damage(def.damage, 'poison');
+        changed = true;
+      } else if (type === 'regeneration' && this.health < this.maxHealth) {
+        this.health = Math.min(this.maxHealth, this.health + def.heal);
+        changed = true;
+      }
+    }
+    return changed;
+  }
+
   serialize() {
     return {
       pos: [this.pos[0], this.pos[1], this.pos[2]],
       yaw: this.yaw, pitch: this.pitch,
       mode: this.mode, flying: this.flying, health: this.health, hunger: this.hunger,
+      effects: serializeEffects(this.effects),
     };
   }
 
@@ -298,6 +342,7 @@ export class Player {
     this.flying = !!o.flying;
     this.health = o.health ?? this.maxHealth;
     this.hunger = o.hunger ?? this.maxHunger;
+    this.effects = deserializeEffects(o.effects);
     this.fallPeak = this.pos[1];
   }
 }

@@ -3,6 +3,23 @@
 
 const KEY = 'mc2-save-v2';
 
+// Fælles stack-format til transient UI-data (cursor og crafting-grids).
+export function stackToSave(s) {
+  return s ? {
+    id: s.id, count: s.count === Infinity ? -1 : s.count,
+    ...(s.dur != null ? { dur: s.dur } : {}),
+    ...(Number.isFinite(s._survivalCount) ? { sv: s._survivalCount } : {}),
+  } : null;
+}
+
+export function stackFromSave(s) {
+  return s ? {
+    id: s.id, count: s.count === -1 ? Infinity : s.count,
+    ...(s.dur != null ? { dur: s.dur } : {}),
+    ...(Number.isFinite(s.sv) ? { _survivalCount: s.sv } : {}),
+  } : null;
+}
+
 export function weatherFromSave(o) {
   if (!o) return null;
   return {
@@ -48,6 +65,12 @@ export function saveGame(game) {
       renderDist: game.renderDist,
       player: game.player.serialize(),
       inventory: game.inventory.serialize(),
+      // Valgfri v5-data: items på cursor/i grids må ikke forsvinde ved reload.
+      transient: {
+        cursor: stackToSave(game.ui && game.ui.cursorStack),
+        craftGrid: game.craft ? game.craft.grid.map(stackToSave) : [],
+        invCraftGrid: game.invCraft ? game.invCraft.grid.map(stackToSave) : [],
+      },
       edits,
       furnaces,
       containers,

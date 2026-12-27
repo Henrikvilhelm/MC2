@@ -22,6 +22,10 @@ export const I = {
   PRISMARINE_SHARD: 192, PRISMARINE_CRYSTAL: 193, PAPER: 194, BOOK: 195,
   WHEAT_SEEDS: 222, WOOD_HOE: 223, STONE_HOE: 224, IRON_HOE: 225, DIAMOND_HOE: 226,
   BREAD: 227, CARROT: 228, POTATO: 229, BAKED_POTATO: 230,
+  GLASS_BOTTLE: 256, WATER_BOTTLE: 257, BLAZE_POWDER: 258, NETHER_WART: 259,
+  AWKWARD_POTION: 260, POTION_HEALING: 261, POTION_SWIFTNESS: 262,
+  POTION_FIRE_RESISTANCE: 263, POTION_POISON: 264, POTION_REGENERATION: 265,
+  SUGAR: 266, MELON_SLICE: 267, GLISTERING_MELON: 268, SPIDER_EYE: 269,
 };
 
 export const TIERS = {
@@ -95,6 +99,31 @@ def(I.BREAD, 'Brød', { icon: 'bread', food: { hunger: 5 } });
 def(I.CARROT, 'Gulerod', { icon: 'carrot', food: { hunger: 3 }, crop: 'carrot' });
 def(I.POTATO, 'Kartoffel', { icon: 'potato', food: { hunger: 1 }, crop: 'potato' });
 def(I.BAKED_POTATO, 'Bagt kartoffel', { icon: 'baked_potato', food: { hunger: 5 } });
+// ---- Brygning ----
+def(I.GLASS_BOTTLE, 'Glasflaske', { icon: 'glass_bottle' });
+def(I.WATER_BOTTLE, 'Vandflaske', { icon: 'potion', color: '#3a6fd8', stack: 1 });
+def(I.BLAZE_POWDER, 'Blaze-pulver', { icon: 'blaze_powder' });
+def(I.NETHER_WART, 'Nether vorte', { icon: 'nether_wart', crop: 'nether_wart' });
+def(I.AWKWARD_POTION, 'Akavet bryg', { icon: 'potion', color: '#8a5aa8', stack: 1 });
+def(I.POTION_HEALING, 'Bryg af helbredelse', {
+  icon: 'potion', color: '#ff5a7a', stack: 1, potion: { instantHeal: 4 },
+});
+def(I.POTION_SWIFTNESS, 'Bryg af hurtighed', {
+  icon: 'potion', color: '#7df0e4', stack: 1, potion: { effect: 'speed', duration: 180, amplifier: 0 },
+});
+def(I.POTION_FIRE_RESISTANCE, 'Bryg af brandmodstand', {
+  icon: 'potion', color: '#ffb040', stack: 1, potion: { effect: 'fire_resistance', duration: 180, amplifier: 0 },
+});
+def(I.POTION_POISON, 'Bryg af gift', {
+  icon: 'potion', color: '#a45ad8', stack: 1, potion: { effect: 'poison', duration: 45, amplifier: 0 },
+});
+def(I.POTION_REGENERATION, 'Bryg af regenerering', {
+  icon: 'potion', color: '#ff6a8a', stack: 1, potion: { effect: 'regeneration', duration: 45, amplifier: 0 },
+});
+def(I.SUGAR, 'Sukker', { icon: 'sugar' });
+def(I.MELON_SLICE, 'Melonskive', { icon: 'melon_slice', food: { hunger: 2 } });
+def(I.GLISTERING_MELON, 'Glimrende melon', { icon: 'glistering_melon' });
+def(I.SPIDER_EYE, 'Edderkoppeøje', { icon: 'spider_eye' });
 
 // Maks-holdbarhed for et værktøjs-item (0 hvis ikke værktøj)
 export function toolMaxDur(id) {
@@ -156,6 +185,9 @@ export const CREATIVE_ITEMS = [
   I.PRISMARINE_SHARD, I.PRISMARINE_CRYSTAL, I.PAPER, I.BOOK,
   I.WHEAT_SEEDS, I.WOOD_HOE, I.STONE_HOE, I.IRON_HOE, I.DIAMOND_HOE,
   I.BREAD, I.CARROT, I.POTATO, I.BAKED_POTATO,
+  I.GLASS_BOTTLE, I.WATER_BOTTLE, I.BLAZE_POWDER, I.NETHER_WART,
+  I.AWKWARD_POTION, I.POTION_HEALING, I.POTION_SWIFTNESS, I.POTION_FIRE_RESISTANCE,
+  I.POTION_POISON, I.POTION_REGENERATION, I.SUGAR, I.MELON_SLICE, I.GLISTERING_MELON, I.SPIDER_EYE,
 ];
 
 // ---- Spawn-æg (creative): højreklik spawner mobben ----
@@ -409,6 +441,43 @@ export function drawItemIcon(canvas, itemDef) {
       R(6, 6, 2, 2, shade(col, -35)); R(10, 9, 2, 2, shade(col, -35)); R(7, 11, 1, 1, shade(col, 35));
       break;
     }
+    case 'glass_bottle':
+      R(6, 2, 4, 2, '#c8c8c8'); R(5, 4, 6, 2, '#e8f4ff');
+      R(4, 6, 8, 7, '#e8f4ff55'); R(4, 6, 1, 7, '#f4f8ff'); R(11, 6, 1, 7, '#f4f8ff');
+      R(5, 13, 6, 1, '#f4f8ff'); R(6, 5, 1, 6, '#ffffff');
+      break;
+    case 'potion': {
+      const col = d.color || '#8a5aa8';
+      R(6, 1, 4, 2, '#8a6236'); R(5, 3, 6, 2, '#e8f4ff'); R(4, 5, 8, 8, '#e8f4ff55');
+      R(5, 7, 6, 5, col); R(4, 9, 8, 3, col); R(4, 5, 1, 8, '#f4f8ff');
+      R(11, 5, 1, 8, '#f4f8ff'); R(5, 13, 6, 1, '#f4f8ff'); R(6, 4, 1, 7, '#ffffff');
+      R(6, 8, 2, 1, shade(col, 45));
+      break;
+    }
+    case 'blaze_powder':
+      R(4, 9, 8, 4, '#e8a020'); R(5, 6, 6, 3, '#f5c040'); R(6, 4, 4, 2, '#ffe080');
+      R(3, 11, 2, 2, '#c87818'); R(11, 10, 2, 2, '#ffe080'); R(7, 7, 2, 2, '#fff0a0');
+      break;
+    case 'nether_wart':
+      R(7, 6, 2, 9, '#5a2a3a'); R(4, 4, 3, 5, '#a83a4a'); R(9, 3, 3, 6, '#c84a5a');
+      R(5, 8, 3, 4, '#7a2a3a'); R(9, 8, 3, 4, '#a83a4a'); R(6, 3, 2, 2, '#e86a70');
+      break;
+    case 'sugar':
+      R(4, 10, 8, 3, '#f0f0e8'); R(5, 7, 6, 3, '#ffffff'); R(7, 5, 3, 2, '#f8f8f0');
+      R(3, 12, 2, 1, '#d8d8d0'); R(11, 11, 2, 1, '#d8d8d0'); R(6, 8, 1, 1, '#ffffff');
+      break;
+    case 'melon_slice':
+    case 'glistering_melon': {
+      const gold = d.icon === 'glistering_melon';
+      const rind = gold ? '#e8c840' : '#3a8a3a', flesh = gold ? '#fff0a0' : '#e86a4a';
+      R(3, 5, 10, 8, rind); R(4, 6, 8, 6, flesh); R(5, 7, 2, 2, gold ? '#ffffff' : '#ffd0a0');
+      R(9, 9, 2, 2, gold ? '#fff8d0' : '#ffd0a0'); R(4, 12, 8, 1, shade(rind, -25));
+      break;
+    }
+    case 'spider_eye':
+      R(5, 4, 6, 8, '#c83a3a'); R(4, 6, 8, 4, '#c83a3a'); R(6, 3, 4, 1, '#e86a5a');
+      R(7, 6, 3, 3, '#3a1a1a'); R(6, 5, 1, 1, '#ffb0a0');
+      break;
     default:
       R(5, 5, 6, 6, '#999');
   }
