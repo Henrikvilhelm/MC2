@@ -1,9 +1,9 @@
 // ui.js — al DOM-baseret UI: hotbar, hjerter, inventory, menuer, debug, toast
 
-import { BLOCKS, CREATIVE_BLOCKS } from './blocks.js';
+import { BLOCKS, B, CREATIVE_BLOCKS } from './blocks.js';
 import { drawBlockIcon } from './textures.js';
 import { HOTBAR_SIZE, STORAGE_SIZE, MAX_STACK } from './inventory.js';
-import { getItemDef, drawItemIcon, CREATIVE_ITEMS, toolMaxDur } from './items.js';
+import { getItemDef, drawItemIcon, I, CREATIVE_ITEMS, toolMaxDur } from './items.js';
 import { COOK_TIME } from './recipes.js';
 
 const HEART_PX = [
@@ -34,6 +34,17 @@ const SPLASHES = [
   'Også med redstone!', 'Free look!', '35 tests bestået!', 'Nu med Vibrant Visuals!',
   'Blokken er større!', 'Husk at spise!', 'Nether venter!', 'Crafting since 2025!',
   'Armen er 3D!', 'Lavet fra bunden!', 'Ingen eksterne assets!',
+];
+
+// Kreative inventory-faner (som MC's creative tabs)
+const CREATIVE_TABS = [
+  { name: 'Byggeblokke', icon: B.GRASS, ids: [B.GRASS, B.DIRT, B.STONE, B.COBBLE, B.SAND, B.SANDSTONE, B.GRAVEL, B.LOG, B.PLANKS, B.GLASS, B.BRICKS, B.SNOW, B.SNOW_GRASS, B.CACTUS, B.BEDROCK, B.GLOWSTONE] },
+  { name: 'Malm & decoration', icon: B.CRAFTING_TABLE, ids: [B.COAL_ORE, B.IRON_ORE, B.GOLD_ORE, B.DIAMOND_ORE, B.LEAVES, B.CRAFTING_TABLE, B.FURNACE, B.DOOR_CLOSED, B.TORCH] },
+  { name: 'Redstone', icon: B.REDSTONE_BLOCK, ids: [B.REDSTONE_ORE, B.REDSTONE_TORCH_ON, B.LEVER_OFF, B.BUTTON, B.REDSTONE_LAMP, B.REDSTONE_BLOCK, B.TNT, I.REDSTONE_DUST] },
+  { name: 'Dimensioner', icon: B.OBSIDIAN, ids: [B.OBSIDIAN, B.NETHERRACK, B.SOUL_SAND, B.LAVA, B.WATER, B.END_STONE, B.DRAGON_EGG, I.ENDER_PEARL, I.EYE_OF_ENDER] },
+  { name: 'Værktøj', icon: I.DIAMOND_PICKAXE, ids: [I.WOOD_PICKAXE, I.STONE_PICKAXE, I.IRON_PICKAXE, I.DIAMOND_PICKAXE, I.WOOD_AXE, I.STONE_AXE, I.IRON_AXE, I.DIAMOND_AXE, I.WOOD_SHOVEL, I.STONE_SHOVEL, I.IRON_SHOVEL, I.DIAMOND_SHOVEL, I.WOOD_SWORD, I.STONE_SWORD, I.IRON_SWORD, I.DIAMOND_SWORD, I.FLINT_STEEL] },
+  { name: 'Mad', icon: I.COOKED_BEEF, ids: [I.RAW_BEEF, I.COOKED_BEEF, I.RAW_PORKCHOP, I.COOKED_PORKCHOP, I.RAW_CHICKEN, I.COOKED_CHICKEN, I.RAW_MUTTON, I.COOKED_MUTTON, I.APPLE, I.ROTTEN_FLESH] },
+  { name: 'Diverse', icon: I.DIAMOND, ids: [I.STICK, I.COAL, I.IRON_INGOT, I.GOLD_INGOT, I.DIAMOND, I.FLINT, I.MAGMA_CREAM] },
 ];
 
 export class UI {
@@ -67,6 +78,10 @@ export class UI {
     this.slots = [];
     this.heartEls = [];
     this.hungerEls = [];
+    this.ccTab = 0;        // kreativ-fane
+    this.ccScroll = 0;     // kreativ-scroll (rækker)
+    this.ccSearch = '';    // kreativ-søgtekst
+    this._ccWrap = null;
     this.debugOn = false;
     this.cursorStack = null;
     this.selNameTimer = null;
@@ -406,34 +421,117 @@ export class UI {
     return d;
   }
 
+  // Hvilke item-ids vises i kreativ-gitteret (fane eller søgning på tværs)
+  ccIds() {
+    const q = this.ccSearch.trim().toLowerCase();
+    if (q) {
+      const all = [];
+      for (const tab of CREATIVE_TABS)
+        for (const id of tab.ids) if (!all.includes(id)) all.push(id);
+      return all.filter(id => getItemDef(id).name.toLowerCase().includes(q));
+    }
+    return CREATIVE_TABS[this.ccTab].ids;
+  }
+
+  // Byg kreativ-gitteret med scrollbar (kaldes af søgning, hjul og fane-skift)
+  buildCreativeGrid() {
+    const wrap = this._ccWrap;
+    if (!wrap) return;
+    const inv = this.game.inventory;
+    wrap.innerHTML = '';
+    const ids = this.ccIds();
+    const COLS = 9, ROWS = 5, ROW_H = 56;
+    const maxScroll = Math.max(0, Math.ceil(ids.length / COLS) - ROWS);
+    if (this.ccScroll > maxScroll) this.ccScroll = maxScroll;
+    const viewport = document.createElement('div');
+    viewport.className = 'cc-grid-viewport';
+    const grid = document.createElement('div');
+    grid.className = 'cc-grid';
+    grid.style.transform = `translateY(${-this.ccScroll * ROW_H}px)`;
+    const start = this.ccScroll * COLS;
+    const end = Math.min(ids.length, start + COLS * (ROWS + 1));
+    for (let i = start; i < end; i++) {
+      const id = ids[i];
+      const el = this.makeSlotEl({ id, count: Infinity }, () => {
+        inv.hotbar[inv.selected] = { id, count: Infinity };
+        this.game.sfx.click();
+        this.refreshHotbar();
+        this.showSelName(getItemDef(id).name);
+      });
+      grid.appendChild(el);
+    }
+    viewport.appendChild(grid);
+    wrap.appendChild(viewport);
+    // Scrollbar-spor vises altid (som i MC); thumb kun når der er noget at scrolle
+    const bar = document.createElement('div');
+    bar.className = 'cc-scrollbar';
+    if (maxScroll > 0) {
+      const thumb = document.createElement('div');
+      thumb.className = 'cc-scrollbar-thumb';
+      const trackH = ROWS * ROW_H - 4;
+      const thumbH = Math.max(24, trackH * (ROWS / (maxScroll + ROWS)));
+      thumb.style.height = thumbH + 'px';
+      thumb.style.top = ((trackH - thumbH) * (this.ccScroll / maxScroll)) + 'px';
+      bar.appendChild(thumb);
+    }
+    wrap.appendChild(bar);
+    viewport.onwheel = (e) => {
+      e.preventDefault();
+      const dir = e.deltaY > 0 ? 1 : -1;
+      const next = Math.max(0, Math.min(maxScroll, this.ccScroll + dir));
+      if (next !== this.ccScroll) {
+        this.ccScroll = next;
+        this.buildCreativeGrid();
+      }
+    };
+  }
+
   buildInventory() {
     const inv = this.game.inventory;
     const body = this.el.invBody;
     body.innerHTML = '';
     if (inv.mode === 'creative') {
-      this.el.invTitle.textContent = 'Kreativ — klik en blok for at lægge den i valgt hotbar-slot';
-      const section = document.createElement('div');
-      section.className = 'inv-section';
-      const grid = document.createElement('div');
-      grid.className = 'inv-grid';
-      grid.style.gridTemplateColumns = `repeat(7, 52px)`;
-      for (const id of CREATIVE_BLOCKS) {
-        const el = this.makeSlotEl({ id, count: Infinity }, () => {
-          inv.hotbar[inv.selected] = { id, count: Infinity };
+      this.el.invTitle.textContent = 'Kreativ';
+      // --- Faner (kategorier) som i MC creative inventory ---
+      const tabsEl = document.createElement('div');
+      tabsEl.className = 'cc-tabs';
+      CREATIVE_TABS.forEach((tab, ti) => {
+        const el = this.makeSlotEl({ id: tab.icon, count: Infinity }, () => {
+          this.ccTab = ti;
+          this.ccScroll = 0;
           this.game.sfx.click();
-          this.refreshHotbar();
-          this.showSelName(BLOCKS[id].name);
+          this.buildInventory();
         });
-        grid.appendChild(el);
-      }
-      section.appendChild(grid);
-      body.appendChild(section);
-      // Vis også hotbar så man kan se resultatet
+        el.title = tab.name;
+        el.style.width = el.style.height = '46px';
+        if (ti === this.ccTab && !this.ccSearch.trim()) el.classList.add('selected');
+        tabsEl.appendChild(el);
+      });
+      body.appendChild(tabsEl);
+
+      // --- Søgefelt ---
+      const search = document.createElement('input');
+      search.type = 'text';
+      search.className = 'cc-search';
+      search.placeholder = 'Søg items…';
+      search.value = this.ccSearch;
+      search.addEventListener('input', () => {
+        this.ccSearch = search.value;
+        this.ccScroll = 0;
+        this.buildCreativeGrid();
+      });
+      body.appendChild(search);
+
+      // --- Gitter med scrollbar ---
+      const wrap = document.createElement('div');
+      wrap.className = 'cc-grid-wrap';
+      body.appendChild(wrap);
+      this._ccWrap = wrap;
+      this.buildCreativeGrid();
+
+      // --- Hotbar nederst ---
       const hb = document.createElement('div');
-      hb.className = 'inv-section';
-      const lbl = document.createElement('div');
-      lbl.className = 'inv-label';
-      lbl.textContent = 'Hotbar';
+      hb.className = 'inv-section cc-hotbar';
       const row = document.createElement('div');
       row.className = 'inv-grid';
       row.style.gridTemplateColumns = `repeat(9, 52px)`;
@@ -446,29 +544,8 @@ export class UI {
         if (i === inv.selected) el.classList.add('selected');
         row.appendChild(el);
       }
-      hb.appendChild(lbl); hb.appendChild(row);
+      hb.appendChild(row);
       body.appendChild(hb);
-
-      // Items-sektion (værktøj, materialer)
-      const it = document.createElement('div');
-      it.className = 'inv-section';
-      const lblItems = document.createElement('div');
-      lblItems.className = 'inv-label';
-      lblItems.textContent = 'Items & værktøj';
-      const gridItems = document.createElement('div');
-      gridItems.className = 'inv-grid';
-      gridItems.style.gridTemplateColumns = `repeat(7, 52px)`;
-      for (const id of CREATIVE_ITEMS) {
-        const el = this.makeSlotEl({ id, count: Infinity }, () => {
-          inv.hotbar[inv.selected] = { id, count: Infinity };
-          this.game.sfx.click();
-          this.refreshHotbar();
-          this.showSelName(getItemDef(id).name);
-        });
-        gridItems.appendChild(el);
-      }
-      it.appendChild(lblItems); it.appendChild(gridItems);
-      body.appendChild(it);
     } else {
       this.el.invTitle.textContent = 'Inventory';
       // Lager

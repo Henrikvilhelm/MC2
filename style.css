@@ -261,5 +261,28 @@ input[type=text] { width: 130px; }
 #craft-inv .inv-grid { grid-template-columns: repeat(9, 52px); }
 #furnace-body .inv-grid { grid-template-columns: repeat(9, 52px); }
 
+/* ---------- Creative inventory: faner, søgning, scrollbar ---------- */
+.cc-tabs { display: flex; gap: 4px; margin-bottom: 10px; flex-wrap: wrap; justify-content: flex-start; align-self: stretch; }
+.cc-tabs .slot { width: 46px; height: 46px; cursor: pointer; }
+.cc-tabs .slot.selected { outline: 3px solid #fff; outline-offset: -2px; background: #a8a8a8; }
+.cc-search {
+  width: 100%; align-self: stretch; margin: 0 0 10px; padding: 8px 10px;
+  background: #9a9a9a; color: #222; font: 15px monospace;
+  border: 2px solid; border-color: #373737 #e8e8e8 #e8e8e8 #373737;
+  outline: none;
+}
+.cc-search::placeholder { color: #5a5a5a; }
+.cc-grid-wrap { position: relative; padding-right: 16px; align-self: stretch; }
+.cc-grid-viewport { height: 276px; overflow: hidden; }
+.cc-grid { display: grid; grid-template-columns: repeat(9, 52px); gap: 4px; }
+.cc-grid .slot { cursor: pointer; }
+.cc-scrollbar {
+  position: absolute; right: 0; top: 0; bottom: 0; width: 12px;
+  background: #8b8b8b;
+  border: 2px solid; border-color: #373737 #fff #fff #373737;
+}
+.cc-scrollbar-thumb { background: #c6c6c6; border: 1px solid #555; position: absolute; left: 1px; right: 1px; }
+.cc-hotbar { margin-top: 12px; }
+
 /* ---------- Hånd-item (bruges ikke længere — 3D-arm i renderer) ---------- */
 #handitem { display: none; }
