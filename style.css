@@ -1,5 +1,9 @@
 * { box-sizing: border-box; }
-html, body { margin: 0; height: 100%; overflow: hidden; background: #000; font-family: 'Segoe UI', system-ui, sans-serif; }
+html, body {
+  margin: 0; height: 100%; overflow: hidden; background: #000;
+  font-family: 'Courier New', ui-monospace, monospace;
+  -webkit-font-smoothing: none;
+}
 #game { display: block; width: 100vw; height: 100vh; cursor: crosshair; }
 .hidden { display: none !important; }
 
@@ -14,19 +18,20 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #000; font-f
 #weather { position: fixed; inset: 0; pointer-events: none; z-index: 5; display: none; }
 #hud { position: fixed; inset: 0; pointer-events: none; z-index: 10; }
 #crosshair {
-  position: absolute; left: 50%; top: 50%; width: 22px; height: 22px;
+  position: absolute; left: 50%; top: 50%; width: 20px; height: 20px;
   transform: translate(-50%,-50%);
 }
 #crosshair::before, #crosshair::after {
-  content: ''; position: absolute; background: rgba(255,255,255,.85); mix-blend-mode: difference;
+  content: ''; position: absolute; background: rgba(255,255,255,.9); mix-blend-mode: difference;
 }
 #crosshair::before { left: 50%; top: 0; width: 2px; height: 100%; transform: translateX(-50%); }
 #crosshair::after { top: 50%; left: 0; height: 2px; width: 100%; transform: translateY(-50%); }
 
 #lockhint {
   position: absolute; left: 50%; top: 64px; transform: translateX(-50%);
-  background: rgba(0,0,0,.55); color: #ffe9a8; padding: 6px 14px; border-radius: 6px;
-  font: 13px monospace; white-space: nowrap; text-shadow: 1px 1px 0 #000;
+  background: rgba(0,0,0,.55); color: #ffe9a8; padding: 6px 14px;
+  font: 13px monospace; white-space: nowrap; text-shadow: 2px 2px 0 #3f3f3f;
+  border: 2px solid rgba(0,0,0,.6);
 }
 
 #lookdot {
@@ -37,99 +42,168 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #000; font-f
 
 #debug {
   position: absolute; top: 8px; left: 8px; color: #fff; font: 12px/1.5 monospace;
-  background: rgba(0,0,0,.45); padding: 8px 10px; border-radius: 6px; white-space: pre;
-  text-shadow: 1px 1px 0 #000;
+  background: rgba(0,0,0,.45); padding: 8px 10px; white-space: pre;
+  text-shadow: 2px 2px 0 #3f3f3f;
 }
 
 #breakbar {
   position: absolute; left: 50%; top: calc(50% + 26px); transform: translateX(-50%);
-  width: 120px; height: 8px; background: rgba(0,0,0,.5); border: 1px solid rgba(255,255,255,.4);
-  border-radius: 4px; overflow: hidden;
+  width: 120px; height: 10px; background: rgba(0,0,0,.5);
+  border: 2px solid #000; overflow: hidden;
 }
 #breakbar-fill { height: 100%; width: 0%; background: linear-gradient(90deg,#7ddf64,#3fa34d); }
 
 #bottom {
-  position: absolute; bottom: 14px; left: 50%; transform: translateX(-50%);
-  display: flex; flex-direction: column; align-items: center; gap: 6px;
+  position: absolute; bottom: 10px; left: 50%; transform: translateX(-50%);
+  display: flex; flex-direction: column; align-items: center; gap: 4px;
 }
-#hearts { display: flex; gap: 3px; height: 20px; }
+#hearts { display: flex; gap: 2px; height: 20px; filter: drop-shadow(2px 2px 0 rgba(0,0,0,.4)); }
 #hearts .heart { width: 18px; height: 18px; }
-#hunger { display: flex; gap: 3px; height: 20px; }
+#hunger { display: flex; gap: 2px; height: 20px; filter: drop-shadow(2px 2px 0 rgba(0,0,0,.4)); }
 #hunger .heart { width: 18px; height: 18px; }
 
 /* Holdbarheds-bjælke under værktøjs-ikoner */
 .durbar {
   position: absolute; left: 4px; right: 4px; bottom: 3px; height: 4px;
-  background: rgba(0,0,0,.55); border-radius: 2px; overflow: hidden; pointer-events: none;
+  background: rgba(0,0,0,.55); overflow: hidden; pointer-events: none;
 }
 .durbar > div { height: 100%; }
 
-/* Ovn-UI */
-.furnace-flame {
-  width: 18px; height: 18px; border-radius: 50%;
-  background: #4a4a4a; border: 2px solid #2a2a2a;
+/* Hotbar i Minecraft-stil: mørke inset-slots med lys ramme */
+#hotbar {
+  display: flex; gap: 3px; padding: 3px;
+  background: rgba(20,20,20,.55);
+  border: 2px solid rgba(255,255,255,.35);
+  outline: 2px solid rgba(0,0,0,.6);
 }
-.furnace-flame.on {
-  background: radial-gradient(circle at 50% 65%, #ffe080 0%, #ff9020 55%, #c05010 100%);
-  border-color: #ffb040; box-shadow: 0 0 10px rgba(255, 150, 40, .8);
-}
-.furnace-cookbar {
-  width: 52px; height: 6px; background: rgba(0,0,0,.5); border-radius: 3px; overflow: hidden;
-}
-.furnace-cookbar > div { height: 100%; background: #ffb040; transition: width .2s; }
-#hotbar { display: flex; gap: 4px; padding: 4px; background: rgba(0,0,0,.35); border-radius: 8px; }
+#hotbar .slot { width: 50px; height: 50px; }
+
+/* Minecraft-slot: medium grå med mørk top/venstre og lys bund/højre (inset) */
 .slot {
-  width: 52px; height: 52px; background: rgba(255,255,255,.12);
-  border: 2px solid rgba(255,255,255,.25); border-radius: 6px; position: relative;
+  width: 52px; height: 52px; background: #8b8b8b;
+  border: 2px solid;
+  border-color: #373737 #ffffff #ffffff #373737;
+  position: relative;
 }
-.slot.selected { border-color: #fff; background: rgba(255,255,255,.28); box-shadow: 0 0 8px rgba(255,255,255,.5); }
+.slot.selected {
+  outline: 3px solid #ffffff;
+  outline-offset: -2px;
+  background: #a0a0a0;
+}
 .slot canvas { width: 100%; height: 100%; image-rendering: pixelated; }
 .slot .count {
-  position: absolute; right: 3px; bottom: 1px; color: #fff; font: bold 13px monospace;
-  text-shadow: 1px 1px 0 #000, -1px -1px 0 #000;
+  position: absolute; right: 3px; bottom: 1px; color: #fff; font: bold 14px monospace;
+  text-shadow: 2px 2px 0 #3f3f3f;
 }
-#selname { color: #fff; font: 13px monospace; text-shadow: 1px 1px 0 #000; height: 16px; opacity: 0; transition: opacity .3s; }
+#selname {
+  color: #fff; font: 14px monospace; text-shadow: 2px 2px 0 #3f3f3f;
+  height: 18px; opacity: 0; transition: opacity .3s;
+}
 #selname.show { opacity: 1; }
+
+/* Ovn-UI */
+.furnace-flame {
+  width: 18px; height: 22px;
+  background: #8b8b8b;
+  border: 2px solid; border-color: #373737 #fff #fff #373737;
+  position: relative;
+}
+.furnace-flame.on {
+  background: radial-gradient(circle at 50% 70%, #ffe080 0%, #ff9020 55%, #c05010 100%);
+  box-shadow: 0 0 10px rgba(255, 150, 40, .8);
+}
+.furnace-cookbar {
+  width: 52px; height: 8px; background: #8b8b8b;
+  border: 2px solid; border-color: #373737 #fff #fff #373737;
+}
+.furnace-cookbar > div { height: 100%; background: #ffb040; transition: width .2s; }
 
 /* ---------- Overlays / menuer ---------- */
 .overlay {
   position: fixed; inset: 0; z-index: 20; display: flex; align-items: center; justify-content: center;
-  background: rgba(10,14,20,.55); backdrop-filter: blur(3px);
+  background: rgba(0,0,0,.45);
 }
+/* Hovedmenu: dirt-baggrund sættes fra JS (atlas-tile) */
+#menu { background-color: rgba(0,0,0,.55); background-repeat: repeat; image-rendering: pixelated; }
+
+/* Gråt Minecraft-panel (inventory, crafting, ovn) */
 .panel {
-  background: linear-gradient(180deg,#2b2f36,#20242b); color: #e8e8e8;
-  border: 1px solid #454b55; border-radius: 12px; padding: 26px 30px; min-width: 380px; max-width: 92vw;
-  max-height: 92vh; overflow: auto; box-shadow: 0 12px 50px rgba(0,0,0,.6); text-align: center;
+  background: #c6c6c6; color: #3f3f3f;
+  border: 3px solid;
+  border-color: #ffffff #555555 #555555 #ffffff;
+  outline: 2px solid #000;
+  padding: 16px 18px; min-width: 380px; max-width: 92vw;
+  max-height: 92vh; overflow: auto; text-align: center;
 }
-.panel h1 { margin: 0 0 2px; font-size: 44px; letter-spacing: 2px; color: #7ddf64; text-shadow: 0 3px 0 #1d4d16; }
-.panel h2 { margin: 0 0 12px; }
-.subtitle { margin: 0 0 18px; color: #9aa4b2; font-size: 13px; }
+/* Hovedmenu-panelet er gennemsigtigt — knapper flyder på dirt-baggrunden som i MC */
+#menu .panel {
+  background: transparent; border: none; outline: none;
+  min-width: 0; overflow: visible;
+}
+.panel h1 {
+  margin: 0; font-size: 74px; font-weight: bold; letter-spacing: 8px;
+  color: #9a9a9a;
+  text-shadow: 4px 4px 0 #3a3a3a, 8px 8px 0 rgba(0,0,0,.35);
+  font-family: 'Courier New', monospace;
+}
+.panel h2 {
+  margin: 0 0 12px; font-size: 16px; font-weight: normal;
+  color: #3f3f3f; text-align: left; text-shadow: none;
+}
+.subtitle { margin: 4px 0 22px; color: #a0a0a0; font-size: 14px; text-shadow: 2px 2px 0 #3f3f3f; }
+
+/* Gul roteret splash-tekst som i Minecraft */
+#logo-wrap { position: relative; display: inline-block; }
+#splash {
+  position: absolute; left: calc(100% - 14px); top: 10px;
+  color: #ffff00; font: bold 20px monospace;
+  text-shadow: 2px 2px 0 #3f3f3f;
+  transform: rotate(-18deg);
+  transform-origin: left center;
+  animation: splashpulse 0.5s ease-in-out infinite alternate;
+  pointer-events: none; white-space: nowrap;
+}
+@keyframes splashpulse { from { scale: 1; } to { scale: 1.08; } }
+
+/* Minecraft-knapper: sten-grå med mørk kant, gul tekst ved hover */
 button {
-  background: #3a4149; color: #eee; border: 1px solid #59616c; border-radius: 8px;
-  padding: 9px 18px; font-size: 15px; cursor: pointer; margin: 4px;
+  background: linear-gradient(#9d9d9d, #7a7a7a);
+  color: #e0e0e0; border: 2px solid #000;
+  box-shadow: inset 2px 2px 0 rgba(255,255,255,.30), inset -2px -2px 0 rgba(0,0,0,.30);
+  padding: 11px 20px; font: 16px monospace; cursor: pointer; margin: 4px;
+  text-shadow: 2px 2px 0 #3f3f3f;
+  min-width: 200px;
 }
-button:hover { background: #4a545f; }
-button.big { font-size: 20px; padding: 12px 42px; background: #3fa34d; border-color: #57c465; }
-button.big:hover { background: #4cb85c; }
+button:hover {
+  background: linear-gradient(#8a9bc9, #5f73ad);
+  border-color: #fff;
+  color: #ffffa0;
+}
+button.big { font-size: 20px; padding: 13px 42px; min-width: 400px; }
 .row { display: flex; gap: 14px; justify-content: center; align-items: center; margin: 10px 0; flex-wrap: wrap; }
-label { font-size: 14px; color: #c6cdd6; }
+label { font-size: 14px; color: #a0a0a0; text-shadow: 2px 2px 0 #3f3f3f; }
+#menu label { color: #e0e0e0; }
 input, select {
-  background: #171a1f; color: #eee; border: 1px solid #59616c; border-radius: 6px;
-  padding: 6px 8px; font-size: 14px; margin-left: 6px;
+  background: #000; color: #e0e0e0;
+  border: 2px solid; border-color: #373737 #a0a0a0 #a0a0a0 #373737;
+  padding: 6px 8px; font: 14px monospace; margin-left: 6px;
 }
 input[type=text] { width: 130px; }
-#help { margin-top: 16px; text-align: left; font-size: 13px; color: #b9c2cc; }
-#help summary { cursor: pointer; text-align: center; color: #8fd0ff; }
+#help { margin-top: 18px; text-align: left; font-size: 13px; color: #e0e0e0; text-shadow: 1px 1px 0 #000; max-width: 640px; }
+#help summary { cursor: pointer; text-align: center; color: #ffffa0; text-shadow: 2px 2px 0 #3f3f3f; }
 #help table { margin: 8px auto 0; border-collapse: collapse; }
-#help td { padding: 2px 10px; border-bottom: 1px solid #333a43; }
-#help td:first-child { color: #ffd97a; font-family: monospace; white-space: nowrap; }
-.fine { font-size: 11px; color: #7d8794; margin-top: 14px; }
-#loading { margin: 14px 0; color: #ffd97a; font-size: 15px; }
+#help td { padding: 2px 10px; border-bottom: 1px solid rgba(255,255,255,.15); }
+#help td:first-child { color: #ffffa0; font-family: monospace; white-space: nowrap; }
+.fine { font-size: 12px; color: #a0a0a0; margin-top: 14px; text-shadow: 1px 1px 0 #000; }
+#loading { margin: 14px 0; color: #ffffa0; font-size: 16px; text-shadow: 2px 2px 0 #3f3f3f; }
 
 /* ---------- Inventory ---------- */
-#inv-body { display: flex; flex-direction: column; gap: 14px; align-items: center; }
+#inv-body { display: flex; flex-direction: column; gap: 12px; align-items: center; }
 .inv-section { display: flex; flex-direction: column; gap: 6px; align-items: center; }
-.inv-label { font-size: 12px; color: #9aa4b2; text-transform: uppercase; letter-spacing: 1px; }
+.inv-label {
+  font-size: 14px; color: #3f3f3f; letter-spacing: 0;
+  align-self: flex-start; text-shadow: none;
+}
 .inv-grid { display: grid; gap: 4px; }
 .inv-grid .slot { cursor: pointer; }
 #inv-cursor {
@@ -138,22 +212,18 @@ input[type=text] { width: 130px; }
 }
 #inv-cursor canvas { width: 100%; height: 100%; image-rendering: pixelated; }
 #inv-cursor .count {
-  position: absolute; right: 3px; bottom: 1px; color: #fff; font: bold 13px monospace;
-  text-shadow: 1px 1px 0 #000;
+  position: absolute; right: 3px; bottom: 1px; color: #fff; font: bold 14px monospace;
+  text-shadow: 2px 2px 0 #3f3f3f;
 }
 
 /* ---------- Crafting ---------- */
 .craft-row { display: flex; align-items: center; gap: 18px; justify-content: center; }
 #craft-grid { grid-template-columns: repeat(3, 52px); }
-.craft-arrow { font-size: 30px; color: #8fd0ff; }
-#craft-result .slot { border-color: #7ddf64; background: rgba(125,223,100,.12); }
+.craft-arrow { font-size: 30px; color: #3f3f3f; }
+#craft-result .slot { outline: 2px solid #5a9e3f; outline-offset: -2px; }
 #craft-inv { display: flex; flex-direction: column; gap: 6px; align-items: center; }
 #craft-inv .inv-grid { grid-template-columns: repeat(9, 52px); }
 #furnace-body .inv-grid { grid-template-columns: repeat(9, 52px); }
 
-/* ---------- Hånd-item (2D-ikon for items der ikke er blokke) ---------- */
-#handitem {
-  position: absolute; right: 4%; bottom: 108px; width: 96px; height: 96px;
-  image-rendering: pixelated; pointer-events: none;
-  transform-origin: 80% 90%; filter: drop-shadow(2px 4px 3px rgba(0,0,0,.5));
-}
+/* ---------- Hånd-item (bruges ikke længere — 3D-arm i renderer) ---------- */
+#handitem { display: none; }

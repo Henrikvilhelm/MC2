@@ -32,6 +32,7 @@ class Game {
   constructor() {
     this.canvas = document.getElementById('game');
     this.atlas = buildAtlas();
+    this.styleMenu();
     this.params = new URLSearchParams(location.search);
 
     this.state = 'menu';          // menu | playing | inventory | crafting
@@ -319,6 +320,39 @@ class Game {
   saveNow() {
     if (!this.world) return false;
     return saveGame(this);
+  }
+
+  // ---- Menu-styling i Minecraft-stil (dirt-baggrund, sten-logo) ----
+  styleMenu() {
+    try {
+      const mk = (tile, size) => {
+        const src = this.atlas.tileCanvases[tile];
+        if (!src) return null;
+        const cv = document.createElement('canvas');
+        cv.width = cv.height = size;
+        const ctx = cv.getContext('2d');
+        ctx.imageSmoothingEnabled = false;
+        ctx.drawImage(src, 0, 0, size, size);
+        return cv.toDataURL();
+      };
+      const menu = document.getElementById('menu');
+      const dirt = mk('dirt', 64);
+      if (dirt && menu) {
+        menu.style.backgroundImage = `linear-gradient(rgba(0,0,0,0.5), rgba(0,0,0,0.5)), url(${dirt})`;
+        menu.style.backgroundSize = 'auto, 64px 64px';
+      }
+      const stone = mk('stone', 48);
+      const h1 = menu ? menu.querySelector('h1') : null;
+      if (stone && h1) {
+        h1.style.backgroundImage = `url(${stone})`;
+        h1.style.backgroundSize = '48px 48px';
+        h1.style.webkitBackgroundClip = 'text';
+        h1.style.backgroundClip = 'text';
+        h1.style.color = 'transparent';
+        h1.style.textShadow = 'none';
+        h1.style.filter = 'drop-shadow(4px 4px 0 rgba(0,0,0,0.45))';
+      }
+    } catch (e) { /* kun kosmetisk */ }
   }
 
   // ---- Vibrant Visuals (grafik-tilstand) ----

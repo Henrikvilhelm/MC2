@@ -28,6 +28,14 @@ const HUNGER_PX = [
   '  X    ',
 ];
 
+// Splash-tekster til hovedmenuen (som Minecrafts gule roterede tekst)
+const SPLASHES = [
+  'Nu med TNT!', '100% procedurel!', 'Ingen build-step!', 'WebGL2 power!',
+  'Også med redstone!', 'Free look!', '35 tests bestået!', 'Nu med Vibrant Visuals!',
+  'Blokken er større!', 'Husk at spise!', 'Nether venter!', 'Crafting since 2025!',
+  'Armen er 3D!', 'Lavet fra bunden!', 'Ingen eksterne assets!',
+];
+
 export class UI {
   constructor(game) {
     this.game = game;
@@ -278,6 +286,8 @@ export class UI {
       this.el.btnPlay.textContent = has ? '▶ Fortsæt' : '▶ Spil';
       this.el.menuMain.classList.remove('hidden');
       this.el.loading.classList.add('hidden');
+      const sp = document.getElementById('splash');
+      if (sp) sp.textContent = SPLASHES[Math.floor(Math.random() * SPLASHES.length)];
     }
   }
 
