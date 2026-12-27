@@ -1923,6 +1923,62 @@ export function runTests(game) {
     } finally { for (const k of keys) game[k] = saved[k]; }
   });
 
+  test('Redstone: dør følger power uden at overskrive manuel betjening', () => {
+    const w = flatMobWorld(8117), y = 40, z = 5;
+    w.setBlockRaw(4, y, z, B.LEVER_OFF);
+    w.setBlockRaw(5, y, z, B.DOOR_CLOSED);
+    w.blockUpdates.length = 0; recomputeRedstone(w);
+    assert(w.getBlock(5, y, z) === B.DOOR_CLOSED, 'dør uden power skal starte lukket');
+    w.setBlock(4, y, z, B.LEVER_ON);
+    assert(w.getBlock(5, y, z) === B.DOOR_OPEN, 'power skal åbne døren');
+    assert(w.redstoneEvents.some(e => e.type === 'door' && e.open), 'åbning skal emittere en dør-event');
+    w.setBlock(4, y, z, B.LEVER_OFF);
+    assert(w.getBlock(5, y, z) === B.DOOR_CLOSED, 'mistet power skal lukke døren');
+    const eventCount = w.redstoneEvents.length;
+    w.setBlock(5, y, z, B.DOOR_OPEN); recomputeRedstone(w);
+    assert(w.getBlock(5, y, z) === B.DOOR_OPEN && w.redstoneEvents.length === eventCount, 'manuel åbning uden power skal bevares');
+    w.setBlock(4, y, z, B.LEVER_ON);
+    w.setBlock(5, y, z, B.DOOR_CLOSED); recomputeRedstone(w);
+    assert(w.getBlock(5, y, z) === B.DOOR_CLOSED, 'manuel lukning skal bevares indtil power skifter');
+    const saved = w.serializeRedstoneStates();
+    const restored = new World(8117); restored.loadRedstoneStates(JSON.parse(JSON.stringify(saved)));
+    assert(restored.redstoneStates.get('5,40,5')?.powered === true, 'dørens power-state skal overleve save-roundtrip');
+    w.setBlock(4, y, z, B.LEVER_OFF);
+    assert(w.getBlock(5, y, z) === B.DOOR_CLOSED, 'dør skal forblive lukket når power fjernes');
+    w.setBlock(4, y, z, B.LEVER_ON);
+    assert(w.getBlock(5, y, z) === B.DOOR_OPEN, 'ny stigende flanke skal åbne døren igen');
+  });
+
+  test('Redstone: TNT antændes én gang og starter 3-sekunders fuse', () => {
+    const w = flatMobWorld(8118), y = 40, z = 5;
+    w.setBlockRaw(4, y, z, B.LEVER_OFF);
+    w.setBlockRaw(5, y, z, B.TNT);
+    w.blockUpdates.length = 0; recomputeRedstone(w);
+    assert(w.getBlock(5, y, z) === B.TNT && !w.redstoneEvents.some(e => e.type === 'tnt'), 'TNT uden power må ikke antændes');
+    w.setBlock(4, y, z, B.LEVER_ON);
+    assert(w.getBlock(5, y, z) === B.TNT_LIT, 'power skal antænde TNT');
+    assert(w.redstoneEvents.filter(e => e.type === 'tnt').length === 1, 'antænding skal emittere præcis én event');
+    recomputeRedstone(w); recomputeRedstone(w);
+    w.setBlock(4, y, z, B.LEVER_OFF); recomputeRedstone(w);
+    w.setBlock(4, y, z, B.LEVER_ON); recomputeRedstone(w);
+    assert(w.getBlock(5, y, z) === B.TNT_LIT && w.redstoneEvents.filter(e => e.type === 'tnt').length === 1, 'TNT må ikke antændes igen under samme fuse');
+    const keys = ['world', 'sfx', 'pendingTasks', 'explode'], saved = {};
+    for (const k of keys) saved[k] = game[k];
+    try {
+      let hisses = 0, explosion = null;
+      game.world = w; game.pendingTasks = [];
+      game.sfx = { hiss() { hisses++; }, door() {} };
+      game.explode = (...args) => { explosion = args; };
+      game.applyRedstoneEvents();
+      assert(hisses === 1 && game.pendingTasks.length === 1 && game.pendingTasks[0].time === 3, 'TNT-event skal starte én 3-sekunders fuse');
+      assert(w.redstoneEvents.length === 0, 'afviklede redstone-events skal tømmes');
+      game.pendingTasks[0].fn();
+      assert(explosion && explosion[0] === 5 && explosion[1] === y && explosion[2] === z && explosion[3] === 4 && explosion[5] === false, 'redstone-TNT skal eksplodere uden spiller-kredit');
+      game.applyRedstoneEvents();
+      assert(game.pendingTasks.length === 1 && hisses === 1, 'samme TNT-event må ikke planlægges igen');
+    } finally { for (const k of keys) game[k] = saved[k]; }
+  });
+
   // ---- Comparator, observer og pistons ----
   test('Comparator: analogt output, subtraction og container-fullness', () => {
     const w = flatMobWorld(8100), y = 40, z = 5;
