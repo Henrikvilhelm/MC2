@@ -407,3 +407,22 @@ input[type=text] { width: 130px; }
 .rb-grid .slot { width: 48px; height: 48px; cursor: pointer; }
 .rb-grid .slot:hover { outline: 2px solid #ffffa0; outline-offset: -2px; }
 .rb-count { font: 11px monospace; color: #5a5a5a; line-height: 1.4; }
+
+/* ---- Boss-helbredsbar (Ender-drage, M4b) ---- */
+#boss-bar {
+  position: absolute; top: 24px; left: 50%; transform: translateX(-50%);
+  width: 420px; max-width: 70vw; text-align: center; pointer-events: none; z-index: 5;
+}
+#boss-name {
+  font: bold 16px monospace; color: #e8d8ff; letter-spacing: 2px;
+  text-shadow: 2px 2px 0 #1a0a2a, -1px -1px 0 #1a0a2a; margin-bottom: 4px;
+}
+#boss-hp-wrap {
+  height: 14px; background: #1a0a2a; border: 2px solid #0a0410;
+  box-shadow: 0 0 0 1px #6a4a8a;
+}
+#boss-hp {
+  height: 100%; width: 100%;
+  background: linear-gradient(#d86ae8, #8a2aa8);
+  transition: width 0.15s linear;
+}

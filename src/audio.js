@@ -149,7 +149,7 @@ export class Sfx {
     const F = {
       pig: 320, sheep: 420, cow: 180, chicken: 900, zombie: 140, enderman: 90,
       magma: 160, creeper: 200, spider: 500, wolf: 380, rabbit: 700, bat: 1200,
-      slime: 220, skeleton: 260, blaze: 300, ghast: 110, zombified: 150, zombified_piglin: 150,
+      slime: 220, skeleton: 260, blaze: 300, ghast: 110, zombified: 150, zombified_piglin: 150, dragon: 70,
     };
     const f = F[type] || 300;
     if (!this.ctx) return;

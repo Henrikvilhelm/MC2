@@ -372,6 +372,27 @@ export class UI {
     this.toastTimer = setTimeout(() => { this.toast.style.opacity = '0'; }, 1800);
   }
 
+  // ---- Boss-helbredsbar (Ender-drage, M4b) ----
+  updateBossBar(dragon) {
+    if (!this.bossBar) {
+      this.bossBar = document.createElement('div');
+      this.bossBar.id = 'boss-bar';
+      this.bossBar.className = 'hidden';
+      this.bossBar.innerHTML = '<div id="boss-name"></div><div id="boss-hp-wrap"><div id="boss-hp"></div></div>';
+      document.getElementById('hud').appendChild(this.bossBar);
+      this.bossName = this.bossBar.querySelector('#boss-name');
+      this.bossHp = this.bossBar.querySelector('#boss-hp');
+    }
+    if (!dragon) {
+      this.bossBar.classList.add('hidden');
+      return;
+    }
+    this.bossBar.classList.remove('hidden');
+    this.bossName.textContent = dragon.def.name;
+    const pct = Math.max(0, Math.min(1, dragon.health / dragon.def.health));
+    this.bossHp.style.width = (pct * 100).toFixed(1) + '%';
+  }
+
   // ---- Inventory ----
   openInventory() {
     this.cursorStack = null;

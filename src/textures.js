@@ -152,6 +152,24 @@ const PAINTERS = {
     p.fill(C(230, 150, 150)); p.vary(0.05);
     p.rect(5, 5, 6, 10, C(150, 80, 80)); p.rect(9, 5, 10, 10, C(150, 80, 80));
   },
+  // ---- Ender-drage (M4b) ----
+  dragon_body: (p) => {
+    p.fill(C(24, 20, 28)); p.vary(0.08);
+    p.speckle(null, 25, [C(40, 32, 48), C(14, 12, 18)]);
+    for (let y = 3; y < 14; y += 5) p.rect(0, y, 15, y, C(58, 40, 72));
+  },
+  dragon_head: (p) => {
+    p.fill(C(28, 22, 32)); p.vary(0.06);
+    p.rect(2, 4, 5, 7, C(180, 60, 200)); p.rect(10, 4, 13, 7, C(180, 60, 200));
+    p.rect(3, 5, 4, 6, C(240, 160, 255)); p.rect(11, 5, 12, 6, C(240, 160, 255));
+    p.rect(5, 11, 10, 13, C(10, 8, 12));
+    for (let x = 6; x < 10; x += 2) p.rect(x, 11, x, 12, C(220, 220, 230));
+  },
+  dragon_wing: (p) => {
+    p.fill(C(36, 30, 42)); p.vary(0.07);
+    for (let x = 2; x < 14; x += 4) p.rect(x, 0, x, 15, C(20, 16, 26));
+    p.speckle(null, 15, [C(50, 40, 60)]);
+  },
   // ---- Nye blok-teksturer (crafting-udvidelse) ----
   repeater_off: (p) => {
     p.fill(C(150, 150, 150)); p.vary(0.06);

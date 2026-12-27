@@ -10,6 +10,7 @@ export const MOB_TYPES = {
   pig: {
     name: 'Gris', width: 0.9, height: 0.9, health: 10, speed: 1.3, passive: true,
     drop: { id: 128, count: 2 }, // rå svinekoteletter
+    breedItem: 186, // hvede
     parts: [
       { off: [0, 0.55, 0], size: [0.9, 0.6, 1.2], tile: 'pig' },
       { off: [0, 0.6, -0.78], size: [0.5, 0.5, 0.5], tile: 'pig' },
@@ -22,6 +23,7 @@ export const MOB_TYPES = {
   sheep: {
     name: 'Får', width: 0.9, height: 1.0, health: 8, speed: 1.15, passive: true,
     drop: { id: 132, count: 1 }, // råt fårekød
+    breedItem: 186, // hvede
     parts: [
       { off: [0, 0.62, 0], size: [0.9, 0.7, 1.1], tile: 'wool' },
       { off: [0, 0.78, -0.72], size: [0.42, 0.45, 0.45], tile: 'wool' },
@@ -35,6 +37,7 @@ export const MOB_TYPES = {
     name: 'Ko', width: 0.9, height: 1.1, health: 10, speed: 1.1, passive: true,
     drop: { id: 126, count: 2 }, // råt oksekød
     drop2: { id: 139, count: 1 }, // læder
+    breedItem: 186, // hvede
     parts: [
       { off: [0, 0.68, 0], size: [0.9, 0.7, 1.3], tile: 'cow' },
       { off: [0, 0.82, -0.82], size: [0.45, 0.45, 0.5], tile: 'cow' },
@@ -198,6 +201,18 @@ export const MOB_TYPES = {
       { off: [0.12, 0.35, 0], size: [0.14, 0.7, 0.14], tile: 'zpiglin', leg: 1 },
     ],
   },
+  dragon: {
+    name: 'Ender-drage', width: 3.0, height: 2.5, health: 200, speed: 6, passive: false, flying: true, boss: true,
+    drop: { id: 107, count: 5 }, // eye of ender
+    parts: [
+      { off: [0, 1.2, 0.8], size: [1.6, 1.2, 2.6], tile: 'dragon_body' },
+      { off: [0, 1.5, -1.2], size: [0.9, 0.9, 1.6], tile: 'dragon_body' },
+      { off: [0, 1.6, -2.4], size: [1.0, 0.8, 1.2], tile: 'dragon_head' },
+      { off: [-1.7, 1.5, 0.6], size: [2.6, 0.15, 1.5], tile: 'dragon_wing', arm: true },
+      { off: [1.7, 1.5, 0.6], size: [2.6, 0.15, 1.5], tile: 'dragon_wing', arm: true },
+      { off: [0, 1.0, 2.6], size: [0.5, 0.5, 2.0], tile: 'dragon_body' },
+    ],
+  },
 };
 
 // Ray mod AABB (slab-metoden). Returnerer t (afstand) eller null.
@@ -244,6 +259,10 @@ export class Mob {
     this.fuseTimer = 0;       // creeper-eksplosions-fuse
     this.tamed = false;       // tæmmet ulv
     this.scale = 1;           // bruges af slime-unger (batch M2b)
+    this.loveTimer = 0;       // avl: kærlighedstilstand efter fodring (M4a)
+    this.breedCd = 0;         // avl: cooldown efter parring
+    this.isBaby = false;      // avl: baby der vokser
+    this.growthTimer = 0;     // avl: baby-vækst (120s til voksen)
   }
 
   aabb() {
@@ -297,6 +316,13 @@ export class Mob {
     const day = game.sky ? game.sky.day : 1;
     if (this.hurtTime > 0) this.hurtTime -= dt;
     if (this.attackCd > 0) this.attackCd -= dt;
+    if (this.breedCd > 0) this.breedCd -= dt;
+    // Babyer vokser til voksne over 120 sekunder
+    if (this.isBaby) {
+      this.growthTimer += dt;
+      this.scale = 0.5 + 0.5 * Math.min(1, this.growthTimer / 120);
+      if (this.growthTimer >= 120) { this.isBaby = false; this.scale = 1; }
+    }
     // Tilfældige idle-lyde når spilleren er tæt på
     this.idleSoundTimer = (this.idleSoundTimer ?? (6 + Math.random() * 10)) - dt;
     if (this.idleSoundTimer <= 0) {
@@ -306,7 +332,41 @@ export class Mob {
     }
 
     if (this.def.passive && !this.def.flying) {
-      if (this.fleeTimer > 0) {
+      if (this.loveTimer > 0 && !this.isBaby) {
+        // Kærlighedstilstand: find en partner af samme type og par jer (M4a)
+        this.loveTimer -= dt;
+        let partner = null, bestD = 8;
+        if (game.mobs) for (const m of game.mobs.mobs) {
+          if (m === this || m.type !== this.type || m.loveTimer <= 0 || m.isBaby) continue;
+          const d = Math.hypot(m.pos[0] - this.pos[0], m.pos[2] - this.pos[2]);
+          if (d < bestD) { bestD = d; partner = m; }
+        }
+        if (partner) {
+          const dx = partner.pos[0] - this.pos[0], dz = partner.pos[2] - this.pos[2];
+          if (bestD > 0.01) this.yaw = Math.atan2(dx, -dz);
+          this.vel[0] = Math.sin(this.yaw) * this.def.speed;
+          this.vel[2] = -Math.cos(this.yaw) * this.def.speed;
+          if (bestD < 1.6 && this.breedCd <= 0 && partner.breedCd <= 0) {
+            const baby = new Mob(this.type,
+              (this.pos[0] + partner.pos[0]) / 2, this.pos[1] + 0.1, (this.pos[2] + partner.pos[2]) / 2);
+            baby.isBaby = true;
+            baby.scale = 0.5;
+            baby.growthTimer = 0;
+            baby.health = Math.max(1, Math.round(this.def.health * 0.5));
+            game.mobs.mobs.push(baby);
+            this.breedCd = 30; partner.breedCd = 30;
+            this.loveTimer = 0; partner.loveTimer = 0;
+            if (game.onBabyBorn) game.onBabyBorn(baby);
+          }
+        } else {
+          // Ingen partner i nærheden: vandr roligt mens kærligheden varer
+          this.wanderTimer -= dt;
+          if (this.wanderTimer <= 0) { this.wanderTimer = 2 + Math.random() * 3; this.yaw = Math.random() * Math.PI * 2; this.idle = Math.random() < 0.3; }
+          const speed = this.idle ? 0 : this.def.speed * 0.6;
+          this.vel[0] = Math.sin(this.yaw) * speed;
+          this.vel[2] = -Math.cos(this.yaw) * speed;
+        }
+      } else if (this.fleeTimer > 0) {
         // Flygter væk fra spilleren efter at være ramt (som i MC)
         this.fleeTimer -= dt;
         const dx = this.pos[0] - player.pos[0], dz = this.pos[2] - player.pos[2];
@@ -642,6 +702,44 @@ export class Mob {
         this.vel[0] = Math.sin(this.yaw) * speed;
         this.vel[2] = -Math.cos(this.yaw) * speed;
       }
+    } else if (this.type === 'dragon') {
+      // Ender-drage: cirkler om spilleren og dykker til angreb (M4b)
+      const dx = player.pos[0] - this.pos[0], dz = player.pos[2] - this.pos[2];
+      const dist = Math.hypot(dx, dz);
+      this.swoopTimer = (this.swoopTimer ?? (5 + Math.random() * 3)) - dt;
+      this.swoopState = this.swoopState || 'circle';
+      this.circleAngle = (this.circleAngle ?? Math.random() * Math.PI * 2) + dt * 0.5;
+      if (this.swoopState === 'circle') {
+        const tx = player.pos[0] + Math.cos(this.circleAngle) * 18;
+        const tz = player.pos[2] + Math.sin(this.circleAngle) * 18;
+        const ty = player.pos[1] + 8;
+        const ddx = tx - this.pos[0], ddy = ty - this.pos[1], ddz = tz - this.pos[2];
+        const dl = Math.hypot(ddx, ddy, ddz) || 1;
+        this.vel[0] = ddx / dl * this.def.speed;
+        this.vel[1] = ddy / dl * this.def.speed;
+        this.vel[2] = ddz / dl * this.def.speed;
+        this.yaw = Math.atan2(this.vel[0], -this.vel[2]);
+        if (this.swoopTimer <= 0 && dist < 30) { this.swoopState = 'dive'; this.swoopTimer = 2.5; }
+      } else if (this.swoopState === 'dive') {
+        const ddx = player.pos[0] - this.pos[0], ddy = (player.pos[1] + 1) - this.pos[1], ddz = player.pos[2] - this.pos[2];
+        const dl = Math.hypot(ddx, ddy, ddz) || 1;
+        this.vel[0] = ddx / dl * this.def.speed * 1.6;
+        this.vel[1] = ddy / dl * this.def.speed * 1.6;
+        this.vel[2] = ddz / dl * this.def.speed * 1.6;
+        this.yaw = Math.atan2(this.vel[0], -this.vel[2]);
+        if (dist < 3.5 && this.attackCd <= 0 && Math.abs(player.pos[1] + 1 - this.pos[1]) < 3) {
+          this.attackCd = 1.5;
+          player.damage(8, 'dragon');
+          player.vel[1] = Math.max(player.vel[1], 6);
+          if (game.sfx && game.sfx.mobSound) game.sfx.mobSound('hurt', 'dragon');
+        }
+        if (this.swoopTimer <= 0 || dist < 2.5) { this.swoopState = 'climb'; this.swoopTimer = 3; }
+      } else {
+        const ty = player.pos[1] + 10;
+        this.vel[1] = Math.max(-2, Math.min(4, (ty - this.pos[1]) * 1.5));
+        this.vel[0] *= 0.95; this.vel[2] *= 0.95;
+        if (this.swoopTimer <= 0) { this.swoopState = 'circle'; this.swoopTimer = 6 + Math.random() * 4; }
+      }
     } else {
       // Zombie: brænder i dagslys
       if (day > 0.55) {
@@ -878,6 +976,7 @@ export class MobManager {
       }
     } else if (dim === 'end') {
       if (enderCount < 6) candidates.push(['enderman', 5]);
+      if (!game.dragonDefeated && !this.mobs.some(m => m.type === 'dragon' && !m.dead)) candidates.push(['dragon', 2]);
     } else if (dim === 'nether') {
       if (magmaCount < 4) candidates.push(['magma', 5]);
       if (zpiglinCount < 4) candidates.push(['zombified_piglin', 4]);
@@ -890,6 +989,15 @@ export class MobManager {
     let roll = Math.random() * total;
     let type = candidates[0][0];
     for (const [t, w] of candidates) { roll -= w; if (roll <= 0) { type = t; break; } }
+
+    // Dragen spawner i luften — spring over overflade-søgningen
+    if (type === 'dragon') {
+      const ang = Math.random() * Math.PI * 2;
+      this.mobs.push(new Mob('dragon',
+        player.pos[0] + Math.cos(ang) * 22, player.pos[1] + 10, player.pos[2] + Math.sin(ang) * 22));
+      if (game.onDragonSpawn) game.onDragonSpawn();
+      return;
+    }
 
     for (let attempt = 0; attempt < 10; attempt++) {
       const ang = Math.random() * Math.PI * 2;

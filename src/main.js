@@ -73,6 +73,7 @@ class Game {
     this.baseSeed = 0;
     this.dim = 'overworld';
     this.dimPositions = {};
+    this.dragonDefeated = false; // M4b: dragen respawner ikke efter nederlag
     this.pendingEdits = null;
     this.craft = { grid: new Array(9).fill(null), result: null };
     this.invCraft = { grid: new Array(4).fill(null), result: null };
@@ -622,6 +623,11 @@ class Game {
         this.inventory.addItem(dropId, count);
         this.sfx.pickup();
       }
+      // Bonus: hvede fra græs (bruges til avl)
+      if (id === B.GRASS && Math.random() < 0.25) {
+        this.inventory.addItem(I.WHEAT, 1);
+        this.ui.toastMsg('+ Hvede');
+      }
       this.useToolDurability(false);
       if (usedShears) this.slideDur(heldStack);
       this.ui.refreshHotbar();
@@ -776,6 +782,24 @@ class Game {
         this.ui.toastMsg('Ulven accepterede ikke benet — prøv igen');
         wolf.hostileTimer = 6;
       }
+      return;
+    }
+    // Avl: højreklik et dyr med hvede -> kærlighedstilstand (M4a)
+    if (this.targetMob && heldDef && heldDef.id === I.WHEAT &&
+        this.targetMob.def.breedItem === I.WHEAT && !this.targetMob.isBaby) {
+      const mob = this.targetMob;
+      if (mob.breedCd > 0) {
+        this.ui.toastMsg(mob.def.name + ' er ikke klar endnu');
+        return;
+      }
+      this.inventory.consumeSelected();
+      this.player.swing = 1;
+      mob.loveTimer = 30; // søger partner i 30 sekunder
+      this.sfx.pickup();
+      this.ui.toastMsg(mob.def.name + ' elsker hvede! Find en mage til den');
+      if (this.renderer) this.renderer.spawnBreakParticles(
+        mob.pos[0], mob.pos[1] + mob.def.height + 0.4, mob.pos[2], B.REDSTONE_BLOCK, 8);
+      this.ui.refreshHotbar();
       return;
     }
     // Interaktion med blok foran (ovn, crafting-bord, håndtag, portal...) har prioritet
@@ -975,7 +999,29 @@ class Game {
     this.sfx.dig('stone');
   }
 
+  // Kaldt når Ender-dragen spawner (M4b)
+  onDragonSpawn() {
+    this.ui.toastMsg('Ender-dragen er vågnet!');
+    if (this.sfx && this.sfx.mobSound) this.sfx.mobSound('death', 'dragon');
+  }
+
+  // Kaldt når to dyr parrer sig og får en baby (M4a)
+  onBabyBorn(baby) {
+    this.sfx.pickup();
+    this.sfx.mobSound('idle', baby.type);
+    this.ui.toastMsg('En baby ' + baby.def.name.toLowerCase() + ' er født!');
+    if (this.renderer) this.renderer.spawnBreakParticles(
+      baby.pos[0], baby.pos[1] + 0.8, baby.pos[2], B.REDSTONE_BLOCK, 12);
+  }
+
   onMobDeath(mob) {
+    // Ender-dragen: stor eksplosion, nederlag registreres (M4b)
+    if (mob.type === 'dragon') {
+      this.dragonDefeated = true;
+      this.explode(mob.pos[0], mob.pos[1] + 1, mob.pos[2], 4);
+      this.ui.toastMsg('Ender-dragen er besejret!');
+      if (this.ui.updateBossBar) this.ui.updateBossBar(null);
+    }
     if (this.renderer) {
       const tileIdx = this.atlas.tileIndex[mob.def.parts[0].tile] ?? 0;
       this.renderer.spawnTileParticles(
@@ -1824,6 +1870,11 @@ class Game {
       } else this.lavaTimer = 0;
 
       if (this.mobs) this.mobs.update(dt, this);
+      // Boss-helbredsbar for Ender-dragen (M4b)
+      if (this.ui.updateBossBar) {
+        const dragon = this.mobs ? this.mobs.mobs.find(m => m.type === 'dragon' && !m.dead) : null;
+        this.ui.updateBossBar(dragon || null);
+      }
       this.updateTargeting(dt);
       this.updatePortal(dt);
 

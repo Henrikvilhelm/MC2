@@ -16,7 +16,7 @@ export const I = {
   STRING: 137, FEATHER: 138, LEATHER: 139, ARROW: 140, BOW: 141,
   GOLDEN_APPLE: 142, SNOWBALL: 143, CLOCK: 144, COMPASS: 145, SHEARS: 146,
   BONE: 164, SLIMEBALL: 165,
-  BLAZE_ROD: 183, GHAST_TEAR: 184, GOLD_NUGGET: 185,
+  BLAZE_ROD: 183, GHAST_TEAR: 184, GOLD_NUGGET: 185, WHEAT: 186,
 };
 
 export const TIERS = {
@@ -73,6 +73,7 @@ def(I.SLIMEBALL, 'Slimeball', { icon: 'slimeball' });
 def(I.BLAZE_ROD, 'Blaze-stang', { icon: 'blazerod' });
 def(I.GHAST_TEAR, 'Ghast-tåre', { icon: 'ghasttear' });
 def(I.GOLD_NUGGET, 'Guldklump', { icon: 'nugget' });
+def(I.WHEAT, 'Hvede', { icon: 'wheat' });
 
 // Maks-holdbarhed for et værktøjs-item (0 hvis ikke værktøj)
 export function toolMaxDur(id) {
@@ -128,7 +129,7 @@ export const CREATIVE_ITEMS = [
   I.STRING, I.FEATHER, I.LEATHER, I.ARROW, I.BOW, I.GOLDEN_APPLE,
   I.SNOWBALL, I.CLOCK, I.COMPASS, I.SHEARS,
   I.BONE, I.SLIMEBALL,
-  I.BLAZE_ROD, I.GHAST_TEAR, I.GOLD_NUGGET,
+  I.BLAZE_ROD, I.GHAST_TEAR, I.GOLD_NUGGET, I.WHEAT,
 ];
 
 // ---- Spawn-æg (creative): højreklik spawner mobben ----
@@ -313,6 +314,15 @@ export function drawItemIcon(canvas, itemDef) {
     case 'nugget':
       R(5, 5, 6, 5, '#f5d040'); R(6, 4, 4, 1, '#f5d040'); R(6, 10, 4, 1, '#d8b030');
       R(6, 6, 2, 2, '#fff0a0'); R(9, 8, 1, 1, '#c8a020');
+      break;
+    case 'wheat':
+      for (let i = 0; i < 3; i++) {
+        const x = 4 + i * 3;
+        R(x, 3, 1.4, 10, i % 2 ? '#d8b040' : '#c8a030');
+        R(x - 1, 4, 1.4, 2, '#e8c860'); R(x + 1.4, 6, 1.4, 2, '#e8c860');
+        R(x - 1, 8, 1.4, 2, '#e8c860'); R(x + 1.4, 10, 1.4, 2, '#e8c860');
+        R(x, 2, 1.4, 2, '#f0d878');
+      }
       break;
     default:
       R(5, 5, 6, 6, '#999');
