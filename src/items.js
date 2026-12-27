@@ -40,6 +40,8 @@ export const I = {
   POTION_POISON_EXTENDED: 329, POTION_REGENERATION_EXTENDED: 330,
   POTION_HEALING_ENHANCED: 331, POTION_SWIFTNESS_ENHANCED: 332,
   POTION_POISON_ENHANCED: 333, POTION_REGENERATION_ENHANCED: 334,
+  FISHING_ROD: 335, RAW_COD: 336, COOKED_COD: 337, RAW_SALMON: 338, COOKED_SALMON: 339,
+  TROPICAL_FISH: 340, PUFFERFISH: 341, INK_SAC: 342, SADDLE: 343, NAME_TAG: 344,
 };
 
 export const TIERS = {
@@ -124,6 +126,16 @@ def(I.PUMPKIN_PIE, 'Græskartærte', { icon: 'pie', food: { hunger: 8 } });
 def(I.POISONOUS_POTATO, 'Giftig kartoffel', { icon: 'poisonous_potato', food: { hunger: 2, poisonChance: 0.6 } });
 def(I.BOWL, 'Skål', { icon: 'bowl' });
 def(I.EGG, 'Æg', { icon: 'egg', stack: 16 });
+def(I.FISHING_ROD, 'Fiskestang', { icon: 'fishing_rod', stack: 1, repairItem: I.STICK, tool: { kind: 'fishing_rod', durability: 64 } });
+def(I.RAW_COD, 'Rå torsk', { icon: 'fish', color: '#c8a86a', food: { hunger: 2 } });
+def(I.COOKED_COD, 'Stegt torsk', { icon: 'fish', color: '#e8d8b0', food: { hunger: 5 } });
+def(I.RAW_SALMON, 'Rå laks', { icon: 'fish', color: '#d87a6a', food: { hunger: 2 } });
+def(I.COOKED_SALMON, 'Stegt laks', { icon: 'fish', color: '#e8a080', food: { hunger: 6 } });
+def(I.TROPICAL_FISH, 'Tropisk fisk', { icon: 'tropical_fish', food: { hunger: 1 } });
+def(I.PUFFERFISH, 'Kuglefisk', { icon: 'pufferfish', food: { hunger: 1, poisonChance: 1, poisonDuration: 240 } });
+def(I.INK_SAC, 'Blæksæk', { icon: 'ink_sac' });
+def(I.SADDLE, 'Sadel', { icon: 'saddle', stack: 1 });
+def(I.NAME_TAG, 'Navneskilt', { icon: 'name_tag', stack: 1 });
 // ---- Brygning ----
 def(I.GLASS_BOTTLE, 'Glasflaske', { icon: 'glass_bottle' });
 def(I.WATER_BOTTLE, 'Vandflaske', { icon: 'potion', color: '#3a6fd8', stack: 1 });
@@ -271,6 +283,8 @@ export const CREATIVE_ITEMS = [
   I.BREAD, I.CARROT, I.POTATO, I.BAKED_POTATO,
   I.BEETROOT_SEEDS, I.BEETROOT, I.BEETROOT_SOUP, I.MELON_SEEDS, I.PUMPKIN_SEEDS,
   I.PUMPKIN_PIE, I.POISONOUS_POTATO, I.BOWL, I.EGG,
+  I.FISHING_ROD, I.RAW_COD, I.COOKED_COD, I.RAW_SALMON, I.COOKED_SALMON,
+  I.TROPICAL_FISH, I.PUFFERFISH, I.INK_SAC, I.SADDLE, I.NAME_TAG,
   I.GLASS_BOTTLE, I.WATER_BOTTLE, I.BLAZE_POWDER, I.NETHER_WART,
   I.AWKWARD_POTION, I.POTION_HEALING, I.POTION_SWIFTNESS, I.POTION_FIRE_RESISTANCE,
   I.POTION_POISON, I.POTION_REGENERATION,
@@ -574,6 +588,33 @@ export function drawItemIcon(canvas, itemDef) {
       break;
     case 'egg':
       R(6, 3, 4, 2, '#f0f0e8'); R(4, 5, 8, 7, '#f8f8f0'); R(5, 12, 6, 2, '#d8d8d0'); R(6, 5, 2, 3, '#ffffff');
+      break;
+    case 'fishing_rod':
+      for (let i = 0; i < 10; i++) R(3 + i * 0.9, 13 - i, 1.4, 1.4, '#8a6236');
+      R(12, 2, 1, 8, '#d8d8d0'); R(12, 9, 2, 2, '#c83a3a'); R(13, 11, 1, 2, '#e8e8e8');
+      break;
+    case 'fish': {
+      const col = d.color || '#c8a86a';
+      R(3, 6, 9, 5, col); R(11, 4, 3, 3, shade(col, -20)); R(11, 10, 3, 3, shade(col, -20));
+      R(2, 8, 2, 2, shade(col, 25)); R(5, 7, 1, 1, '#202020'); R(6, 10, 5, 1, shade(col, -30));
+      break;
+    }
+    case 'tropical_fish':
+      R(3, 5, 9, 7, '#e8c84a'); R(11, 3, 3, 4, '#e86a3a'); R(11, 10, 3, 4, '#3a8ad8');
+      R(5, 4, 2, 9, '#f0f0e8'); R(8, 5, 2, 7, '#e85a7a'); R(5, 7, 1, 1, '#202020');
+      break;
+    case 'pufferfish':
+      R(5, 4, 6, 9, '#c8b85a'); R(3, 6, 10, 5, '#d8c86a'); R(6, 2, 2, 2, '#8a7a3a'); R(10, 2, 2, 2, '#8a7a3a');
+      R(3, 4, 2, 2, '#8a7a3a'); R(12, 11, 2, 2, '#8a7a3a'); R(6, 6, 1, 1, '#202020'); R(10, 6, 1, 1, '#202020');
+      break;
+    case 'ink_sac':
+      R(5, 4, 6, 9, '#282838'); R(4, 6, 8, 5, '#383848'); R(6, 3, 4, 2, '#505060'); R(7, 12, 2, 2, '#181820');
+      break;
+    case 'saddle':
+      R(4, 4, 8, 4, '#8a4a2a'); R(3, 7, 3, 6, '#6a341e'); R(10, 7, 3, 6, '#6a341e'); R(6, 7, 4, 3, '#b86a3a'); R(5, 12, 2, 2, '#d8d8d0'); R(10, 12, 2, 2, '#d8d8d0');
+      break;
+    case 'name_tag':
+      R(3, 5, 10, 7, '#e8e0c8'); R(4, 6, 8, 1, '#f8f8f0'); R(5, 8, 6, 1, '#8a8a8a'); R(5, 10, 4, 1, '#8a8a8a'); R(11, 3, 2, 3, '#c8c8c8');
       break;
     case 'glass_bottle':
       R(6, 2, 4, 2, '#c8c8c8'); R(5, 4, 6, 2, '#e8f4ff');

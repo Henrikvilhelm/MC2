@@ -159,6 +159,7 @@ shaped(['M.M', '.M.'], { M: B.PLANKS }, I.BOWL, 4);
 shapeless([I.BOWL, I.BEETROOT, I.BEETROOT], I.BEETROOT_SOUP, 1);
 shapeless([B.PUMPKIN, I.EGG, I.SUGAR], I.PUMPKIN_PIE, 1);
 shaped(['DD', 'DD'], { D: I.GLOWSTONE_DUST }, B.GLOWSTONE);
+shaped(['..S', '.SL', 'S.L'], { S: I.STICK, L: I.STRING }, I.FISHING_ROD);
 
 // ---- Smelting (ovn) ----
 // SMELTING[inputId] = { result, count } · FUELS[id] = brændetid i sekunder
@@ -176,6 +177,8 @@ export const SMELTING = {
   [I.RAW_CHICKEN]: { result: I.COOKED_CHICKEN, count: 1 },
   [I.RAW_MUTTON]: { result: I.COOKED_MUTTON, count: 1 },
   [I.POTATO]: { result: I.BAKED_POTATO, count: 1 },
+  [I.RAW_COD]: { result: I.COOKED_COD, count: 1 },
+  [I.RAW_SALMON]: { result: I.COOKED_SALMON, count: 1 },
   [I.ROTTEN_FLESH]: { result: I.LEATHER, count: 1 },
 };
 

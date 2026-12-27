@@ -18,6 +18,7 @@ import { getItemDef, isPlaceableBlock, I, TIER_ORDER, CREATIVE_ITEMS, toolMaxDur
 import { matchRecipe, consumeGrid, patternCells, RECIPES } from './recipes.js';
 import { tickFurnace, createFurnaceState, isSmeltable, isFuel } from './furnace.js';
 import { detectPortalFrame, detectEndPortalFrame } from './portal.js';
+import { randomFishingDelay, rollFishingLoot, canFishAt } from './fishing.js';
 import { directionFromLook, isDirectionalComponent, prepareComponent, toggleComparator } from './redstone.js';
 import {
   cropInfo, cropDrops, cropStageId, cropGrowthChance, zombieCropDrop,
@@ -114,6 +115,7 @@ class Game {
     this.weatherDrops = null;
     this._weatherDrawn = false;
     this.pendingTasks = [];
+    this.fishing = null;
     this.portalTimer = 0;
     this.travelCooldown = 0;
     this.lavaTimer = 0;
@@ -239,6 +241,7 @@ class Game {
     };
     this.weatherDrops = null;
     this.pendingTasks = [];
+    this.fishing = null;
     this.portalTimer = 0;
     this.travelCooldown = 0;
     this.lavaTimer = 0;
@@ -960,7 +963,7 @@ class Game {
     const def = getItemDef(stack.id);
     if (!def.tool) return;
     const kind = def.tool.kind;
-    const mining = kind === 'pickaxe' || kind === 'axe' || kind === 'shovel';
+    const mining = ['pickaxe', 'axe', 'shovel', 'bow', 'fishing_rod'].includes(kind);
     if (isSword ? !['sword', 'axe'].includes(kind) : !mining) return;
     if (!rollDurability(stack)) { this.ui.refreshHotbar(); return; }
     stack.dur--;
@@ -1113,6 +1116,75 @@ class Game {
     return true;
   }
 
+  findFishingWater() {
+    if (!this.world || !this.player) return null;
+    const eye = this.player.getEye(), dir = this.player.getLookDir();
+    for (let t = 1; t <= 32; t += 0.5) {
+      const x = Math.floor(eye[0] + dir[0] * t), y = Math.floor(eye[1] + dir[1] * t), z = Math.floor(eye[2] + dir[2] * t);
+      if (canFishAt(this.world, x, y, z)) {
+        let openWater = true;
+        for (let dx = -2; dx <= 2 && openWater; dx++) for (let dz = -2; dz <= 2; dz++) {
+          if (this.world.getBlock(x + dx, y, z + dz) !== B.WATER) { openWater = false; break; }
+        }
+        return { x, y, z, openWater };
+      }
+      const id = this.world.getBlock(x, y, z);
+      if (id && BLOCKS[id].solid && !BLOCKS[id].liquid) break;
+    }
+    return null;
+  }
+
+  useFishingRod(held) {
+    if (this.fishing) {
+      const active = this.fishing;
+      if (active.state === 'bite' && this.elapsed <= active.expires) {
+        const loot = rollFishingLoot();
+        const stack = { id: loot.id, count: loot.count, ...(loot.ench ? { ench: loot.ench } : {}) };
+        if (!this.inventory.canAddStacks([stack])) {
+          this.ui.toastMsg('Inventory fuld — frigør plads til fangsten');
+          return;
+        }
+        this.inventory.addItem(loot.id, loot.count, false, null, loot.ench ? { ench: loot.ench } : null);
+        this.fishing = null;
+        this.slideDur(held);
+        this.sfx.pickup();
+        this.ui.toastMsg(`Fangst (${loot.category}): + ${getItemDef(loot.id).name}`);
+        this.ui.refreshHotbar();
+      } else {
+        this.fishing = null;
+        this.ui.toastMsg('Fiskeriet afbrudt');
+      }
+      this.player.swing = 1;
+      return;
+    }
+    const spot = this.findFishingWater();
+    if (!spot) {
+      this.ui.toastMsg('Sig mod vand for at kaste fiskestangen');
+      return;
+    }
+    this.fishing = {
+      state: 'waiting', x: spot.x, y: spot.y, z: spot.z,
+      biteAt: this.elapsed + randomFishingDelay(Math.random, spot.openWater), expires: 0,
+    };
+    this.sfx.splash();
+    this.player.swing = 1;
+  }
+
+  tickFishing() {
+    const active = this.fishing;
+    if (!active) return;
+    if (active.state === 'waiting' && this.elapsed >= active.biteAt) {
+      active.state = 'bite';
+      active.expires = this.elapsed + 1.2;
+      this.sfx.splash();
+      if (this.renderer) this.renderer.spawnBreakParticles(active.x + 0.5, active.y + 1, active.z + 0.5, B.WATER, 8);
+      this.ui.toastMsg('Bid! Højreklik nu for at hale fisken ind');
+    } else if (active.state === 'bite' && this.elapsed > active.expires) {
+      this.fishing = null;
+      this.ui.toastMsg('Fisken slap væk');
+    }
+  }
+
   onRightClick() {
     const hit = this.target;
     const held = this.inventory ? this.inventory.selectedItem() : null;
@@ -1196,13 +1268,17 @@ class Game {
       } else this.inventory.consumeSelected();
       this.player.eat(heldDef.food.hunger, heldDef.food.heal || 0);
       if (heldDef.food.poisonChance && Math.random() < heldDef.food.poisonChance) {
-        this.player.applyEffect('poison', 4, 0);
+        this.player.applyEffect('poison', heldDef.food.poisonDuration || 4, 0);
         this.ui.refreshEffects();
       }
       this.sfx.eat();
       this.player.swing = 1;
       this.ui.refreshHotbar();
       this.ui.refreshHunger();
+      return;
+    }
+    if (heldDef && heldDef.tool && heldDef.tool.kind === 'fishing_rod' && !this.targetMob) {
+      this.useFishingRod(held);
       return;
     }
     // Bue: højreklik skyder en pil (kræver pile i inventory)
@@ -2791,6 +2867,7 @@ class Game {
     if (this.world && this.player) this.tickHoppers(dt);
     if (this.world && this.player) this.tickFarming(dt);
     if (this.world && this.player) this.updateProjectiles(dt);
+    if (this.world && this.player) this.tickFishing();
     if (this.player) this.tickWeather(dt);
 
     if (this.renderer) this.renderer.updateParticles(dt, this.world);

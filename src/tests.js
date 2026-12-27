@@ -26,6 +26,7 @@ import { saveGame, loadGame, weatherFromSave, stackToSave, stackFromSave } from 
 import {
   BREW_TIME, BREWING_SLOTS, brewedPotion, brewingRecipeKey, createBrewingState, tickBrewing,
 } from './brewing.js';
+import { randomFishingDelay, rollFishingLoot, canFishAt } from './fishing.js';
 import {
   xpForLevel, xpProgress, getEnchantOffers, countBookshelves, sharpnessBonus,
   efficiencyMultiplier, rollDurability, armorStats, reduceIncomingDamage, anvilQuote,
@@ -1008,6 +1009,58 @@ export function runTests(game) {
     assert(falling.onGround && falling.health === 20, 'honey skal fjerne faldskade');
   });
 
+  test('Fishing: loot-tabeller, ventetid, items og smelting', () => {
+    approx(randomFishingDelay(() => 0, true), 5, 1e-9, 'minimum fishing delay');
+    approx(randomFishingDelay(() => 1, true), 20, 1e-9, 'open water delay');
+    approx(randomFishingDelay(() => 1, false), 30, 1e-9, 'closed water delay');
+    const seq = values => { let i = 0; return () => values[Math.min(i++, values.length - 1)]; };
+    assert(rollFishingLoot(seq([0, 0])).id === I.RAW_COD, 'fisketabellen skal kunne give rå torsk');
+    const junk = rollFishingLoot(seq([0.9, 0]));
+    assert(junk.category === 'junk' && junk.id === I.BOWL, 'junk-tabellen skal kunne give en skål');
+    const treasure = rollFishingLoot(seq([0.99, 0.99, 0]));
+    assert(treasure.category === 'treasure' && treasure.id === I.ENCHANTED_BOOK && treasure.ench.protection === 1, 'treasure skal kunne give en fortryllet bog');
+    const w = flatMobWorld(3050);
+    w.setBlockRaw(5, 40, 5, B.WATER);
+    assert(canFishAt(w, 5, 40, 5), 'vand med luft over skal kunne fiskes i');
+    w.setBlockRaw(5, 41, 5, B.STONE);
+    assert(!canFishAt(w, 5, 40, 5), 'blokeret vandoverflade må ikke bruges');
+    const P = id => ({ id, count: 1 });
+    const rod = [null, null, P(I.STICK), null, P(I.STICK), P(I.STRING), P(I.STICK), null, P(I.STRING)];
+    assert(matchRecipe(rod, 3)?.result === I.FISHING_ROD, 'fiskestang-opskrift');
+    assert(SMELTING[I.RAW_COD].result === I.COOKED_COD && SMELTING[I.RAW_SALMON].result === I.COOKED_SALMON, 'fisk skal kunne steges');
+    assert(toolMaxDur(I.FISHING_ROD) === 64 && getItemDef(I.PUFFERFISH).food.poisonDuration === 240, 'fiskestang-holdbarhed og kuglefisk-gift');
+  });
+
+  test('Fishing: kast, bid, fangst, afbrydelse og fuld inventory', () => {
+    const keys = ['world', 'player', 'inventory', 'fishing', 'elapsed', 'ui', 'sfx', 'renderer', 'findFishingWater'], saved = {};
+    for (const k of keys) saved[k] = game[k];
+    const random = Math.random;
+    try {
+      const w = flatMobWorld(3051), p = new Player(w), inv = new Inventory('survival');
+      p.mode = 'survival'; inv.hotbar[0] = { id: I.FISHING_ROD, count: 1, dur: 64 }; inv.selected = 0;
+      game.world = w; game.player = p; game.inventory = inv; game.fishing = null; game.elapsed = 0; game.renderer = null;
+      game.ui = { toastMsg() {}, refreshHotbar() {} }; game.sfx = { splash() {}, pickup() {} };
+      game.findFishingWater = () => ({ x: 5, y: 40, z: 5, openWater: true });
+      Math.random = () => 0;
+      const rod = inv.selectedItem();
+      game.useFishingRod(rod);
+      assert(game.fishing && game.fishing.state === 'waiting' && game.fishing.biteAt === 5, 'kast skal starte en ventetid');
+      game.elapsed = 5; game.tickFishing();
+      assert(game.fishing.state === 'bite' && game.fishing.expires === 6.2, 'bid skal have et 1,2 sekunds vindue');
+      game.useFishingRod(rod);
+      assert(!game.fishing && inv.countItem(I.RAW_COD) === 1 && rod.dur === 63, 'fangst skal give loot og slides på stangen');
+      game.elapsed = 6; game.useFishingRod(rod); game.useFishingRod(rod);
+      assert(!game.fishing && rod.dur === 63 && inv.countItem(I.RAW_COD) === 1, 'tidlig hjemhaling skal afbryde uden loot eller durability');
+      for (let i = 1; i < inv.hotbar.length; i++) inv.hotbar[i] = { id: B.STONE, count: 64 };
+      for (let i = 0; i < inv.storage.length; i++) inv.storage[i] = { id: B.STONE, count: 64 };
+      game.fishing = { state: 'bite', expires: 99 }; game.elapsed = 6; game.useFishingRod(rod);
+      assert(game.fishing && game.fishing.state === 'bite' && rod.dur === 63, 'fuld inventory må ikke slette fangsten eller stangens holdbarhed');
+    } finally {
+      Math.random = random;
+      for (const k of keys) game[k] = saved[k];
+    }
+  });
+
   // ---- Brygning ----
   test('Brygning: registry, opskrifter og item-specifikke stacks', () => {
     assert(B.BREWING_STAND === 231 && B.NETHER_WART === 234, 'brewing-blok-ID-er');
@@ -1850,7 +1903,7 @@ export function runTests(game) {
 
   test('Enchanting: registry, opskrifter, tilbud og 15-bookshelf-cap', () => {
     assert(B.ENCHANTING_TABLE === 235 && B.IRON_BLOCK === 239 && I.LAPIS_LAZULI === 270 && I.LEATHER_BOOTS === 275, 'nye ID-er');
-    assert(RECIPES.length === 127, '104 gamle + 23 nye opskrifter: ' + RECIPES.length);
+    assert(RECIPES.length === 128, '104 gamle + 24 nye opskrifter: ' + RECIPES.length);
     for (const id of [B.ENCHANTING_TABLE, B.ANVIL, B.LAPIS_ORE, B.LAPIS_BLOCK, B.IRON_BLOCK])
       assert(BLOCKS[id] && tileIndex[BLOCKS[id].tiles.top] !== undefined, 'mangler tekstur: ' + id);
     const P = id => ({ id, count: 1 });
@@ -2492,12 +2545,12 @@ export function runTests(game) {
     const P = id => ({ id, count: 1 }), G = P(B.GLASS);
     const recipe = [G, G, G, G, P(I.EYE_OF_ENDER), G, G, P(I.GHAST_TEAR), G];
     assert(matchRecipe(recipe, 3)?.result === B.END_CRYSTAL, 'end-crystal-opskrift');
-    assert(RECIPES.length === 127, 'structure-opskriftstæller');
+    assert(RECIPES.length === 128, 'structure-opskriftstæller');
     // Gamle saves gemmer unlocked som indekser. Den nye opskrift skal derfor
     // ligge sidst, så v4/v5-saves ikke pludselig låser andre opskrifter op.
     assert(RECIPES[76]?.result === B.DIORITE && RECIPES[77]?.result === B.ANDESITE &&
       RECIPES[102]?.result === I.MAGMA_CREAM && RECIPES[103]?.result === B.END_CRYSTAL &&
-      RECIPES[115]?.result === I.DIAMOND_BOOTS && RECIPES[125]?.result === I.PUMPKIN_PIE && RECIPES[126]?.result === B.GLOWSTONE,
+      RECIPES[115]?.result === I.DIAMOND_BOOTS && RECIPES[125]?.result === I.PUMPKIN_PIE && RECIPES[126]?.result === B.GLOWSTONE && RECIPES[127]?.result === I.FISHING_ROD,
       'nye opskrifter må ikke forskubbe gamle unlocked-indekser');
   });
 
