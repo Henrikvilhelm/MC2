@@ -3,8 +3,8 @@
 
 import { vec3, clamp, smoothstep, lerp } from './math.js';
 import { buildAtlas } from './textures.js';
-import { BLOCKS, B } from './blocks.js';
-import { World, createContainer } from './world.js';
+import { BLOCKS, B, isRepeater, repeaterId } from './blocks.js';
+import { World, createContainer, CONTAINER_SIZES } from './world.js';
 import { Player } from './player.js';
 import { Inventory } from './inventory.js';
 import { Renderer } from './renderer.js';
@@ -441,12 +441,12 @@ class Game {
       else if (e.code === 'KeyE') {
         if (this.state === 'crafting') this.closeCrafting();
         else if (this.state === 'furnace') this.closeFurnace();
-        else if (this.state === 'chest') this.closeChest();
+        else if (this.state === 'chest' || this.state === 'crafter' || this.state === 'hopper') this.closeContainerUI();
         else this.toggleInventory();
       }
       else if (e.code === 'Escape' && this.state === 'crafting') { this.closeCrafting(); }
       else if (e.code === 'Escape' && this.state === 'furnace') { this.closeFurnace(); }
-      else if (e.code === 'Escape' && this.state === 'chest') { this.closeChest(); }
+      else if (e.code === 'Escape' && (this.state === 'chest' || this.state === 'crafter' || this.state === 'hopper')) { this.closeContainerUI(); }
       else if (e.code === 'KeyF' && this.state === 'playing' && this.player && this.player.mode === 'creative') {
         this.player.flying = !this.player.flying;
         this.player.vel[1] = 0;
@@ -601,7 +601,7 @@ class Game {
     const info = this.player.mode === 'survival' ? this.breakInfo(def) : { canDrop: false };
     // Tøm ovnen (input/brændsel/output) før den fjernes
     if (id === B.FURNACE || id === B.FURNACE_LIT) this.spillFurnace(hit.x, hit.y, hit.z);
-    if (id === B.CHEST) this.spillContainer(hit.x, hit.y, hit.z);
+    if (CONTAINER_SIZES[id]) this.spillContainer(hit.x, hit.y, hit.z);
     this.world.setBlock(hit.x, hit.y, hit.z, 0);
     if (this.renderer) this.renderer.spawnBreakParticles(hit.x, hit.y, hit.z, id, 16);
     this.sfx.breakBlock(materialOf(id, BLOCKS));
@@ -681,7 +681,7 @@ class Game {
             if (id === B.FURNACE || id === B.FURNACE_LIT) {
               w.furnaces.delete(World.posKey(wx, wy, wz));
             }
-            if (id === B.CHEST) w.containers.delete(World.posKey(wx, wy, wz));
+            if (CONTAINER_SIZES[id]) w.containers.delete(World.posKey(wx, wy, wz));
             if (id === B.TNT || id === B.TNT_LIT) {
               // Kædereaktion!
               w.setBlock(wx, wy, wz, 0);
@@ -779,6 +779,12 @@ class Game {
         return true;
       case 'chest':
         this.openChest(hit);
+        return true;
+      case 'crafter':
+        this.openContainerUI(hit, 'crafter');
+        return true;
+      case 'hopper':
+        this.openContainerUI(hit, 'hopper');
         return true;
       case 'trapdoor': {
         const newId = hit.id === B.TRAPDOOR_CLOSED ? B.TRAPDOOR_OPEN : B.TRAPDOOR_CLOSED;
@@ -883,12 +889,20 @@ class Game {
     }
     // Cross/wire-blokke kræver fast støtte nedenunder
     if (def.needsSupport && !BLOCKS[this.world.getBlock(px, py - 1, pz)].solid) return;
-    if (this.world.setBlock(px, py, pz, item.id)) {
+    // Repeatere placeres med output rettet væk fra spilleren
+    let placeId = item.id;
+    if (isRepeater(item.id)) {
+      const look = this.player.getLookDir();
+      const dir = Math.abs(look[0]) > Math.abs(look[2])
+        ? [Math.sign(look[0]) || 1, 0] : [0, Math.sign(look[2]) || 1];
+      placeId = repeaterId(dir, false);
+    }
+    if (this.world.setBlock(px, py, pz, placeId)) {
       if (item.id === B.FURNACE) {
         this.world.furnaces.set(World.posKey(px, py, pz), createFurnaceState());
       }
-      if (item.id === B.CHEST) {
-        this.world.containers.set(World.posKey(px, py, pz), createContainer(item.id));
+      if (CONTAINER_SIZES[placeId]) {
+        this.world.containers.set(World.posKey(px, py, pz), createContainer(placeId));
       }
       this.inventory.consumeSelected();
       this.sfx.place();
@@ -1141,23 +1155,30 @@ class Game {
     this.requestLock();
   }
 
-  openChest(hit) {
+  openChest(hit) { this.openContainerUI(hit, 'chest'); }
+
+  openContainerUI(hit, kind) {
     if (this.state !== 'playing') return;
-    this.state = 'chest';
+    this.state = kind; // 'chest' | 'crafter' | 'hopper'
     this.chestOpen = World.posKey(hit.x, hit.y, hit.z);
     this.keys = {};
     this.mouseLeft = false;
     this.mouseRight = false;
     if (document.pointerLockElement) document.exitPointerLock();
-    this.ui.openChest();
+    if (kind === 'crafter') this.ui.openCrafter();
+    else if (kind === 'hopper') this.ui.openHopper();
+    else this.ui.openChest();
   }
 
   chestState() {
     return this.chestOpen ? this.world.containers.get(this.chestOpen) : null;
   }
 
-  closeChest() {
-    if (this.state !== 'chest') return;
+  closeChest() { this.closeContainerUI(); }
+
+  closeContainerUI() {
+    const st = this.state;
+    if (st !== 'chest' && st !== 'crafter' && st !== 'hopper') return;
     const cur = this.ui.cursorStack;
     if (cur) {
       const rest = this.inventory.addItem(cur.id, cur.count === Infinity ? 1 : cur.count);
@@ -1166,7 +1187,9 @@ class Game {
     }
     this.chestOpen = null;
     this.state = 'playing';
-    this.ui.closeChest();
+    if (st === 'crafter') this.ui.closeCrafter();
+    else if (st === 'hopper') this.ui.closeHopper();
+    else this.ui.closeChest();
     this.ui.showHud(true);
     this.requestLock();
   }
@@ -1236,6 +1259,96 @@ class Game {
         this.furnaceUiTimer = 0;
         this.ui.buildFurnace();
       }
+    }
+  }
+
+  // Indsæt stack i slots [from, to); returnerer rest (0 = alt passede)
+  insertIntoSlots(slots, stack, from, to) {
+    let remaining = stack.count;
+    if (stack.dur == null) {
+      for (let i = from; i < to && remaining > 0; i++) {
+        const s = slots[i];
+        if (s && s.id === stack.id && s.count < 64 && s.dur == null) {
+          const add = Math.min(64 - s.count, remaining);
+          s.count += add; remaining -= add;
+        }
+      }
+    }
+    for (let i = from; i < to && remaining > 0; i++) {
+      if (!slots[i]) {
+        slots[i] = { id: stack.id, count: remaining, ...(stack.dur != null ? { dur: stack.dur } : {}) };
+        remaining = 0;
+      }
+    }
+    return remaining;
+  }
+
+  // Hoppere: træk 1 item fra blokken ovenover, skub 1 item ned i blokken under (pr. 0,4 s)
+  tickHoppers(dt) {
+    if (!this.world || !this.world.containers.size) return;
+    this.hopperTimer = (this.hopperTimer || 0) + dt;
+    if (this.hopperTimer < 0.4) return;
+    this.hopperTimer = 0;
+    const w = this.world;
+    for (const [key, c] of w.containers) {
+      if (c.kind !== 'hopper') continue;
+      const [x, y, z] = key.split(',').map(Number);
+      // 1) Træk fra ovenover (container eller ovn-output)
+      const aboveKey = World.posKey(x, y + 1, z);
+      const above = w.containers.get(aboveKey);
+      const aboveFurnace = w.furnaces.get(aboveKey);
+      let pulled = null;
+      if (above) {
+        const order = above.kind === 'crafter' ? [9, 0, 1, 2, 3, 4, 5, 6, 7, 8] : above.slots.map((_, i) => i);
+        for (const i of order) {
+          const s = above.slots[i];
+          if (s && s.count > 0) {
+            pulled = { id: s.id, count: 1, ...(s.dur != null ? { dur: s.dur } : {}) };
+            s.count--;
+            if (s.count <= 0) above.slots[i] = null;
+            break;
+          }
+        }
+      } else if (aboveFurnace && aboveFurnace.output && aboveFurnace.output.count > 0) {
+        const s = aboveFurnace.output;
+        pulled = { id: s.id, count: 1, ...(s.dur != null ? { dur: s.dur } : {}) };
+        s.count--;
+        if (s.count <= 0) aboveFurnace.output = null;
+      }
+      if (pulled) this.insertIntoSlots(c.slots, pulled, 0, c.slots.length);
+      // 2) Skub ét item ned i blokken under
+      const belowId = w.getBlock(x, y - 1, z);
+      const belowKey = World.posKey(x, y - 1, z);
+      const below = w.containers.get(belowKey);
+      const belowFurnace = w.furnaces.get(belowKey);
+      for (let i = 0; i < c.slots.length; i++) {
+        const s = c.slots[i];
+        if (!s || s.count <= 0) continue;
+        let moved = false;
+        if (below) {
+          const to = below.kind === 'crafter' ? 9 : below.slots.length;
+          moved = this.insertIntoSlots(below.slots, { id: s.id, count: 1, ...(s.dur != null ? { dur: s.dur } : {}) }, 0, to) === 0;
+        } else if (belowFurnace && (belowId === B.FURNACE || belowId === B.FURNACE_LIT)) {
+          if (isSmeltable(s.id) && (!belowFurnace.input || (belowFurnace.input.id === s.id && belowFurnace.input.count < 64))) {
+            if (!belowFurnace.input) belowFurnace.input = { id: s.id, count: 1 };
+            else belowFurnace.input.count++;
+            moved = true;
+          } else if (isFuel(s.id) && (!belowFurnace.fuel || (belowFurnace.fuel.id === s.id && belowFurnace.fuel.count < 64))) {
+            if (!belowFurnace.fuel) belowFurnace.fuel = { id: s.id, count: 1 };
+            else belowFurnace.fuel.count++;
+            moved = true;
+          }
+        }
+        if (moved) {
+          s.count--;
+          if (s.count <= 0) c.slots[i] = null;
+          break;
+        }
+      }
+      // Opdatér åbne overlays for berørte containere
+      if (this.chestOpen === key && this.state === 'hopper') this.ui.buildHopper();
+      if (this.chestOpen === aboveKey && this.state === 'crafter') this.ui.buildCrafter();
+      if (this.chestOpen === belowKey && this.state === 'crafter') this.ui.buildCrafter();
     }
   }
 
@@ -1603,6 +1716,7 @@ class Game {
 
     // Ovne tikker i alle tilstande (også mens ovn-UI er åben)
     if (this.world && this.player) this.tickFurnaces(dt);
+    if (this.world && this.player) this.tickHoppers(dt);
     if (this.player) this.tickWeather(dt);
 
     if (this.renderer) this.renderer.updateParticles(dt, this.world);

@@ -13,6 +13,9 @@ export const B = {
   FURNACE: 44, FURNACE_LIT: 45, DOOR_CLOSED: 46, DOOR_OPEN: 47, TNT: 48, TNT_LIT: 49,
   CHEST: 50, LADDER: 51, FENCE: 52, TRAPDOOR_CLOSED: 53, TRAPDOOR_OPEN: 54,
   STONE_BRICKS: 55, WOOL: 56, BED: 57,
+  REPEATER: 58, REPEATER_N_OFF: 59, REPEATER_E_OFF: 60, REPEATER_S_OFF: 61, REPEATER_W_OFF: 62,
+  REPEATER_N_ON: 63, REPEATER_E_ON: 64, REPEATER_S_ON: 65, REPEATER_W_ON: 66,
+  CRAFTER: 67, HOPPER: 68,
 };
 
 // solid: kollision · opaque: culler nabo-flader & blokerer lys · liquid: væske-pass
@@ -200,6 +203,37 @@ def(B.BED, 'Seng', {
   hardness: 1, toolKind: 'axe', interactive: 'bed', drop: B.BED,
 });
 
+// ---- Repeater (retningsbestemt; 58 er item-id, 59-66 er verdens-varianter) ----
+const REPEATER_DIRS = {
+  [B.REPEATER_N_OFF]: [0, -1], [B.REPEATER_E_OFF]: [1, 0], [B.REPEATER_S_OFF]: [0, 1], [B.REPEATER_W_OFF]: [-1, 0],
+  [B.REPEATER_N_ON]: [0, -1], [B.REPEATER_E_ON]: [1, 0], [B.REPEATER_S_ON]: [0, 1], [B.REPEATER_W_ON]: [-1, 0],
+};
+export function repeaterDir(id) { return REPEATER_DIRS[id] || null; }
+export function isRepeater(id) { return id === B.REPEATER || !!REPEATER_DIRS[id]; }
+export function isRepeaterOn(id) {
+  return id === B.REPEATER_N_ON || id === B.REPEATER_E_ON || id === B.REPEATER_S_ON || id === B.REPEATER_W_ON;
+}
+export function repeaterId(dir, on) {
+  const [dx, dz] = dir;
+  const base = dx === 1 ? B.REPEATER_E_OFF : dx === -1 ? B.REPEATER_W_OFF : dz === 1 ? B.REPEATER_S_OFF : B.REPEATER_N_OFF;
+  return on ? base + 4 : base;
+}
+for (const id of [B.REPEATER, ...Object.keys(REPEATER_DIRS).map(Number)]) {
+  const on = isRepeaterOn(id);
+  def(id, on ? 'Repeater (tændt)' : 'Repeater', {
+    tiles: { top: on ? 'repeater_on' : 'repeater_off', side: 'stone', bottom: 'stone' },
+    hardness: 2, toolKind: 'pickaxe', toolRequired: 'pickaxe', drop: B.REPEATER,
+  });
+}
+def(B.CRAFTER, 'Crafter', {
+  tiles: { top: 'crafter_top', side: 'crafter_side', bottom: 'crafter_top' },
+  hardness: 3, toolKind: 'pickaxe', toolRequired: 'pickaxe', drop: B.CRAFTER, interactive: 'crafter',
+});
+def(B.HOPPER, 'Hopper', {
+  tiles: { top: 'hopper_top', side: 'hopper_side', bottom: 'hopper_top' },
+  hardness: 3, toolKind: 'pickaxe', toolRequired: 'pickaxe', drop: B.HOPPER, interactive: 'hopper',
+});
+
 export const MAX_BLOCK_ID = BLOCKS.length - 1;
 
 // Alle blokke der kan ligge i kreativ-inventory
@@ -211,6 +245,7 @@ export const CREATIVE_BLOCKS = [
   B.REDSTONE_LAMP, B.REDSTONE_BLOCK, B.OBSIDIAN, B.NETHERRACK, B.SOUL_SAND,
   B.LAVA, B.WATER, B.END_STONE, B.DRAGON_EGG, B.FURNACE, B.DOOR_CLOSED, B.TNT,
   B.CHEST, B.LADDER, B.FENCE, B.TRAPDOOR_CLOSED, B.STONE_BRICKS, B.WOOL, B.BED,
+  B.REPEATER, B.CRAFTER, B.HOPPER,
 ];
 
 // Redstone-komponenter (registreres i world.redstoneComponents)
@@ -218,6 +253,9 @@ export const REDSTONE_IDS = new Set([
   B.REDSTONE_WIRE, B.REDSTONE_TORCH_ON, B.REDSTONE_TORCH_OFF,
   B.LEVER_ON, B.LEVER_OFF, B.BUTTON, B.BUTTON_PRESSED,
   B.REDSTONE_LAMP, B.REDSTONE_LAMP_LIT, B.REDSTONE_BLOCK,
+  B.REPEATER_N_OFF, B.REPEATER_E_OFF, B.REPEATER_S_OFF, B.REPEATER_W_OFF,
+  B.REPEATER_N_ON, B.REPEATER_E_ON, B.REPEATER_S_ON, B.REPEATER_W_ON,
+  B.CRAFTER,
 ]);
 
 export function isOpaque(id) { return id !== 0 && BLOCKS[id].opaque; }

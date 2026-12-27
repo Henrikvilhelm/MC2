@@ -77,6 +77,11 @@ shaped(['.G.', 'GRG', '.G.'], { G: I.GOLD_INGOT, R: I.REDSTONE_DUST }, I.CLOCK);
 shaped(['GGG', 'GAG', 'GGG'], { G: I.GOLD_INGOT, A: I.APPLE }, I.GOLDEN_APPLE);
 shaped(['.I', 'I.'], { I: I.IRON_INGOT }, I.SHEARS);
 
+// ---- Redstone-automatisering (nye) ----
+shaped(['TDT', 'SSS'], { T: B.REDSTONE_TORCH_ON, D: I.REDSTONE_DUST, S: B.STONE }, B.REPEATER);
+shaped(['ISI', 'RCR', 'ISI'], { I: I.IRON_INGOT, S: B.STONE, R: I.REDSTONE_DUST, C: B.CRAFTING_TABLE }, B.CRAFTER);
+shaped(['I.I', 'ICI', '.I.'], { I: I.IRON_INGOT, C: B.CHEST }, B.HOPPER);
+
 // ---- Smelting (ovn) ----
 // SMELTING[inputId] = { result, count } · FUELS[id] = brændetid i sekunder
 export const SMELTING = {

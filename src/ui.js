@@ -40,7 +40,7 @@ const SPLASHES = [
 const CREATIVE_TABS = [
   { name: 'Byggeblokke', icon: B.GRASS, ids: [B.GRASS, B.DIRT, B.STONE, B.COBBLE, B.SAND, B.SANDSTONE, B.GRAVEL, B.LOG, B.PLANKS, B.GLASS, B.BRICKS, B.SNOW, B.SNOW_GRASS, B.CACTUS, B.BEDROCK, B.GLOWSTONE, B.STONE_BRICKS, B.WOOL] },
   { name: 'Malm & decoration', icon: B.CRAFTING_TABLE, ids: [B.COAL_ORE, B.IRON_ORE, B.GOLD_ORE, B.DIAMOND_ORE, B.LEAVES, B.CRAFTING_TABLE, B.FURNACE, B.DOOR_CLOSED, B.TORCH, B.CHEST, B.LADDER, B.FENCE, B.TRAPDOOR_CLOSED, B.BED] },
-  { name: 'Redstone', icon: B.REDSTONE_BLOCK, ids: [B.REDSTONE_ORE, B.REDSTONE_TORCH_ON, B.LEVER_OFF, B.BUTTON, B.REDSTONE_LAMP, B.REDSTONE_BLOCK, B.TNT, I.REDSTONE_DUST] },
+  { name: 'Redstone', icon: B.REDSTONE_BLOCK, ids: [B.REDSTONE_ORE, B.REDSTONE_TORCH_ON, B.LEVER_OFF, B.BUTTON, B.REDSTONE_LAMP, B.REDSTONE_BLOCK, B.TNT, B.REPEATER, B.CRAFTER, B.HOPPER, I.REDSTONE_DUST] },
   { name: 'Dimensioner', icon: B.OBSIDIAN, ids: [B.OBSIDIAN, B.NETHERRACK, B.SOUL_SAND, B.LAVA, B.WATER, B.END_STONE, B.DRAGON_EGG, I.ENDER_PEARL, I.EYE_OF_ENDER] },
   { name: 'Værktøj', icon: I.DIAMOND_PICKAXE, ids: [I.WOOD_PICKAXE, I.STONE_PICKAXE, I.IRON_PICKAXE, I.DIAMOND_PICKAXE, I.WOOD_AXE, I.STONE_AXE, I.IRON_AXE, I.DIAMOND_AXE, I.WOOD_SHOVEL, I.STONE_SHOVEL, I.IRON_SHOVEL, I.DIAMOND_SHOVEL, I.WOOD_SWORD, I.STONE_SWORD, I.IRON_SWORD, I.DIAMOND_SWORD, I.FLINT_STEEL, I.SHEARS, I.BOW, I.ARROW, I.CLOCK, I.COMPASS] },
   { name: 'Mad', icon: I.COOKED_BEEF, ids: [I.RAW_BEEF, I.COOKED_BEEF, I.RAW_PORKCHOP, I.COOKED_PORKCHOP, I.RAW_CHICKEN, I.COOKED_CHICKEN, I.RAW_MUTTON, I.COOKED_MUTTON, I.APPLE, I.ROTTEN_FLESH, I.GOLDEN_APPLE] },
@@ -775,6 +775,135 @@ export class UI {
     body.appendChild(storageGrid);
     body.appendChild(hotbarRow);
     this.updateCursorEl();
+  }
+
+  // ---- Crafter- og hopper-overlays ----
+  openCrafter() {
+    this.cursorStack = null;
+    this.cursorEl.style.display = 'none';
+    this.buildCrafter();
+    document.getElementById('crafter').classList.remove('hidden');
+    this.showHud(false);
+  }
+
+  closeCrafter() {
+    this.cursorEl.style.display = 'none';
+    document.getElementById('crafter').classList.add('hidden');
+    this.showHud(true);
+    this.refreshHotbar();
+  }
+
+  buildCrafter() {
+    const game = this.game;
+    const c = game.chestState();
+    const body = document.getElementById('crafter-body');
+    if (!c || !body) return;
+    body.innerHTML = '';
+    const lbl = document.createElement('div');
+    lbl.className = 'inv-label';
+    lbl.textContent = 'Crafter (3x3) — aktiveres med redstone-puls';
+    body.appendChild(lbl);
+    const row = document.createElement('div');
+    row.className = 'craft-row';
+    const grid = document.createElement('div');
+    grid.className = 'inv-grid';
+    grid.style.gridTemplateColumns = 'repeat(3, 52px)';
+    for (let i = 0; i < 9; i++) {
+      grid.appendChild(this.makeSlotEl(c.slots[i], () => {
+        this.slotClick(c.slots, i, () => this.buildCrafter());
+      }));
+    }
+    const arrow = document.createElement('div');
+    arrow.className = 'craft-arrow';
+    arrow.textContent = '→';
+    const outSlot = this.makeSlotEl(c.slots[9], () => {
+      // Output-slot: kun tag imod
+      const cur = this.cursorStack;
+      const slot = c.slots[9];
+      if (!slot) return;
+      if (!cur) { this.cursorStack = slot; c.slots[9] = null; }
+      else if (cur.id === slot.id && cur.count !== Infinity && cur.count + slot.count <= 64) {
+        cur.count += slot.count;
+        c.slots[9] = null;
+      } else return;
+      this.game.sfx.click();
+      this.buildCrafter();
+      this.updateCursorEl();
+    });
+    if (c.slots[9]) outSlot.style.borderColor = '#7ddf64';
+    row.appendChild(grid); row.appendChild(arrow); row.appendChild(outSlot);
+    body.appendChild(row);
+    this.buildPlayerInv(body, () => this.buildCrafter());
+    this.updateCursorEl();
+  }
+
+  openHopper() {
+    this.cursorStack = null;
+    this.cursorEl.style.display = 'none';
+    this.buildHopper();
+    document.getElementById('hopper').classList.remove('hidden');
+    this.showHud(false);
+  }
+
+  closeHopper() {
+    this.cursorEl.style.display = 'none';
+    document.getElementById('hopper').classList.add('hidden');
+    this.showHud(true);
+    this.refreshHotbar();
+  }
+
+  buildHopper() {
+    const game = this.game;
+    const c = game.chestState();
+    const body = document.getElementById('hopper-body');
+    if (!c || !body) return;
+    body.innerHTML = '';
+    const lbl = document.createElement('div');
+    lbl.className = 'inv-label';
+    lbl.textContent = 'Hopper — trækker ovenfra, skubber nedad';
+    body.appendChild(lbl);
+    const grid = document.createElement('div');
+    grid.className = 'inv-grid';
+    grid.style.gridTemplateColumns = 'repeat(5, 52px)';
+    for (let i = 0; i < c.slots.length; i++) {
+      grid.appendChild(this.makeSlotEl(c.slots[i], () => {
+        this.slotClick(c.slots, i, () => this.buildHopper());
+      }));
+    }
+    body.appendChild(grid);
+    this.buildPlayerInv(body, () => this.buildHopper());
+    this.updateCursorEl();
+  }
+
+  // Fælles spiller-inventory sektion til container-overlays
+  buildPlayerInv(body, refreshFn) {
+    const inv = this.game.inventory;
+    const lbl = document.createElement('div');
+    lbl.className = 'inv-label';
+    lbl.style.marginTop = '14px';
+    lbl.textContent = 'Inventory';
+    body.appendChild(lbl);
+    const storageGrid = document.createElement('div');
+    storageGrid.className = 'inv-grid';
+    storageGrid.style.gridTemplateColumns = 'repeat(9, 52px)';
+    for (let i = 0; i < STORAGE_SIZE; i++) {
+      storageGrid.appendChild(this.makeSlotEl(inv.storage[i], () => {
+        this.slotClick(inv.storage, i, refreshFn);
+      }));
+    }
+    const hotbarRow = document.createElement('div');
+    hotbarRow.className = 'inv-grid';
+    hotbarRow.style.marginTop = '6px';
+    hotbarRow.style.gridTemplateColumns = 'repeat(9, 52px)';
+    for (let i = 0; i < HOTBAR_SIZE; i++) {
+      const el = this.makeSlotEl(inv.hotbar[i], () => {
+        this.slotClick(inv.hotbar, i, refreshFn);
+      });
+      if (i === inv.selected) el.classList.add('selected');
+      hotbarRow.appendChild(el);
+    }
+    body.appendChild(storageGrid);
+    body.appendChild(hotbarRow);
   }
 
   // ---- Recipe book sidepanel ----

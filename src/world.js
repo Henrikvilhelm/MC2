@@ -7,10 +7,11 @@ import { BLOCKS, B, isRedstoneComponent, REDSTONE_IDS } from './blocks.js';
 import { recomputeRedstone } from './redstone.js';
 import { createFurnaceState, serializeFurnace, deserializeFurnace } from './furnace.js';
 
-// Container-blokke: blok-id -> antal slots (kiste 27; crafter/hopper tilføjes i batch 4)
-export const CONTAINER_SIZES = { [B.CHEST]: 27 };
+// Container-blokke: blok-id -> antal slots
+export const CONTAINER_SIZES = { [B.CHEST]: 27, [B.CRAFTER]: 10, [B.HOPPER]: 5 };
 export function createContainer(blockId) {
-  return { kind: 'chest', blockId, slots: new Array(CONTAINER_SIZES[blockId] || 27).fill(null) };
+  const kind = blockId === B.CRAFTER ? 'crafter' : blockId === B.HOPPER ? 'hopper' : 'chest';
+  return { kind, blockId, slots: new Array(CONTAINER_SIZES[blockId] || 27).fill(null), powered: false };
 }
 
 const DIRS6 = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]];
