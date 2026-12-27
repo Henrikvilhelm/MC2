@@ -4,7 +4,7 @@ import { BLOCKS, B, CREATIVE_BLOCKS } from './blocks.js';
 import { drawBlockIcon } from './textures.js';
 import { HOTBAR_SIZE, STORAGE_SIZE, MAX_STACK } from './inventory.js';
 import { getItemDef, drawItemIcon, I, CREATIVE_ITEMS, toolMaxDur } from './items.js';
-import { COOK_TIME } from './recipes.js';
+import { COOK_TIME, RECIPES } from './recipes.js';
 
 const HEART_PX = [
   ' XX XX ',
@@ -81,6 +81,8 @@ export class UI {
     this.ccTab = 0;        // kreativ-fane
     this.ccScroll = 0;     // kreativ-scroll (rækker)
     this.ccSearch = '';    // kreativ-søgtekst
+    this.rbOpen = false;     // recipe book sidepanel åben
+    this.rbTab = -1;         // recipe book-fane (-1 = alle)
     this._ccWrap = null;
     this.debugOn = false;
     this.cursorStack = null;
@@ -611,6 +613,13 @@ export class UI {
       const panel = this.el.inventory.querySelector('.panel');
       if (panel) panel.classList.remove('cc-full');
       this.el.invTitle.textContent = 'Inventory';
+      this.attachRecipeBook(panel);
+      // Recipe book-knap
+      const rbBtn = document.createElement('button');
+      rbBtn.className = 'rb-btn';
+      rbBtn.textContent = `Opskrifter (${this.game.unlocked ? this.game.unlocked.size : 0}/${RECIPES.length})`;
+      rbBtn.addEventListener('click', () => { this.rbOpen = !this.rbOpen; this.game.sfx.click(); this.buildInventory(); });
+      body.appendChild(rbBtn);
       // Lager
       const st = document.createElement('div');
       st.className = 'inv-section';
@@ -768,6 +777,90 @@ export class UI {
     this.updateCursorEl();
   }
 
+  // ---- Recipe book sidepanel ----
+  attachRecipeBook(panel) {
+    if (!panel) return;
+    const old = panel.querySelector('.rb-panel');
+    if (old) old.remove();
+    // .panel har overflow:auto som klipper sidepanelet — slå fra når bogen er åben
+    if (!this.rbOpen || !this.game.inventory || this.game.inventory.mode !== 'survival') {
+      panel.style.overflow = '';
+      return;
+    }
+    panel.style.overflow = 'visible';
+    panel.appendChild(this.buildRecipeBookPanel());
+  }
+
+  buildRecipeBookPanel() {
+    const game = this.game;
+    const el = document.createElement('div');
+    el.className = 'rb-panel';
+    const head = document.createElement('div');
+    head.className = 'rb-head';
+    const title = document.createElement('span');
+    title.textContent = 'Opskrifter';
+    const close = document.createElement('span');
+    close.className = 'rb-close';
+    close.textContent = 'X';
+    close.title = 'Luk';
+    close.addEventListener('click', () => { this.rbOpen = false; this.game.sfx.click(); this.rebuildCurrentOverlay(); });
+    head.appendChild(title); head.appendChild(close);
+    el.appendChild(head);
+    // Faner (kategorier som MC Java)
+    const tabs = document.createElement('div');
+    tabs.className = 'rb-tabs';
+    const mkTab = (label, idx) => {
+      const b = document.createElement('button');
+      b.className = 'rb-tab' + (this.rbTab === idx ? ' active' : '');
+      b.textContent = label;
+      b.addEventListener('click', () => { this.rbTab = idx; this.game.sfx.click(); this.rebuildCurrentOverlay(); });
+      return b;
+    };
+    tabs.appendChild(mkTab('Alle', -1));
+    CREATIVE_TABS.forEach((t, i) => tabs.appendChild(mkTab(t.name, i)));
+    el.appendChild(tabs);
+    // Gitter med oplåste opskrifter
+    const grid = document.createElement('div');
+    grid.className = 'rb-grid';
+    let shown = 0;
+    RECIPES.forEach((r, i) => {
+      if (!game.unlocked || !game.unlocked.has(i)) return;
+      if (this.rbTab >= 0 && this.recipeCategory(r.result) !== this.rbTab) return;
+      shown++;
+      const slot = this.makeSlotEl({ id: r.result, count: r.count > 1 ? r.count : Infinity }, () => {
+        game.autoPlaceRecipe(i);
+      });
+      slot.title = getItemDef(r.result).name + (r.count > 1 ? ' x' + r.count : '');
+      grid.appendChild(slot);
+    });
+    if (!shown) {
+      const empty = document.createElement('div');
+      empty.className = 'rb-count';
+      empty.textContent = 'Ingen opskrifter her endnu — saml materialer for at låse op!';
+      grid.appendChild(empty);
+    }
+    el.appendChild(grid);
+    const count = document.createElement('div');
+    count.className = 'rb-count';
+    count.textContent = `${game.unlocked ? game.unlocked.size : 0}/${RECIPES.length} låst op — klik for at placere ingredienser i gitteret`;
+    el.appendChild(count);
+    return el;
+  }
+
+  recipeCategory(resultId) {
+    for (let i = 0; i < CREATIVE_TABS.length; i++)
+      if (CREATIVE_TABS[i].ids.includes(resultId)) return i;
+    return CREATIVE_TABS.length - 1; // Diverse
+  }
+
+  rebuildCurrentOverlay() {
+    const st = this.game.state;
+    if (st === 'crafting') this.buildCrafting();
+    else if (st === 'inventory') this.buildInventory();
+    else if (st === 'chest') this.buildChest();
+    else if (st === 'furnace') this.buildFurnace();
+  }
+
   buildFurnace() {
     const game = this.game;
     const st = game.furnaceState();
@@ -864,6 +957,17 @@ export class UI {
   buildCrafting() {
     const game = this.game;
     const craft = game.craft;
+    const panel = document.querySelector('#crafting .panel');
+    if (panel) this.attachRecipeBook(panel);
+    let rbBtn = document.getElementById('rb-btn-craft');
+    if (!rbBtn) {
+      rbBtn = document.createElement('button');
+      rbBtn.id = 'rb-btn-craft';
+      rbBtn.className = 'rb-btn';
+      rbBtn.addEventListener('click', () => { this.rbOpen = !this.rbOpen; this.game.sfx.click(); this.buildCrafting(); });
+      document.getElementById('craft-body').prepend(rbBtn);
+    }
+    rbBtn.textContent = `Opskrifter (${game.unlocked ? game.unlocked.size : 0}/${RECIPES.length})`;
     const gridEl = document.getElementById('craft-grid');
     const resultEl = document.getElementById('craft-result');
     const invEl = document.getElementById('craft-inv');

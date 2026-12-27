@@ -373,3 +373,37 @@ input[type=text] { width: 130px; }
 
 /* ---------- Hånd-item (bruges ikke længere — 3D-arm i renderer) ---------- */
 #handitem { display: none; }
+
+/* ---------- Recipe book sidepanel ---------- */
+#inventory .panel, #crafting .panel { position: relative; }
+.rb-btn {
+  font: bold 14px monospace; color: #3f3f3f; background: #b5b5b5; cursor: pointer;
+  border: 2px solid; border-color: #ffffff #6a6a6a #6a6a6a #ffffff;
+  padding: 6px 14px; margin: 0 0 10px; text-shadow: none; box-shadow: none;
+}
+.rb-btn:hover { background: #c6c6c6; color: #000; }
+.rb-panel {
+  position: absolute; left: 100%; top: 0; margin-left: 10px;
+  width: 292px; max-height: 540px; overflow: hidden;
+  background: #c6c6c6; border: 3px solid; border-color: #ffffff #555555 #555555 #ffffff;
+  outline: 2px solid #000; padding: 10px;
+  display: flex; flex-direction: column; gap: 8px; text-align: left;
+}
+.rb-head { display: flex; justify-content: space-between; align-items: center; font: bold 15px monospace; color: #3f3f3f; }
+.rb-close { cursor: pointer; padding: 0 6px; border: 1px solid #6a6a6a; background: #b5b5b5; font: bold 12px monospace; }
+.rb-close:hover { background: #d8d8d8; }
+.rb-tabs { display: flex; flex-wrap: wrap; gap: 4px; }
+.rb-tab {
+  font: 11px monospace; padding: 3px 6px; cursor: pointer; color: #3f3f3f;
+  background: #b5b5b5; border: 1px solid; border-color: #ffffff #6a6a6a #6a6a6a #ffffff;
+  text-shadow: none; box-shadow: none; margin: 0;
+}
+.rb-tab:hover { background: #c6c6c6; }
+.rb-tab.active { border-color: #6a6a6a #ffffff #ffffff #6a6a6a; background: #8f8f8f; }
+.rb-grid {
+  display: grid; grid-template-columns: repeat(5, 48px); gap: 5px;
+  overflow-y: auto; max-height: 360px; padding: 2px; align-content: start;
+}
+.rb-grid .slot { width: 48px; height: 48px; cursor: pointer; }
+.rb-grid .slot:hover { outline: 2px solid #ffffa0; outline-offset: -2px; }
+.rb-count { font: 11px monospace; color: #5a5a5a; line-height: 1.4; }

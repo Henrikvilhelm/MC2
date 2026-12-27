@@ -15,7 +15,7 @@ import { generateMeshData, CHUNK, WORLD_H } from './chunk.js';
 import { runTests } from './tests.js';
 import { MobManager, Mob, MOB_TYPES, deserializeMob } from './mobs.js';
 import { getItemDef, isPlaceableBlock, I, TIER_ORDER, CREATIVE_ITEMS, toolMaxDur } from './items.js';
-import { matchRecipe, consumeGrid, SMELTING, FUELS } from './recipes.js';
+import { matchRecipe, consumeGrid, patternCells, RECIPES, SMELTING, FUELS } from './recipes.js';
 import { tickFurnace, createFurnaceState, isSmeltable, isFuel } from './furnace.js';
 import { detectPortalFrame } from './portal.js';
 
@@ -76,6 +76,8 @@ class Game {
     this.pendingEdits = null;
     this.craft = { grid: new Array(9).fill(null), result: null };
     this.invCraft = { grid: new Array(4).fill(null), result: null };
+    this.unlocked = new Set();   // oplåste opskrifter (recipe book)
+    this.unlockTimer = 0;
     this.furnaceOpen = null;      // posKey på åben ovn (state 'furnace')
     this.chestOpen = null;        // posKey på åben kiste (state 'chest')
     this.eatCooldown = 0;
@@ -179,6 +181,8 @@ class Game {
     this.mouseRight = false;
     this.craft = { grid: new Array(9).fill(null), result: null };
     this.invCraft = { grid: new Array(4).fill(null), result: null };
+    this.unlocked = new Set();   // oplåste opskrifter (recipe book)
+    this.unlockTimer = 0;
     this.furnaceOpen = null;
     this.eatCooldown = 0;
     this.weather = { mode: 'clear', timer: 90 + Math.random() * 120, intensity: 0, thunderTimer: 15 + Math.random() * 20 };
@@ -228,6 +232,7 @@ class Game {
     this.player.mode = this.inventory.mode;
     this.renderDist = save.renderDist || 8;
     this.timeOfDay = save.timeOfDay ?? 0.3;
+    this.unlocked = new Set(save.unlocked || []);
     // Gendan mobs pr. dimension
     if (save.mobs) {
       for (const [dim, list] of Object.entries(save.mobs)) {
@@ -1275,6 +1280,74 @@ class Game {
     this.ui.updateCursorEl();
   }
 
+  // ---- Recipe book: oplåsning og auto-placering ----
+  // Scanner spillerens items og låser opskrifter op (ingrediens eller resultat)
+  scanUnlocks() {
+    if (!this.inventory || this.inventory.mode !== 'survival' || !this.unlocked) return;
+    const ids = new Set();
+    for (const arr of [this.inventory.hotbar, this.inventory.storage])
+      for (const s of arr) if (s) ids.add(s.id);
+    if (this.ui.cursorStack) ids.add(this.ui.cursorStack.id);
+    for (const id of ids) this.unlockRecipesFor(id);
+  }
+
+  unlockRecipesFor(id) {
+    const fresh = [];
+    RECIPES.forEach((r, i) => {
+      if (this.unlocked.has(i)) return;
+      let hit = r.result === id;
+      if (!hit && r.type === 'shaped') hit = Object.values(r.key).includes(id);
+      else if (!hit && r.type === 'shapeless') hit = r.ingredients.includes(id);
+      if (hit) { this.unlocked.add(i); fresh.push(getItemDef(r.result).name); }
+    });
+    if (fresh.length) {
+      if (fresh.length <= 2) for (const n of fresh) this.ui.toastMsg('Ny opskrift: ' + n);
+      else this.ui.toastMsg(`Nye opskrifter: ${fresh[0]}, ${fresh[1]} +${fresh.length - 2} flere`);
+      this.sfx.click();
+    }
+  }
+
+  // Placer en oplåst opskrifts ingredienser i det åbne crafting-gitter
+  autoPlaceRecipe(index) {
+    const r = RECIPES[index];
+    if (!r || !this.unlocked || !this.unlocked.has(index)) return;
+    const table = this.state === 'crafting';
+    const craft = table ? this.craft : (this.state === 'inventory' ? this.invCraft : null);
+    if (!craft) { this.ui.toastMsg('Åbn inventory eller crafting-bord først'); return; }
+    const width = table ? 3 : 2;
+    let cells;
+    if (r.type === 'shaped') {
+      const pc = patternCells(r);
+      const h = pc.length, w = pc[0].length;
+      if (h > width || w > width) { this.ui.toastMsg('Opskriften kræver crafting-bord (3x3)'); return; }
+      cells = [];
+      for (let y = 0; y < width; y++)
+        for (let x = 0; x < width; x++)
+          cells.push(y < h && x < w ? pc[y][x] : 0);
+    } else {
+      if (r.ingredients.length > width * width) { this.ui.toastMsg('Opskriften kræver crafting-bord (3x3)'); return; }
+      cells = new Array(width * width).fill(0);
+      r.ingredients.forEach((id, i) => { cells[i] = id; });
+    }
+    // Tæl materialer og tjek at spilleren har nok
+    const need = {};
+    for (const id of cells) if (id) need[id] = (need[id] || 0) + 1;
+    for (const [id, n] of Object.entries(need)) {
+      if (this.inventory.countItem(Number(id)) < n) {
+        this.ui.toastMsg('Mangler materialer: ' + getItemDef(Number(id)).name);
+        return;
+      }
+    }
+    // Returnér gitterets nuværende indhold, forbrug materialer, placér
+    this.returnCraftGrid(craft.grid);
+    for (const [id, n] of Object.entries(need)) this.inventory.removeItem(Number(id), n);
+    for (let i = 0; i < cells.length; i++) craft.grid[i] = cells[i] ? { id: cells[i], count: 1 } : null;
+    this.updateCraftResults();
+    this.sfx.click();
+    if (table) this.ui.buildCrafting(); else this.ui.buildInventory();
+    this.ui.refreshHotbar();
+  }
+
   // ---- Portaler & dimensioner ----
   tryActivatePortal(wx, wy, wz, kind) {
     const frame = detectPortalFrame(this.world, wx, wy, wz);
@@ -1395,6 +1468,9 @@ class Game {
   updateSky(dt) {
     if (this.state === 'playing' && this.dim === 'overworld') {
       this.timeOfDay = (this.timeOfDay + dt / this.dayLength) % 1;
+      // Recipe-oplåsning: scan spillerens items et par gange i sekundet (MC Java-stil)
+      this.unlockTimer = (this.unlockTimer || 0) - dt;
+      if (this.unlockTimer <= 0) { this.unlockTimer = 0.5; this.scanUnlocks(); }
     }
     let sunDir, day, fogNear, fogFar;
     if (this.dim === 'nether') {

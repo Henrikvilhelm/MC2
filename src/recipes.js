@@ -135,7 +135,7 @@ function trimCells(cells) {
   return out;
 }
 
-function patternCells(recipe) {
+export function patternCells(recipe) {
   const rows = recipe.pattern;
   const w = Math.max(...rows.map(r => r.length));
   const cells = rows.map(r => {

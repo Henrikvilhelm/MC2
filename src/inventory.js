@@ -72,6 +72,22 @@ export class Inventory {
     return n;
   }
 
+  // Fjern op til count af et item fra hotbar+lager; returnerer rest
+  removeItem(id, count = 1) {
+    let remaining = count;
+    for (const arr of [this.hotbar, this.storage]) {
+      for (let i = 0; i < arr.length && remaining > 0; i++) {
+        const s = arr[i];
+        if (s && s.id === id && s.count !== Infinity) {
+          const take = Math.min(s.count, remaining);
+          s.count -= take; remaining -= take;
+          if (s.count <= 0) arr[i] = null;
+        }
+      }
+    }
+    return remaining;
+  }
+
   serialize() {
     const ser = (s) => s ? { id: s.id, count: s.count === Infinity ? -1 : s.count, ...(s.dur != null ? { dur: s.dur } : {}) } : null;
     return {
