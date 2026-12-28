@@ -474,7 +474,16 @@ export class Mob {
     }
 
     if (this.def.passive && !this.def.flying) {
-      if (this.loveTimer > 0 && !this.isBaby) {
+      if (this.fleeTimer > 0) {
+        // Flygter væk fra spilleren efter at være ramt (som i MC)
+        this.fleeTimer -= dt;
+        const dx = this.pos[0] - player.pos[0], dz = this.pos[2] - player.pos[2];
+        const dist = Math.hypot(dx, dz);
+        if (dist > 0.01) this.yaw = Math.atan2(dx, -dz);
+        const speed = baseSpeed * 1.9;
+        this.vel[0] = Math.sin(this.yaw) * speed;
+        this.vel[2] = -Math.cos(this.yaw) * speed;
+      } else if (this.loveTimer > 0 && !this.isBaby) {
         // Kærlighedstilstand: find en partner af samme type og par jer
         this.loveTimer -= dt;
         let partner = null, bestD = 8;
@@ -508,15 +517,6 @@ export class Mob {
           this.vel[0] = Math.sin(this.yaw) * speed;
           this.vel[2] = -Math.cos(this.yaw) * speed;
         }
-      } else if (this.fleeTimer > 0) {
-        // Flygter væk fra spilleren efter at være ramt (som i MC)
-        this.fleeTimer -= dt;
-        const dx = this.pos[0] - player.pos[0], dz = this.pos[2] - player.pos[2];
-        const dist = Math.hypot(dx, dz);
-        if (dist > 0.01) this.yaw = Math.atan2(dx, -dz);
-        const speed = baseSpeed * 1.9;
-        this.vel[0] = Math.sin(this.yaw) * speed;
-        this.vel[2] = -Math.cos(this.yaw) * speed;
       } else {
       // Vandr omkring, undgå vand
       this.wanderTimer -= dt;

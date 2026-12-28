@@ -2172,9 +2172,8 @@ class Game {
     if (this.player.blocking) return;
     const held = this.inventory ? this.inventory.selectedItem() : null;
     const heldDef = held ? getItemDef(held.id) : null;
-    let dmg = 2;
-    if (this.player.mode === 'creative') dmg = 10;
-    else if (heldDef && heldDef.tool && ['sword', 'axe'].includes(heldDef.tool.kind)) dmg = heldDef.tool.damage;
+    let dmg = 1;
+    if (heldDef && heldDef.tool && ['sword', 'axe'].includes(heldDef.tool.kind)) dmg = heldDef.tool.damage;
     else if (heldDef && heldDef.tool) dmg = 2.5;
     if (this.player.mode !== 'creative') dmg += sharpnessBonus(held);
     mob.lastPlayerHitTime = this.elapsed;

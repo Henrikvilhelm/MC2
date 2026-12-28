@@ -5550,5 +5550,55 @@ export function runTests(game) {
       w.waterUpdates.has(key), 'reload skal genopbygge flow fra edits og genstarte dets tick');
   });
 
+  test('Mob combat: vanilla-sværdskade og creative bruger samme item-skade', () => {
+    const swordIds = [I.WOOD_SWORD, I.STONE_SWORD, I.IRON_SWORD, I.DIAMOND_SWORD, I.NETHERITE_SWORD];
+    assert(swordIds.map(id => getItemDef(id).tool.damage).join(',') === '4,5,6,7,8',
+      'Java-sværd skal give 4/5/6/7/8 skade inklusive spillerens basisangreb');
+    const keys = ['world', 'player', 'inventory', 'ui', 'sfx', 'elapsed', 'onMobDeath'];
+    const saved = {}; for (const k of keys) saved[k] = game[k];
+    try {
+      const w = flatMobWorld(8260), p = new Player(w), inv = new Inventory('survival');
+      game.world = w; game.player = p; game.inventory = inv; game.elapsed = 10;
+      game.ui = { refreshHotbar() {}, toastMsg() {}, refreshXp() {} };
+      game.sfx = { dig() {}, mobSound() {}, pickup() {}, breakBlock() {} };
+      game.onMobDeath = () => {};
+      const hit = (mode, itemId, type = 'pig') => {
+        p.mode = mode; p.blocking = false; inv.mode = mode;
+        inv.hotbar[0] = itemId ? { id: itemId, count: 1, dur: 60 } : null;
+        const mob = new Mob(type, 6.5, 40.02, 5.5);
+        game.attackMob(mob, [1, 0, 0]);
+        return mob;
+      };
+      const creativeHand = hit('creative', null);
+      assert(creativeHand.health === 9 && !creativeHand.dead && creativeHand.fleeTimer === 5,
+        'et tomt creative-slag skal give 1 skade, så grisen overlever og kan flygte');
+      const creativeSword = hit('creative', I.WOOD_SWORD);
+      assert(creativeSword.health === 6 && !creativeSword.dead, 'creative skal bruge det holdte sværds skade');
+      const survivalHand = hit('survival', null);
+      assert(survivalHand.health === 9 && !survivalHand.dead, 'spillerens bare hånd skal give 1 skade');
+      const netherite = hit('survival', I.NETHERITE_SWORD);
+      assert(netherite.health === 2 && !netherite.dead && netherite.fleeTimer === 5,
+        'netheritesvær skal give 8 skade og ikke one-shot en gris med 10 HP');
+      const ironSheep = hit('survival', I.IRON_SWORD, 'sheep');
+      assert(ironSheep.health === 2 && !ironSheep.dead, 'jernsværd skal give 6 skade og ikke one-shot et får med 8 HP');
+      const chicken = hit('survival', I.WOOD_SWORD, 'chicken');
+      assert(chicken.health === 0 && chicken.dead, 'en kylling med 4 HP må stadig dø på et vanilla-træsværdsslag');
+    } finally { for (const k of keys) game[k] = saved[k]; }
+  });
+
+  test('Mob-AI: flugt har prioritet over avl og bevæger dyret væk', () => {
+    const w = flatMobWorld(8261), g = mockMobGame(w, 0.8);
+    const cow = new Mob('cow', 6.5, 40.02, 5.5), partner = new Mob('cow', 4.5, 40.02, 5.5);
+    cow.loveTimer = 30; partner.loveTimer = 30;
+    g.mobs.mobs.push(cow, partner);
+    cow.damage(1, g, null);
+    cow.update(0.1, g);
+    assert(cow.health === 9 && !cow.dead, 'det sårede dyr skal overleve til flugtticket');
+    approx(cow.fleeTimer, 4.9, 1e-9, 'fleeTimer skal tikke under flugt');
+    approx(cow.loveTimer, 30, 1e-9, 'avlstimeren skal ikke erstatte flugt');
+    approx(cow.vel[0], MOB_TYPES.cow.speed * 1.9, 1e-6, 'dyret skal bevæge sig væk fra spilleren med flugthastighed');
+    approx(cow.vel[2], 0, 1e-9, 'flugtretningen skal være væk fra spilleren langs X');
+  });
+
   return results;
 }

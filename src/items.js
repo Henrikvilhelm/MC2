@@ -288,7 +288,7 @@ for (const [tier, t] of Object.entries(TIERS)) {
       icon: 'tool', tool: {
         kind, tier,
         speed: kind === 'sword' ? 1 : t.speed,
-        damage: kind === 'sword' ? 2 + t.damage * 1.5 : 1 + t.damage * 0.5,
+        damage: kind === 'sword' ? 2 + t.damage : 1 + t.damage * 0.5,
         durability: t.durability,
       },
       color: t.color, stack: 1,
