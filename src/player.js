@@ -279,7 +279,7 @@ export class Player {
     this.tickSoulSpeed();
 
     // Faldskade
-    if (this.flying || this.onLadder) {
+    if (this.flying || this.onLadder || this.inWater || this.headInWater) {
       this.fallPeak = this.pos[1];
     } else if (!this.onGround) {
       if (this.pos[1] > this.fallPeak) this.fallPeak = this.pos[1];
