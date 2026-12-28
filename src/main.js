@@ -1930,7 +1930,7 @@ class Game {
       if (this.bowCooldown > 0) return true;
       if (this.inventory.countItem(I.ARROW) <= 0) { this.ui.toastMsg('Du har ingen pile'); return true; }
       this.bowCooldown = 0.7;
-      this.inventory.removeItem(I.ARROW, 1);
+      if (enchLevel(held, 'infinity') <= 0) this.inventory.removeItem(I.ARROW, 1);
       const eye = this.player.getEye();
       const dir = this.player.getLookDir();
       const from = [eye[0] + dir[0] * 0.5, eye[1] + dir[1] * 0.5 - 0.1, eye[2] + dir[2] * 0.5];

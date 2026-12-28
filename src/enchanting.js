@@ -38,6 +38,7 @@ export const ENCHANTMENTS = {
   featherFalling: { name: 'Fjerfald', maxLevel: 4, anvilCost: 2 },
   depthStrider: { name: 'Depth Strider', maxLevel: 3, anvilCost: 4 },
   aquaAffinity: { name: 'Aqua Affinity', maxLevel: 1, anvilCost: 4 },
+  infinity: { name: 'Infinity', maxLevel: 1, anvilCost: 8 },
   frostWalker: { name: 'Frost Walker', maxLevel: 2, anvilCost: 4, treasure: true },
   soulSpeed: { name: 'Soul Speed', maxLevel: 3, anvilCost: 8, treasure: true },
   silkTouch: { name: 'Silk Touch', maxLevel: 1, anvilCost: 4, treasure: true },
@@ -57,6 +58,7 @@ export const GENERAL_PROTECTION_ENCHANTMENTS = [
 ];
 
 export const BOOTS_EXCLUSIVE_ENCHANTMENTS = ['frostWalker', 'depthStrider', 'soulSpeed'];
+export const BOW_EXCLUSIVE_ENCHANTMENTS = ['infinity', 'mending'];
 
 export const PROTECTION_CAUSES = {
   eksplosion: ['blastProtection'],
@@ -111,6 +113,7 @@ export function canEnchant(itemId, enchId) {
   if (enchId === 'unbreaking') return !!def.armor || toolMaxDur(itemId) > 0;
   if (['protection', 'blastProtection', 'fireProtection', 'projectileProtection'].includes(enchId)) return !!def.armor;
   if (enchId === 'aquaAffinity') return def.armor && def.armor.slot === 'helmet';
+  if (enchId === 'infinity') return kind === 'bow';
   if (['featherFalling', 'frostWalker', 'depthStrider', 'soulSpeed'].includes(enchId)) return def.armor && def.armor.slot === 'boots';
   if (enchId === 'silkTouch') return ['pickaxe', 'axe', 'shovel', 'hoe', 'shears'].includes(kind);
   if (enchId === 'mending') return toolMaxDur(itemId) > 0;
@@ -279,7 +282,8 @@ function mergeEnchants(target, sacrifice) {
     if (!def || level <= 0) continue;
     if (target.id !== I.ENCHANTED_BOOK && !canEnchant(target.id, id)) continue;
     const exclusiveGroup = GENERAL_PROTECTION_ENCHANTMENTS.includes(id) ? GENERAL_PROTECTION_ENCHANTMENTS :
-      (BOOTS_EXCLUSIVE_ENCHANTMENTS.includes(id) ? BOOTS_EXCLUSIVE_ENCHANTMENTS : null);
+      (BOOTS_EXCLUSIVE_ENCHANTMENTS.includes(id) ? BOOTS_EXCLUSIVE_ENCHANTMENTS :
+        (BOW_EXCLUSIVE_ENCHANTMENTS.includes(id) ? BOW_EXCLUSIVE_ENCHANTMENTS : null));
     if (exclusiveGroup) {
       for (const existing of exclusiveGroup) {
         if (existing !== id) delete ench[existing];

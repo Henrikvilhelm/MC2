@@ -2135,7 +2135,7 @@ export function runTests(game) {
     assert(high[2].ench === 'efficiency' && high[2].level === 5 && high[1].level === 3, 'bookshelves skal give højere niveauer');
     const bookEnchants = Array.from({ length: 16 }, (_, books) =>
       getEnchantOffers({ id: I.BOOK, count: 1 }, books).map(offer => offer.ench)).flat();
-    for (const id of ['protection', 'blastProtection', 'fireProtection', 'projectileProtection', 'featherFalling', 'depthStrider', 'aquaAffinity'])
+    for (const id of ['protection', 'blastProtection', 'fireProtection', 'projectileProtection', 'featherFalling', 'depthStrider', 'aquaAffinity', 'infinity'])
       assert(bookEnchants.includes(id), 'almindelige bøger skal kunne give ' + id + ' i survival');
     assert(getEnchantOffers(withEnchantment(pick, 'efficiency', 2), 15).length === 0,
       'allerede fortryllede items må ikke overskrives i bordet');
@@ -3853,6 +3853,68 @@ export function runTests(game) {
       approx(progress(2), 0.18, 1e-9, 'reel mining med tvunget niveau II skal være hurtigere');
       approx(progress(0, false), 0.1, 1e-9, 'mining på land skal være uændret');
       assert(w.getBlock(5, 39, 5) === B.STONE, 'de delvise mining-ticks må ikke break blokken for tidligt');
+    } finally { for (const k of keys) game[k] = saved[k]; }
+  });
+
+  test('Infinity: registry, fishing og Mending-konflikt', () => {
+    assert(ENCHANTMENTS.infinity.maxLevel === 1 && !ENCHANTMENTS.infinity.treasure &&
+      ENCHANTMENTS.infinity.anvilCost === 8 && canEnchant(I.BOW, 'infinity') &&
+      !canEnchant(I.WOOD_SWORD, 'infinity') && !canEnchant(I.WOOD_PICKAXE, 'infinity'),
+    'Infinity skal være bord-enchantment niveau I kun til bue');
+    assert(compatibleEnchantments(I.BOW).includes('infinity'), 'Infinity skal kunne tilbydes ved bordet');
+    const seq = values => { let i = 0; return () => values[Math.min(i++, values.length - 1)]; };
+    const loot = rollFishingLoot(seq([0.99, 0.99, 0.45]));
+    assert(loot.id === I.ENCHANTED_BOOK && loot.ench.infinity === 1, 'fishing skal kunne give Infinity');
+    const replaced = anvilQuote(
+      { id: I.BOW, count: 1, dur: 100, ench: { mending: 1 } },
+      { id: I.ENCHANTED_BOOK, count: 1, ench: { infinity: 1 } });
+    assert(replaced.valid && replaced.result.ench.infinity === 1 &&
+      replaced.result.ench.mending === undefined && replaced.cost === 8,
+    'ambolt skal erstatte Mending med Infinity');
+    const reverse = anvilQuote(
+      { id: I.BOW, count: 1, dur: 100, ench: { infinity: 1 } },
+      { id: I.ENCHANTED_BOOK, count: 1, ench: { mending: 1 } });
+    assert(reverse.valid && reverse.result.ench.mending === 1 &&
+      reverse.result.ench.infinity === undefined && reverse.cost === 4,
+    'den omvendte kombination skal erstatte Infinity med Mending');
+    const wrongItem = anvilQuote(
+      { id: I.WOOD_SWORD, count: 1, dur: 60 },
+      { id: I.ENCHANTED_BOOK, count: 1, ench: { infinity: 1 } });
+    assert(!wrongItem.valid, 'Infinity må ikke påføres et sværd');
+    const forced = withEnchantment(withEnchantment(
+      { id: I.BOW, count: 1, dur: 100 }, 'mending', 1), 'infinity', 1);
+    assert(forced.ench.mending === 1 && forced.ench.infinity === 1,
+      'tvunget Mending/Infinity-kombination skal bevares');
+    const restored = stackFromSave(JSON.parse(JSON.stringify(stackToSave(forced))));
+    assert(restored.ench.mending === 1 && restored.ench.infinity === 1, 'Infinity-metadata skal overleve save');
+  });
+
+  test('Infinity: reel bow-brug kræver én pil men forbruger den ikke', () => {
+    const keys = ['world', 'player', 'inventory', 'ui', 'sfx', 'target', 'targetMob', 'targetBoat',
+      'targetMinecart', 'ridingBoat', 'ridingMinecart', 'keys', 'bowCooldown', 'projectiles'];
+    const saved = {}; for (const k of keys) saved[k] = game[k];
+    try {
+      const w = flatMobWorld(8330), p = new Player(w), inv = new Inventory('survival');
+      p.mode = 'survival'; game.world = w; game.player = p; game.inventory = inv;
+      game.ui = { toastMsg() {}, refreshHotbar() {} }; game.sfx = { tone() {} };
+      game.target = null; game.targetMob = null; game.targetBoat = null; game.targetMinecart = null;
+      game.ridingBoat = null; game.ridingMinecart = null; game.keys = {}; game.bowCooldown = 0; game.projectiles = [];
+      const bow = { id: I.BOW, count: 1, dur: 100 }; inv.hotbar[0] = bow;
+      assert(game.onRightClick() === true && game.projectiles.length === 0 && bow.dur === 100 && game.bowCooldown === 0,
+        'bue uden pile må ikke skyde eller bruge durability');
+      inv.hotbar[1] = { id: I.ARROW, count: 1 };
+      assert(game.onRightClick() === true && inv.countItem(I.ARROW) === 0 && game.projectiles.length === 1 &&
+        bow.dur === 99 && game.bowCooldown === 0.7, 'almindelig bue skal forbruge én pil og durability');
+      game.bowCooldown = 0; game.projectiles = [];
+      inv.hotbar[0] = withEnchantment(withEnchantment(
+        { id: I.BOW, count: 1, dur: 100 }, 'mending', 1), 'infinity', 1);
+      inv.hotbar[1] = { id: I.ARROW, count: 1 };
+      const infinite = inv.hotbar[0];
+      assert(game.onRightClick() === true && inv.countItem(I.ARROW) === 1 && game.projectiles.length === 1 &&
+        infinite.dur === 99, 'Infinity skal bevare den eneste pil ved første skud');
+      game.bowCooldown = 0;
+      assert(game.onRightClick() === true && inv.countItem(I.ARROW) === 1 && game.projectiles.length === 2 &&
+        infinite.dur === 98, 'Infinity skal tillade gentagne skud med samme pil og stadig slide buen');
     } finally { for (const k of keys) game[k] = saved[k]; }
   });
 
