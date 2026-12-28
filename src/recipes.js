@@ -1,7 +1,7 @@
 // recipes.js — crafting-opskrifter (shaped mønstre + shapeless) og matching
 
 import { B } from './blocks.js';
-import { I } from './items.js';
+import { I, BOAT_TYPES } from './items.js';
 
 // Shaped: pattern = rækker af strenge; key mapper tegn -> item-id. '.' / ' ' = tom.
 // Shapeless: ingredients = liste af item-ids (duplikater = flere af samme).
@@ -22,8 +22,7 @@ shapeless([I.IRON_INGOT, I.FLINT], I.FLINT_STEEL);
 shapeless([B.GRAVEL], I.FLINT); // nødopskrift hvis man ikke har fundet flint
 shaped(['XXX', 'X.X', 'XXX'], { X: B.COBBLE }, B.FURNACE);
 shaped(['XX', 'XX', 'XX'], { X: B.PLANKS }, B.DOOR_CLOSED, 3);
-// TNT: kul som "krudt" (forenkling — der er ikke gunpowder i spillet)
-shaped(['CSC', 'SCS', 'CSC'], { C: I.COAL, S: B.SAND }, B.TNT);
+shaped(['GSG', 'SGS', 'GSG'], { G: I.GUNPOWDER, S: B.SAND }, B.TNT);
 
 // ---- Værktøj (4 materialer x 5 typer) ----
 const MATERIALS = [
@@ -141,24 +140,79 @@ shapeless([B.MAGMA_BLOCK], I.MAGMA_CREAM, 4);
 
 // Nye opskrifter skal appendes: unlocked gemmes som listeindekser i saves.
 shaped(['GGG', 'GEG', 'GTG'], { G: B.GLASS, E: I.EYE_OF_ENDER, T: I.GHAST_TEAR }, B.END_CRYSTAL);
+const ARMOR_RECIPE_SETS = [
+  [I.IRON_INGOT, { helmet: I.IRON_HELMET, chestplate: I.IRON_CHESTPLATE, leggings: I.IRON_LEGGINGS, boots: I.IRON_BOOTS }],
+  [I.GOLD_INGOT, { helmet: I.GOLD_HELMET, chestplate: I.GOLD_CHESTPLATE, leggings: I.GOLD_LEGGINGS, boots: I.GOLD_BOOTS }],
+  [I.DIAMOND, { helmet: I.DIAMOND_HELMET, chestplate: I.DIAMOND_CHESTPLATE, leggings: I.DIAMOND_LEGGINGS, boots: I.DIAMOND_BOOTS }],
+];
+for (const [material, ids] of ARMOR_RECIPE_SETS) {
+  shaped(['MMM', 'M.M'], { M: material }, ids.helmet);
+  shaped(['M.M', 'MMM', 'MMM'], { M: material }, ids.chestplate);
+  shaped(['MMM', 'M.M', 'M.M'], { M: material }, ids.leggings);
+  shaped(['M.M', 'M.M'], { M: material }, ids.boots);
+}
+for (const log of [B.JUNGLE_LOG, B.SPRUCE_LOG, B.ACACIA_LOG, B.SWAMP_LOG]) shapeless([log], B.PLANKS, 4);
+shapeless([I.BEETROOT], I.BEETROOT_SEEDS, 1);
+shapeless([I.MELON_SLICE], I.MELON_SEEDS, 1);
+shapeless([B.PUMPKIN], I.PUMPKIN_SEEDS, 4);
+shaped(['M.M', '.M.'], { M: B.PLANKS }, I.BOWL, 4);
+shapeless([I.BOWL, I.BEETROOT, I.BEETROOT], I.BEETROOT_SOUP, 1);
+shapeless([B.PUMPKIN, I.EGG, I.SUGAR], I.PUMPKIN_PIE, 1);
+shaped(['DD', 'DD'], { D: I.GLOWSTONE_DUST }, B.GLOWSTONE);
+shaped(['..S', '.SL', 'S.L'], { S: I.STICK, L: I.STRING }, I.FISHING_ROD);
+shaped(['EEE', 'EEE', 'EEE'], { E: I.EMERALD }, B.EMERALD_BLOCK);
+shapeless([B.EMERALD_BLOCK], I.EMERALD, 9);
+shaped(['CCC', 'CCC', 'CCC'], { C: I.COPPER_INGOT }, B.COPPER_BLOCK);
+shapeless([B.COPPER_BLOCK], I.COPPER_INGOT, 9);
+shapeless([B.WAXED_COPPER_BLOCK], I.COPPER_INGOT, 9);
+shapeless([B.COPPER_BLOCK, I.HONEYCOMB], B.WAXED_COPPER_BLOCK);
+shapeless([B.EXPOSED_COPPER, I.HONEYCOMB], B.WAXED_EXPOSED_COPPER);
+shapeless([B.WEATHERED_COPPER, I.HONEYCOMB], B.WAXED_WEATHERED_COPPER);
+shapeless([B.OXIDIZED_COPPER, I.HONEYCOMB], B.WAXED_OXIDIZED_COPPER);
+for (const type of BOAT_TYPES) shaped(['X.X', 'XXX'], { X: type.ingredient }, type.item);
+shapeless([
+  I.NETHERITE_SCRAP, I.NETHERITE_SCRAP, I.NETHERITE_SCRAP, I.NETHERITE_SCRAP,
+  I.GOLD_INGOT, I.GOLD_INGOT, I.GOLD_INGOT, I.GOLD_INGOT,
+], I.NETHERITE_INGOT);
+shaped(['NNN', 'NNN', 'NNN'], { N: I.NETHERITE_INGOT }, B.NETHERITE_BLOCK);
+shapeless([B.NETHERITE_BLOCK], I.NETHERITE_INGOT, 9);
+shaped(['DND', 'DTD', 'DDD'], { D: I.DIAMOND, N: B.NETHERRACK, T: I.NETHERITE_UPGRADE }, I.NETHERITE_UPGRADE, 2);
+shaped(['II', 'PP', 'PP'], { I: I.IRON_INGOT, P: B.PLANKS }, B.SMITHING_TABLE);
+shaped(['III', 'III', 'III'], { I: B.ICE }, B.PACKED_ICE);
+shaped(['III', 'III', 'III'], { I: B.PACKED_ICE }, B.BLUE_ICE);
+shaped(['PIP', 'PPP', ' P '], { P: B.PLANKS, I: I.IRON_INGOT }, I.SHIELD);
+shaped(['I I', 'I I', 'ISI'], { I: I.IRON_INGOT, S: I.STICK }, B.RAIL_X, 16);
+shaped(['I I', 'III'], { I: I.IRON_INGOT }, I.MINECART);
 
 // ---- Smelting (ovn) ----
-// SMELTING[inputId] = { result, count } · FUELS[id] = brændetid i sekunder
+// SMELTING[inputId] = { result, count, xp } · FUELS[id] = brændetid i sekunder
 export const SMELTING = {
-  [B.IRON_ORE]: { result: I.IRON_INGOT, count: 1 },
-  [B.GOLD_ORE]: { result: I.GOLD_INGOT, count: 1 },
-  [B.SAND]: { result: B.GLASS, count: 1 },
-  [B.COBBLE]: { result: B.STONE, count: 1 },
-  [B.STONE]: { result: B.SMOOTH_STONE, count: 1 },
-  [I.CLAY_BALL]: { result: B.TERRACOTTA, count: 1 },
-  [B.NETHERRACK]: { result: I.NETHER_BRICK, count: 1 },
-  [B.LOG]: { result: I.COAL, count: 1 },    // trækul
-  [I.RAW_BEEF]: { result: I.COOKED_BEEF, count: 1 },
-  [I.RAW_PORKCHOP]: { result: I.COOKED_PORKCHOP, count: 1 },
-  [I.RAW_CHICKEN]: { result: I.COOKED_CHICKEN, count: 1 },
-  [I.RAW_MUTTON]: { result: I.COOKED_MUTTON, count: 1 },
-  [I.POTATO]: { result: I.BAKED_POTATO, count: 1 },
-  [I.ROTTEN_FLESH]: { result: I.LEATHER, count: 1 },
+  [B.ANCIENT_DEBRIS]: { result: I.NETHERITE_SCRAP, count: 1, xp: 2 },
+  [B.IRON_ORE]: { result: I.IRON_INGOT, count: 1, xp: 0.7 },
+  [B.GOLD_ORE]: { result: I.GOLD_INGOT, count: 1, xp: 1 },
+  [B.COPPER_ORE]: { result: I.COPPER_INGOT, count: 1, xp: 0.7 },
+  [B.DEEPSLATE_COPPER_ORE]: { result: I.COPPER_INGOT, count: 1, xp: 0.7 },
+  [I.RAW_COPPER]: { result: I.COPPER_INGOT, count: 1, xp: 0.7 },
+  [B.COAL_ORE]: { result: I.COAL, count: 1, xp: 0.1 },
+  [B.DIAMOND_ORE]: { result: I.DIAMOND, count: 1, xp: 1 },
+  [B.EMERALD_ORE]: { result: I.EMERALD, count: 1, xp: 1 },
+  [B.REDSTONE_ORE]: { result: I.REDSTONE_DUST, count: 1, xp: 0.7 },
+  [B.LAPIS_ORE]: { result: I.LAPIS_LAZULI, count: 1, xp: 0.2 },
+  [B.QUARTZ_ORE]: { result: I.QUARTZ, count: 1, xp: 0.2 },
+  [B.SAND]: { result: B.GLASS, count: 1, xp: 0.1 },
+  [B.COBBLE]: { result: B.STONE, count: 1, xp: 0.1 },
+  [B.STONE]: { result: B.SMOOTH_STONE, count: 1, xp: 0.1 },
+  [I.CLAY_BALL]: { result: B.TERRACOTTA, count: 1, xp: 0.35 },
+  [B.NETHERRACK]: { result: I.NETHER_BRICK, count: 1, xp: 0.1 },
+  [B.LOG]: { result: I.COAL, count: 1, xp: 0.15 },    // trækul
+  [I.RAW_BEEF]: { result: I.COOKED_BEEF, count: 1, xp: 0.35 },
+  [I.RAW_PORKCHOP]: { result: I.COOKED_PORKCHOP, count: 1, xp: 0.35 },
+  [I.RAW_CHICKEN]: { result: I.COOKED_CHICKEN, count: 1, xp: 0.35 },
+  [I.RAW_MUTTON]: { result: I.COOKED_MUTTON, count: 1, xp: 0.35 },
+  [I.POTATO]: { result: I.BAKED_POTATO, count: 1, xp: 0.35 },
+  [I.RAW_COD]: { result: I.COOKED_COD, count: 1, xp: 0.35 },
+  [I.RAW_SALMON]: { result: I.COOKED_SALMON, count: 1, xp: 0.35 },
+  [I.ROTTEN_FLESH]: { result: I.LEATHER, count: 1, xp: 0.35 },
 };
 
 export const FUELS = {
@@ -172,6 +226,8 @@ export const FUELS = {
   [B.BOOKSHELF]: 15, [B.NOTE_BLOCK]: 15, [B.BEE_NEST]: 15, [B.HAY_BALE]: 20,
   [I.WOOD_PICKAXE]: 10, [I.WOOD_AXE]: 10, [I.WOOD_SHOVEL]: 10, [I.WOOD_SWORD]: 10,
 };
+for (const type of BOAT_TYPES) FUELS[type.item] = 60;
+FUELS[B.SMITHING_TABLE] = 15;
 
 export const COOK_TIME = 6; // sekunder pr. item
 

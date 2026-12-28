@@ -1,9 +1,9 @@
 // ui.js — al DOM-baseret UI: hotbar, hjerter, inventory, menuer, debug, toast
 
-import { BLOCKS, B } from './blocks.js';
+import { BLOCKS, B, BIOME_BLOCK_IDS } from './blocks.js';
 import { drawBlockIcon } from './textures.js';
 import { HOTBAR_SIZE, STORAGE_SIZE, MAX_STACK } from './inventory.js';
-import { getItemDef, drawItemIcon, I, ITEMS, toolMaxDur } from './items.js';
+import { getItemDef, drawItemIcon, I, ITEMS, toolMaxDur, ARMOR_ITEM_IDS, SPLASH_POTION_ITEMS, BOAT_ITEMS, NETHERITE_GEAR_IDS } from './items.js';
 import { COOK_TIME, RECIPES } from './recipes.js';
 import { EFFECT_DEFS } from './effects.js';
 import { BREW_TIME, BREWING_SLOTS } from './brewing.js';
@@ -34,7 +34,7 @@ const HUNGER_PX = [
 // Splash-tekster til hovedmenuen (som Minecrafts gule roterede tekst)
 const SPLASHES = [
   'Nu med TNT!', '100% procedurel!', 'Ingen build-step!', 'WebGL2 power!',
-  'Også med redstone!', 'Free look!', '100 tests bestået!', 'Nu med Vibrant Visuals!', 'Nu med landbrug!', 'Nu med brygning!', 'Nu med pistons!', 'Nu med strongholds!',
+  'Også med redstone!', 'Free look!', '198 tests bestået!', 'Nu med Vibrant Visuals!', 'Nu med landbrug!', 'Nu med brygning!', 'Nu med pistons!', 'Nu med strongholds!',
   'Nu med enchanting!', 'Ambolten virker!', 'Blokken er større!', 'Husk at spise!', 'Nether venter!', 'Crafting since 2025!',
   'Armen er 3D!', 'Lavet fra bunden!', 'Ingen eksterne assets!',
 ];
@@ -48,37 +48,47 @@ const CREATIVE_TABS = [
       B.SMOOTH_STONE, B.ANDESITE, B.DIORITE, B.GRANITE, B.DEEPSLATE, B.TUFF, B.CALCITE,
       B.CLAY, B.TERRACOTTA, B.CONCRETE, B.QUARTZ_BLOCK, B.NETHER_BRICKS, B.RED_NETHER_BRICKS,
       B.PURPUR_BLOCK, B.PRISMARINE, B.BONE_BLOCK, B.HAY_BALE, B.SLIME_BLOCK, B.HONEY_BLOCK, B.MAGMA_BLOCK,
+      ...BIOME_BLOCK_IDS,
     ],
   },
   {
     name: 'Malm & decoration', icon: B.CRAFTING_TABLE, ids: [
-      B.COAL_ORE, B.IRON_ORE, B.GOLD_ORE, B.DIAMOND_ORE, B.LEAVES, B.CRAFTING_TABLE, B.FURNACE,
+      B.COAL_ORE, B.IRON_ORE, B.GOLD_ORE, B.DIAMOND_ORE, B.EMERALD_ORE, B.EMERALD_BLOCK,
+      B.COPPER_ORE, B.DEEPSLATE_COPPER_ORE, B.COPPER_BLOCK, B.EXPOSED_COPPER, B.WEATHERED_COPPER, B.OXIDIZED_COPPER,
+      B.WAXED_COPPER_BLOCK, B.WAXED_EXPOSED_COPPER, B.WAXED_WEATHERED_COPPER, B.WAXED_OXIDIZED_COPPER,
+      B.LEAVES, B.CRAFTING_TABLE, B.FURNACE,
       B.DOOR_CLOSED, B.TORCH, B.CHEST, B.LADDER, B.FENCE, B.TRAPDOOR_CLOSED, B.BED,
       B.QUARTZ_ORE, B.SEA_LANTERN, B.BOOKSHELF, B.NOTE_BLOCK, B.BEE_NEST,
     ],
   },
   { name: 'Redstone', icon: B.REDSTONE_BLOCK, ids: [B.REDSTONE_ORE, B.REDSTONE_TORCH_ON, B.LEVER_OFF, B.BUTTON, B.REDSTONE_LAMP, B.REDSTONE_BLOCK, B.TNT, B.REPEATER, B.CRAFTER, B.HOPPER, B.COMPARATOR, B.OBSERVER, B.PISTON, B.STICKY_PISTON, I.REDSTONE_DUST] },
   { name: 'Dimensioner', icon: B.OBSIDIAN, ids: [B.OBSIDIAN, B.NETHERRACK, B.SOUL_SAND, B.LAVA, B.WATER, B.END_STONE, B.DRAGON_EGG, B.END_PORTAL_FRAME, B.END_CRYSTAL, I.ENDER_PEARL, I.EYE_OF_ENDER] },
-  { name: 'Værktøj', icon: I.DIAMOND_PICKAXE, ids: [I.WOOD_PICKAXE, I.STONE_PICKAXE, I.IRON_PICKAXE, I.DIAMOND_PICKAXE, I.WOOD_AXE, I.STONE_AXE, I.IRON_AXE, I.DIAMOND_AXE, I.WOOD_SHOVEL, I.STONE_SHOVEL, I.IRON_SHOVEL, I.DIAMOND_SHOVEL, I.WOOD_SWORD, I.STONE_SWORD, I.IRON_SWORD, I.DIAMOND_SWORD, I.FLINT_STEEL, I.SHEARS, I.BOW, I.ARROW, I.CLOCK, I.COMPASS] },
+  { name: 'Værktøj', icon: I.DIAMOND_PICKAXE, ids: [I.WOOD_PICKAXE, I.STONE_PICKAXE, I.IRON_PICKAXE, I.DIAMOND_PICKAXE, I.WOOD_AXE, I.STONE_AXE, I.IRON_AXE, I.DIAMOND_AXE, I.WOOD_SHOVEL, I.STONE_SHOVEL, I.IRON_SHOVEL, I.DIAMOND_SHOVEL, I.WOOD_SWORD, I.STONE_SWORD, I.IRON_SWORD, I.DIAMOND_SWORD, I.FLINT_STEEL, I.SHEARS, I.BOW, I.ARROW, I.CLOCK, I.COMPASS, I.SHIELD] },
   { name: 'Mad', icon: I.COOKED_BEEF, ids: [I.RAW_BEEF, I.COOKED_BEEF, I.RAW_PORKCHOP, I.COOKED_PORKCHOP, I.RAW_CHICKEN, I.COOKED_CHICKEN, I.RAW_MUTTON, I.COOKED_MUTTON, I.APPLE, I.ROTTEN_FLESH, I.GOLDEN_APPLE] },
   {
     name: 'Landbrug', icon: I.WHEAT_SEEDS, ids: [
-      B.FARMLAND, I.WHEAT_SEEDS, I.WHEAT, I.CARROT, I.POTATO, I.BREAD, I.BAKED_POTATO,
+      B.FARMLAND, B.PUMPKIN, I.WHEAT_SEEDS, I.WHEAT, I.CARROT, I.POTATO, I.BREAD, I.BAKED_POTATO,
+      I.BEETROOT_SEEDS, I.BEETROOT, I.BEETROOT_SOUP, I.MELON_SEEDS, I.PUMPKIN_SEEDS,
+      I.PUMPKIN_PIE, I.POISONOUS_POTATO, I.BOWL, I.EGG,
       I.WOOD_HOE, I.STONE_HOE, I.IRON_HOE, I.DIAMOND_HOE,
     ],
   },
   {
     name: 'Brygning', icon: I.POTION_SWIFTNESS, ids: [
       B.BREWING_STAND, B.SUGAR_CANE, B.MELON, I.GLASS_BOTTLE, I.WATER_BOTTLE,
-      I.BLAZE_POWDER, I.BLAZE_ROD, I.GHAST_TEAR, I.GOLD_NUGGET, I.MAGMA_CREAM,
+      I.BLAZE_POWDER, I.GLOWSTONE_DUST, I.BLAZE_ROD, I.GHAST_TEAR, I.GOLD_NUGGET, I.MAGMA_CREAM,
       I.NETHER_WART, I.AWKWARD_POTION, I.POTION_HEALING,
       I.POTION_SWIFTNESS, I.POTION_FIRE_RESISTANCE, I.POTION_POISON, I.POTION_REGENERATION,
+      I.POTION_SWIFTNESS_EXTENDED, I.POTION_FIRE_RESISTANCE_EXTENDED, I.POTION_POISON_EXTENDED, I.POTION_REGENERATION_EXTENDED,
+      I.POTION_HEALING_ENHANCED, I.POTION_SWIFTNESS_ENHANCED, I.POTION_POISON_ENHANCED, I.POTION_REGENERATION_ENHANCED,
+      ...SPLASH_POTION_ITEMS,
       I.SUGAR, I.MELON_SLICE, I.GLISTERING_MELON, I.SPIDER_EYE,
     ],
   },
   {
     name: 'Diverse', icon: I.DIAMOND, ids: [
-      I.STICK, I.COAL, I.IRON_INGOT, I.GOLD_INGOT, I.DIAMOND, I.FLINT, I.MAGMA_CREAM,
+      I.STICK, I.COAL, I.GUNPOWDER, I.IRON_INGOT, I.GOLD_INGOT, I.RAW_COPPER, I.COPPER_INGOT,
+      I.DIAMOND, I.EMERALD, I.FLINT, I.MAGMA_CREAM,
       I.STRING, I.FEATHER, I.LEATHER, I.SNOWBALL, I.BONE, I.SLIMEBALL,
       I.QUARTZ, I.CLAY_BALL, I.BRICK, I.NETHER_BRICK, I.HONEYCOMB,
       I.PRISMARINE_SHARD, I.PRISMARINE_CRYSTAL, I.PAPER, I.BOOK,
@@ -88,8 +98,20 @@ const CREATIVE_TABS = [
   { name: 'Enchanting', icon: B.ENCHANTING_TABLE, ids: [
     B.ENCHANTING_TABLE, B.ANVIL, B.LAPIS_ORE, B.LAPIS_BLOCK, B.IRON_BLOCK, B.BOOKSHELF,
     I.LAPIS_LAZULI, I.BOOK, I.ENCHANTED_BOOK,
-    I.LEATHER_HELMET, I.LEATHER_CHESTPLATE, I.LEATHER_LEGGINGS, I.LEATHER_BOOTS,
+    ...ARMOR_ITEM_IDS,
   ] },
+  {
+    name: 'Fishing', icon: I.FISHING_ROD, ids: [
+      I.FISHING_ROD, I.RAW_COD, I.COOKED_COD, I.RAW_SALMON, I.COOKED_SALMON,
+      I.TROPICAL_FISH, I.PUFFERFISH, I.INK_SAC, I.SADDLE, I.NAME_TAG,
+    ],
+  },
+  { name: 'Transport', icon: I.OAK_BOAT, ids: [...BOAT_ITEMS, B.RAIL_X, B.RAIL_Z, I.MINECART] },
+  { name: 'Netherite', icon: I.NETHERITE_INGOT, ids: [
+    B.ANCIENT_DEBRIS, I.NETHERITE_SCRAP, I.NETHERITE_INGOT, B.NETHERITE_BLOCK,
+    B.SMITHING_TABLE, I.NETHERITE_UPGRADE, ...NETHERITE_GEAR_IDS,
+  ] },
+  { name: 'Ice', icon: B.ICE, ids: [B.ICE, B.PACKED_ICE, B.BLUE_ICE] },
 ];
 
 export class UI {
@@ -122,6 +144,7 @@ export class UI {
       menuMain: document.getElementById('menu-main'),
     };
     this.slots = [];
+    this.offhandSlot = null;
     this.heartEls = [];
     this.hungerEls = [];
     this.ccTab = 0;        // kreativ-fane
@@ -152,6 +175,19 @@ export class UI {
       this.el.hotbar.appendChild(d);
       this.slots.push({ div: d, canvas: cv, count, dur });
     }
+    const offhand = document.createElement('div');
+    offhand.className = 'slot offhand-slot';
+    offhand.title = 'Offhand (Q)';
+    const offhandCanvas = document.createElement('canvas');
+    offhandCanvas.width = offhandCanvas.height = 48;
+    const offhandCount = document.createElement('span');
+    offhandCount.className = 'count';
+    const offhandDur = document.createElement('div');
+    offhandDur.className = 'durbar hidden';
+    offhandDur.appendChild(document.createElement('div'));
+    offhand.appendChild(offhandCanvas); offhand.appendChild(offhandCount); offhand.appendChild(offhandDur);
+    this.el.hotbar.appendChild(offhand);
+    this.offhandSlot = { div: offhand, canvas: offhandCanvas, count: offhandCount, dur: offhandDur };
     // Hjerter
     for (let i = 0; i < 10; i++) {
       const cv = document.createElement('canvas');
@@ -257,6 +293,17 @@ export class UI {
       // Holdbarheds-bjælke på værktøj
       this.updateDurBar(s.dur, stack);
       s.div.classList.toggle('selected', i === inv.selected);
+      s.div.classList.toggle('enchanted', !!(stack && stack.ench && Object.keys(stack.ench).length));
+    }
+    if (this.offhandSlot) {
+      const s = this.offhandSlot, stack = inv.offhand;
+      const ctx = s.canvas.getContext('2d');
+      ctx.clearRect(0, 0, 48, 48);
+      if (stack) {
+        this.drawStackIcon(s.canvas, stack);
+        s.count.textContent = (stack.count !== Infinity && stack.count > 1) ? stack.count : '';
+      } else s.count.textContent = '';
+      this.updateDurBar(s.dur, stack);
       s.div.classList.toggle('enchanted', !!(stack && stack.ench && Object.keys(stack.ench).length));
     }
     this.updateHand();
@@ -759,6 +806,7 @@ export class UI {
       }
       hb.appendChild(row);
       body.appendChild(hb);
+      this.buildOffhandSlot(body);
     } else {
       const panel = this.el.inventory.querySelector('.panel');
       if (panel) panel.classList.remove('cc-full');
@@ -771,6 +819,7 @@ export class UI {
       rbBtn.addEventListener('click', () => { this.rbOpen = !this.rbOpen; this.game.sfx.click(); this.buildInventory(); });
       body.appendChild(rbBtn);
       this.buildArmorSlots(body);
+      this.buildOffhandSlot(body);
       // Lager
       const st = document.createElement('div');
       st.className = 'inv-section';
@@ -1188,6 +1237,49 @@ export class UI {
     this.updateCursorEl();
   }
 
+  openSmithing() {
+    this.cursorEl.style.display = 'none';
+    this.buildSmithing();
+    document.getElementById('anvil').classList.remove('hidden');
+    this.showHud(false);
+  }
+
+  closeSmithing() {
+    this.cursorEl.style.display = 'none';
+    document.getElementById('anvil').classList.add('hidden');
+    this.showHud(true);
+    this.refreshHotbar();
+  }
+
+  buildSmithing() {
+    const game = this.game, st = game.smithingState(), quote = game.currentSmithingQuote();
+    const body = document.getElementById('anvil-body');
+    if (!st || !body) return;
+    body.innerHTML = '';
+    const row = document.createElement('div');
+    row.className = 'craft-row';
+    for (const [index, label] of [[0, 'Template'], [1, 'Diamond gear'], [2, 'Netherite ingot']]) {
+      const wrap = document.createElement('div');
+      const lbl = document.createElement('div');
+      lbl.className = 'inv-label'; lbl.textContent = label;
+      wrap.appendChild(lbl);
+      wrap.appendChild(this.makeSlotEl(st.slots[index], () => game.smithingSlotClick(index)));
+      row.appendChild(wrap);
+    }
+    const arrow = document.createElement('div');
+    arrow.className = 'craft-arrow'; arrow.textContent = '→'; row.appendChild(arrow);
+    const out = this.makeSlotEl(quote.result, () => game.smithingSlotClick(3));
+    if (quote.valid) out.style.borderColor = '#7ddf64';
+    row.appendChild(out);
+    body.appendChild(row);
+    const status = document.createElement('div');
+    status.className = 'anvil-status';
+    status.textContent = quote.valid ? 'No XP cost · durability and enchantments preserved' : quote.reason;
+    body.appendChild(status);
+    this.buildPlayerInv(body, () => this.buildSmithing());
+    this.updateCursorEl();
+  }
+
   buildArmorSlots(body) {
     const game = this.game;
     const section = document.createElement('div');
@@ -1204,6 +1296,19 @@ export class UI {
       row.appendChild(el);
     }
     section.appendChild(row);
+    body.appendChild(section);
+  }
+
+  buildOffhandSlot(body, refreshFn) {
+    const inv = this.game.inventory;
+    const section = document.createElement('div');
+    section.className = 'inv-section offhand-section';
+    const label = document.createElement('div');
+    label.className = 'inv-label';
+    label.textContent = 'Offhand (Q)';
+    const slot = this.makeSlotEl(inv.offhand, () => this.slotClick(inv.offhandSlots, 0, refreshFn));
+    if (!inv.offhand) slot.title = 'Offhand (Q)';
+    section.appendChild(label); section.appendChild(slot);
     body.appendChild(section);
   }
 
@@ -1236,6 +1341,7 @@ export class UI {
     }
     body.appendChild(storageGrid);
     body.appendChild(hotbarRow);
+    this.buildOffhandSlot(body, refreshFn);
   }
 
   // ---- Recipe book sidepanel ----

@@ -1,4 +1,4 @@
-// inventory.js — hotbar (9) + lager (27), stakke op til 64, kreativ = uendelig
+// inventory.js — hotbar (9) + lager (27) + offhand, stakke op til 64, kreativ = uendelig
 
 import { toolMaxDur, getItemDef } from './items.js';
 import { stackToSave, stackFromSave } from './save.js';
@@ -12,6 +12,7 @@ export class Inventory {
     this.mode = mode;
     this.hotbar = new Array(HOTBAR_SIZE).fill(null);   // {id, count}
     this.storage = new Array(STORAGE_SIZE).fill(null);
+    this.offhandSlots = [null];
     this.selected = 0;
     if (mode === 'creative') {
       // Start-hotbar med de mest brugte blokke
@@ -20,9 +21,12 @@ export class Inventory {
     }
   }
 
+  get offhand() { return this.offhandSlots[0]; }
+  set offhand(stack) { this.offhandSlots[0] = stack || null; }
+
   setMode(mode) {
     this.mode = mode;
-    for (const arr of [this.hotbar, this.storage]) for (const s of arr) {
+    for (const arr of [this.hotbar, this.storage, this.offhandSlots]) for (const s of arr) {
       if (!s) continue;
       const maxStack = getItemDef(s.id).stack || MAX_STACK;
       if (mode === 'creative') {
@@ -38,6 +42,14 @@ export class Inventory {
   }
 
   selectedItem() { return this.hotbar[this.selected]; }
+
+  swapOffhand() {
+    const selected = this.selectedItem();
+    if (!selected && !this.offhand) return false;
+    this.hotbar[this.selected] = this.offhand;
+    this.offhand = selected;
+    return true;
+  }
 
   // Fælles additionslogik for rigtige og simulerede inventories.
   _addItemToArrays(arrays, id, count, dur = null, meta = null) {
@@ -103,15 +115,15 @@ export class Inventory {
 
   countItem(id) {
     let n = 0;
-    for (const arr of [this.hotbar, this.storage])
+    for (const arr of [this.hotbar, this.storage, this.offhandSlots])
       for (const s of arr) if (s && s.id === id) n += s.count === Infinity ? 1 : s.count;
     return n;
   }
 
-  // Fjern op til count af et item fra hotbar+lager; returnerer rest
+  // Fjern op til count af et item fra hotbar+lager+offhand; returnerer rest
   removeItem(id, count = 1) {
     let remaining = count;
-    for (const arr of [this.hotbar, this.storage]) {
+    for (const arr of [this.hotbar, this.storage, this.offhandSlots]) {
       for (let i = 0; i < arr.length && remaining > 0; i++) {
         const s = arr[i];
         if (s && s.id === id && s.count !== Infinity) {
@@ -130,6 +142,7 @@ export class Inventory {
       selected: this.selected,
       hotbar: this.hotbar.map(stackToSave),
       storage: this.storage.map(stackToSave),
+      offhand: stackToSave(this.offhand),
     };
   }
 
@@ -139,6 +152,7 @@ export class Inventory {
     this.selected = o.selected || 0;
     if (o.hotbar) this.hotbar = o.hotbar.map(stackFromSave);
     if (o.storage) this.storage = o.storage.map(stackFromSave);
+    this.offhand = stackFromSave(o.offhand);
     while (this.hotbar.length < HOTBAR_SIZE) this.hotbar.push(null);
     while (this.storage.length < STORAGE_SIZE) this.storage.push(null);
   }

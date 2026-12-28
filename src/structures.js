@@ -27,7 +27,7 @@ export function getVillageCenter(gen) {
     const x = bx + dx, z = bz + dz;
     const biome = gen.biomeAt(x, z), y = gen.heightAt(x, z, biome);
     const top = gen.topBlock(biome, y);
-    if (y > SEA_LEVEL + 1 && y < WORLD_H - 10 && (top === B.GRASS || top === B.SAND || top === B.SNOW_GRASS)) {
+    if (y > SEA_LEVEL + 1 && y < WORLD_H - 10 && (top === B.GRASS || top === B.SAND || top === B.SNOW_GRASS || top === B.ORANGE_TERRACOTTA || top === B.PODZOL || top === B.COARSE_DIRT)) {
       gen._villageCenter = { x, y, z, biome };
       return gen._villageCenter;
     }
@@ -51,12 +51,20 @@ function lootForVillage(seed, house) {
     { id: I.BREAD, count: 2 }, { id: I.COAL, count: 3 }, { id: I.IRON_INGOT, count: 1 },
     { id: I.WHEAT_SEEDS, count: 4 }, { id: I.APPLE, count: 2 }, { id: I.LEATHER, count: 1 },
     { id: I.REDSTONE_DUST, count: 2 }, { id: I.GOLD_NUGGET, count: 2 },
+    { id: I.BEETROOT_SEEDS, count: 2 }, { id: I.MELON_SEEDS, count: 1 }, { id: I.PUMPKIN_SEEDS, count: 1 },
   ];
   const count = 3 + Math.floor(rng() * 3);
   for (let i = 0; i < count; i++) {
     const item = table[Math.floor(rng() * table.length)];
     const slot = Math.floor(rng() * slots.length);
     slots[slot] = { id: item.id, count: Math.max(1, item.count - Math.floor(rng() * 2)) };
+  }
+  if (rng() < 0.18) {
+    const chainmail = [I.CHAINMAIL_HELMET, I.CHAINMAIL_CHESTPLATE, I.CHAINMAIL_LEGGINGS, I.CHAINMAIL_BOOTS];
+    const id = chainmail[Math.floor(rng() * chainmail.length)];
+    let slot = Math.floor(rng() * slots.length);
+    if (slots[slot]) slot = slots.findIndex(stack => !stack);
+    if (slot >= 0) slots[slot] = { id, count: 1 };
   }
   return slots;
 }
@@ -94,7 +102,9 @@ function house(gen, chunk, v, cx, cz, index) {
 }
 
 function placeVillage(gen, chunk, v) {
-  const ground = v.biome === 'desert' ? B.SAND : v.biome === 'snow' ? B.SNOW_GRASS : B.GRASS;
+  const ground = v.biome === 'desert' ? B.SAND
+    : v.biome === 'snow' || v.biome === 'snowy_taiga' ? B.SNOW_GRASS
+    : v.biome === 'badlands' ? B.ORANGE_TERRACOTTA : B.GRASS;
   // Flad landsbyplatte og krydsende stier.
   for (let dx = -10; dx <= 10; dx++) {
     for (let dz = -10; dz <= 10; dz++) {
@@ -159,6 +169,42 @@ function placeStronghold(gen, chunk, s) {
     put(gen, chunk, x, y, shaftZ, B.STONE_BRICKS);
     for (let yy = 1; yy <= 3; yy++) put(gen, chunk, x, y + yy, shaftZ, 0);
   }
+}
+
+export function getBastionCenter(gen) {
+  if (gen._bastionCenter) return gen._bastionCenter;
+  const seed = gen.seed >>> 0;
+  gen._bastionCenter = { x: 64 + (seed % 64), y: 32, z: -64 - ((seed >>> 6) % 64) };
+  return gen._bastionCenter;
+}
+
+function placeBastion(gen, chunk, center) {
+  const { x, y, z } = center;
+  for (let dx = -3; dx <= 3; dx++) for (let dz = -3; dz <= 3; dz++) {
+    put(gen, chunk, x + dx, y, z + dz, B.NETHER_BRICKS);
+    for (let yy = 1; yy <= 4; yy++) put(gen, chunk, x + dx, y + yy, z + dz, 0);
+    const edge = Math.abs(dx) === 3 || Math.abs(dz) === 3;
+    if (edge) for (let yy = 1; yy <= 3; yy++) {
+      if (dx === 0 && dz === 3 && yy <= 2) continue;
+      put(gen, chunk, x + dx, y + yy, z + dz, B.NETHER_BRICKS);
+    }
+    put(gen, chunk, x + dx, y + 4, z + dz, B.NETHER_BRICKS);
+  }
+  for (const [dx, dz] of [[-2, -2], [2, -2], [-2, 2], [2, 2]]) {
+    put(gen, chunk, x + dx, y + 3, z + dz, B.GLOWSTONE);
+  }
+  const slots = new Array(27).fill(null);
+  slots[0] = { id: I.NETHERITE_UPGRADE, count: 1 };
+  slots[1] = { id: I.NETHERITE_INGOT, count: 1 };
+  slots[2] = { id: I.GOLD_INGOT, count: 4 };
+  slots[3] = { id: B.ANCIENT_DEBRIS, count: 2 };
+  slots[4] = { id: I.ENCHANTED_BOOK, count: 1, ench: { soulSpeed: 1 + ((gen.seed >>> 8) % 3) } };
+  putLoot(gen, chunk, x, y + 1, z, slots);
+}
+
+export function decorateNetherStructures(gen, chunk) {
+  const center = getBastionCenter(gen);
+  if (nearChunk(chunk, center.x, center.z, 4)) placeBastion(gen, chunk, center);
 }
 
 export function decorateStructures(gen, chunk) {

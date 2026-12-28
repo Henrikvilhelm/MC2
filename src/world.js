@@ -3,22 +3,25 @@
 
 import { Chunk, CHUNK, WORLD_H, generateMeshData } from './chunk.js';
 import { Generator, computeLight, computeLightColumn } from './generator.js';
-import { BLOCKS, B, isRedstoneComponent } from './blocks.js';
+import { BLOCKS, B, isRedstoneComponent, isWaterBlock, isWaterSource } from './blocks.js';
 import { recomputeRedstone, tickRedstone, cleanupPistonBlock } from './redstone.js';
 import { createFurnaceState, serializeFurnace, deserializeFurnace } from './furnace.js';
 import { isCropBlock, isFarmlandBlock } from './farming.js';
+import { isCopperBlock } from './copper.js';
 import { createBrewingState, brewingRecipeKey } from './brewing.js';
 import { stackToSave, stackFromSave } from './save.js';
+import { queueWaterUpdate, queueWaterUpdates } from './water.js';
 
 // Container-blokke: blok-id -> antal slots
 export const CONTAINER_SIZES = {
   [B.CHEST]: 27, [B.CRAFTER]: 10, [B.HOPPER]: 5, [B.BREWING_STAND]: 5,
-  [B.ENCHANTING_TABLE]: 2, [B.ANVIL]: 3,
+  [B.ENCHANTING_TABLE]: 2, [B.ANVIL]: 3, [B.SMITHING_TABLE]: 4,
 };
 export function createContainer(blockId) {
   if (blockId === B.BREWING_STAND) return createBrewingState();
   const kind = blockId === B.CRAFTER ? 'crafter' : blockId === B.HOPPER ? 'hopper'
-    : blockId === B.ENCHANTING_TABLE ? 'enchanting' : blockId === B.ANVIL ? 'anvil' : 'chest';
+    : blockId === B.ENCHANTING_TABLE ? 'enchanting' : blockId === B.ANVIL ? 'anvil'
+      : blockId === B.SMITHING_TABLE ? 'smithing' : 'chest';
   return { kind, blockId, slots: new Array(CONTAINER_SIZES[blockId] || 27).fill(null), powered: false };
 }
 
@@ -47,7 +50,14 @@ export class World {
     this.furnaces = new Map();         // "x,y,z" -> ovn-tilstand (input/fuel/output/burn/cook)
     this.containers = new Map();       // "x,y,z" -> { kind, blockId, slots: [...] } (kiste m.m.)
     this.crops = new Map();            // "x,y,z" -> crop-blok-id (vækststadie)
-    this.farmland = new Map();         // "x,y,z" -> tør/våd farmland
+    this.sugarCane = new Map();
+    this.farmland = new Map();         // "x,y,z" -> farmland med fugtighed 0–7
+    this.copper = new Map();
+    this.ice = new Map();
+    this.water = new Map();
+    this.waterUpdates = new Set();
+    this.frostedIce = new Map();
+    this.frostedIceAges = new Map();
     this.endCrystals = new Map();      // "x,y,z" -> END_CRYSTAL (genopbygges fra chunks)
   }
 
@@ -67,6 +77,7 @@ export class World {
     const ed = this.edits.get(key);
     if (ed) for (const [idx, id] of ed) chunk.blocks[idx] = id;
     // Registrér lyskilder og redstone-komponenter
+    const loadedWater = [];
     for (let y = 0; y < WORLD_H; y++)
       for (let z = 0; z < CHUNK; z++)
         for (let x = 0; x < CHUNK; x++) {
@@ -79,7 +90,18 @@ export class World {
           }
           const farmingKey = World.posKey(cx * CHUNK + x, y, cz * CHUNK + z);
           if (isCropBlock(id)) this.crops.set(farmingKey, id);
+          if (id === B.SUGAR_CANE) this.sugarCane.set(farmingKey, id);
           if (isFarmlandBlock(id)) this.farmland.set(farmingKey, id);
+          if (isCopperBlock(id)) this.copper.set(farmingKey, id);
+          if (id === B.ICE) this.ice.set(farmingKey, id);
+          if (isWaterBlock(id)) {
+            this.water.set(farmingKey, id);
+            loadedWater.push([cx * CHUNK + x, y, cz * CHUNK + z, id]);
+          }
+          if (id === B.FROSTED_ICE) {
+            if (!this.frostedIceAges.has(farmingKey)) this.frostedIceAges.set(farmingKey, 0);
+            this.frostedIce.set(farmingKey, this.frostedIceAges.get(farmingKey));
+          }
           if (id === B.FURNACE || id === B.FURNACE_LIT) {
             const fk = World.posKey(cx * CHUNK + x, y, cz * CHUNK + z);
             if (!this.furnaces.has(fk)) this.furnaces.set(fk, createFurnaceState());
@@ -100,6 +122,19 @@ export class World {
     computeLight(chunk);
     this.computeChunkBlockLight(chunk);
     this.chunks.set(key, chunk);
+    for (const [x, y, z, id] of loadedWater) {
+      if (!isWaterSource(id) || DIRS6.some(([dx, dy, dz]) =>
+        !isWaterBlock(this.getBlock(x + dx, y + dy, z + dz)))) queueWaterUpdate(this, x, y, z);
+    }
+    for (let y = 0; y < WORLD_H; y++) for (let i = 0; i < CHUNK; i++) {
+      const edges = [
+        [cx * CHUNK - 1, y, cz * CHUNK + i], [cx * CHUNK + CHUNK, y, cz * CHUNK + i],
+        [cx * CHUNK + i, y, cz * CHUNK - 1], [cx * CHUNK + i, y, cz * CHUNK + CHUNK],
+      ];
+      for (const [x, yy, z] of edges) {
+        if (isWaterBlock(this.getBlock(x, yy, z))) queueWaterUpdate(this, x, yy, z);
+      }
+    }
     for (let dz = -1; dz <= 1; dz++)
       for (let dx = -1; dx <= 1; dx++)
         if (dx !== 0 || dz !== 0) this.markDirty(cx + dx, cz + dz);
@@ -234,6 +269,7 @@ export class World {
     this.updateEmissiveReg(chunk, idx, lx, wy, lz, oldId, id);
     this.updateRedstoneReg(wx, wy, wz, oldId, id);
     this.updateFarmingReg(wx, wy, wz, oldId, id);
+    queueWaterUpdates(this, wx, wy, wz, oldId, id);
     this.updateEndCrystalReg(wx, wy, wz, oldId, id);
     computeLightColumn(chunk, lx, lz);
     if (this.deferLight) this.queueLightAround(wx, wz);
@@ -280,6 +316,7 @@ export class World {
     this.updateEmissiveReg(chunk, idx, lx, wy, lz, oldId, id);
     this.updateRedstoneReg(wx, wy, wz, oldId, id);
     this.updateFarmingReg(wx, wy, wz, oldId, id);
+    queueWaterUpdates(this, wx, wy, wz, oldId, id);
     this.updateEndCrystalReg(wx, wy, wz, oldId, id);
     computeLightColumn(chunk, lx, lz);
     if (this.deferLight) this.queueLightAround(wx, wz);
@@ -328,9 +365,34 @@ export class World {
       if (isCropBlock(newId)) this.crops.set(k, newId);
       else this.crops.delete(k);
     }
+    if (oldId === B.SUGAR_CANE || newId === B.SUGAR_CANE) {
+      if (newId === B.SUGAR_CANE) this.sugarCane.set(k, newId);
+      else this.sugarCane.delete(k);
+    }
     if (isFarmlandBlock(oldId) || isFarmlandBlock(newId)) {
       if (isFarmlandBlock(newId)) this.farmland.set(k, newId);
       else this.farmland.delete(k);
+    }
+    if (isCopperBlock(oldId) || isCopperBlock(newId)) {
+      if (isCopperBlock(newId)) this.copper.set(k, newId);
+      else this.copper.delete(k);
+    }
+    if (oldId === B.ICE || newId === B.ICE) {
+      if (newId === B.ICE) this.ice.set(k, newId);
+      else this.ice.delete(k);
+    }
+    if (oldId === B.FROSTED_ICE || newId === B.FROSTED_ICE) {
+      if (newId === B.FROSTED_ICE) {
+        if (!this.frostedIceAges.has(k)) this.frostedIceAges.set(k, 0);
+        this.frostedIce.set(k, this.frostedIceAges.get(k));
+      } else {
+        this.frostedIce.delete(k);
+        this.frostedIceAges.delete(k);
+      }
+    }
+    if (isWaterBlock(oldId) || isWaterBlock(newId)) {
+      if (isWaterBlock(newId)) this.water.set(k, newId);
+      else this.water.delete(k);
     }
   }
 
@@ -473,13 +535,18 @@ export class World {
     for (const [key, chunk] of this.chunks) {
       const dx = chunk.cx - pcx, dz = chunk.cz - pcz;
       if (Math.max(Math.abs(dx), Math.abs(dz)) > unloadDist) {
-        // Crop/farmland-registre genopbygges fra blocks + edits ved næste ensureChunk.
-        for (const registry of [this.crops, this.farmland, this.endCrystals]) {
+        // Blok-registre genopbygges fra blocks + edits ved næste ensureChunk.
+        for (const registry of [this.crops, this.sugarCane, this.farmland, this.copper, this.ice, this.water, this.frostedIce, this.endCrystals]) {
           for (const pos of registry.keys()) {
             const parts = pos.split(',');
             if (Math.floor(Number(parts[0]) / CHUNK) === chunk.cx &&
                 Math.floor(Number(parts[2]) / CHUNK) === chunk.cz) registry.delete(pos);
           }
+        }
+        for (const pos of this.waterUpdates) {
+          const parts = pos.split(',');
+          if (Math.floor(Number(parts[0]) / CHUNK) === chunk.cx &&
+              Math.floor(Number(parts[2]) / CHUNK) === chunk.cz) this.waterUpdates.delete(pos);
         }
         this.chunks.delete(key);
         this.unloadedQueue.push(chunk);
@@ -563,6 +630,30 @@ export class World {
           brewKey: o.brewKey != null ? o.brewKey : brewingRecipeKey({ slots }),
         } : {}),
       });
+    }
+  }
+
+  serializeFrostedIce() {
+    const out = {};
+    for (const [key, age] of this.frostedIceAges) {
+      if (Number.isFinite(age)) out[key] = Math.max(0, Math.min(3, Math.floor(age)));
+    }
+    return out;
+  }
+
+  loadFrostedIce(obj) {
+    this.frostedIce = new Map();
+    this.frostedIceAges = new Map();
+    if (!obj) return;
+    for (const [key, rawAge] of Object.entries(obj)) {
+      const parts = key.split(',').map(Number);
+      const age = Number(rawAge);
+      if (parts.length !== 3 || parts.some(n => !Number.isFinite(n)) || !Number.isFinite(age)) continue;
+      this.frostedIceAges.set(key, Math.max(0, Math.min(3, Math.floor(age))));
+    }
+    for (const [key, age] of this.frostedIceAges) {
+      const [x, y, z] = key.split(',').map(Number);
+      if (this.getBlock(x, y, z) === B.FROSTED_ICE) this.frostedIce.set(key, age);
     }
   }
 

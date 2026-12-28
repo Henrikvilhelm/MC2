@@ -2,34 +2,83 @@
 
 import { Perlin, makeRNG } from './noise.js';
 import { World, createContainer } from './world.js';
-import { Player } from './player.js';
+import { Player, SHIELD_BLOCK_DELAY, SHIELD_DISABLE_TIME } from './player.js';
 import { Inventory } from './inventory.js';
-import { generateMeshData, CHUNK, WORLD_H } from './chunk.js';
-import { buildAtlas } from './textures.js';
-import { BLOCKS, B, CREATIVE_BLOCKS } from './blocks.js';
+import { Chunk, generateMeshData, CHUNK, WORLD_H, SEA_LEVEL, VERTEX_FLOATS } from './chunk.js';
+import { buildAtlas, ATLAS_COLS, ATLAS_SIZE, TILE } from './textures.js';
+import {
+  BLOCKS, B, CREATIVE_BLOCKS, BIOME_BLOCK_IDS, isWaterBlock, isWaterSource, isFallingWater,
+  waterLevel, waterBlockId, waterSurfaceHeight,
+} from './blocks.js';
 import { vec3 } from './math.js';
-import { MobManager, Mob, rayAABB, MOB_TYPES, serializeMob, deserializeMob } from './mobs.js';
-import { matchRecipe, consumeGrid, SMELTING, FUELS, RECIPES } from './recipes.js';
+import { MobManager, Mob, rayAABB, MOB_TYPES, serializeMob, deserializeMob, mobDropCount } from './mobs.js';
+import { matchRecipe, consumeGrid, SMELTING, FUELS, RECIPES, COOK_TIME } from './recipes.js';
 import {
   recomputeRedstone, tickRedstone, containerSignal, prepareComponent,
   directionFromLook, toggleComparator,
 } from './redstone.js';
-import { I, ITEMS, getItemDef, TIER_ORDER, toolMaxDur } from './items.js';
-import { detectPortalFrame, detectEndPortalFrame } from './portal.js';
-import { createFurnaceState, tickFurnace } from './furnace.js';
 import {
-  CROP_TYPES, cropInfo, cropDrops, cropGrowthChance, zombieCropDrop,
-  hasWaterNearby, updateFarmlandHydration,
+  I, ITEMS, getItemDef, TIER_ORDER, toolMaxDur, SPLASH_POTION_BY_BASE, SPLASH_POTION_ITEMS,
+  BOAT_TYPES, BOAT_ITEMS, NETHERITE_GEAR_IDS,
+} from './items.js';
+import { detectPortalFrame, detectEndPortalFrame } from './portal.js';
+import {
+  createFurnaceState, tickFurnace, takeFurnaceOutput, drainFurnaceXp,
+  serializeFurnace, deserializeFurnace, randomizedFurnaceXp,
+} from './furnace.js';
+import {
+  CROP_TYPES, cropInfo, cropDrops, cropGrowthChance, zombieCropDrop, cropStageId,
+  hasWaterNearby, updateFarmlandHydration, cropSoilMatches, FARMLAND_BLOCK_IDS,
+  farmlandMoisture, farmlandBlockForMoisture, tickFarmlandMoisture, farmlandTrampleChance, isHydratedFarmland,
+  sugarCaneBaseY, sugarCaneHeight, sugarCaneHasWater,
 } from './farming.js';
+import {
+  COPPER_STAGES, WAXED_COPPER_STAGES, COPPER_OXIDATION_CHANCE,
+  copperInfo, waxCopperBlock, scrapeCopperBlock, tickCopperOxidation,
+} from './copper.js';
+import {
+  splashPotionInfo, splashEffectScale, scaledSplashEffect, distanceToAABB, isUndeadMob,
+} from './splash.js';
 import { saveGame, loadGame, weatherFromSave, stackToSave, stackFromSave } from './save.js';
 import {
   BREW_TIME, BREWING_SLOTS, brewedPotion, brewingRecipeKey, createBrewingState, tickBrewing,
 } from './brewing.js';
+import { randomFishingDelay, rollFishingLoot, canFishAt } from './fishing.js';
 import {
   xpForLevel, xpProgress, getEnchantOffers, countBookshelves, sharpnessBonus,
-  efficiencyMultiplier, rollDurability, armorStats, reduceIncomingDamage, anvilQuote,
-  withEnchantment, enchLevel, mobExperience, canEnchant, MAX_ANVIL_COST,
+  efficiencyMultiplier, rollDurability, armorStats, armorDamageMultiplier, reduceIncomingDamage, anvilQuote,
+  withEnchantment, enchLevel, mobExperience, oreExperience, canEnchant, MAX_ANVIL_COST,
+  applyMending, compatibleEnchantments, ENCHANTMENTS, PROTECTION_EPF, protectionMultiplierForCause,
+  depthStriderMultiplier, soulSandSpeedMultiplier, soulSpeedDurabilityChance, submergedMiningTimeMultiplier, knockbackMultipliers,
 } from './enchanting.js';
+import {
+  XP_ORB_ATTRACT_RADIUS, XP_ORB_LIFETIME, splitXpValues, createXpOrb, mergeXpOrbs,
+  serializeXpOrb, deserializeXpOrb,
+} from './xp.js';
+import {
+  BOAT_WIDTH, BOAT_HEIGHT, BOAT_FORWARD_THRUST, BOAT_BACKWARD_THRUST, BOAT_TURN_TORQUE,
+  createBoat, boatAABB, boatRenderParts, canPlaceBoat, boatSurface, tickBoat, damageBoat,
+  raycastBoats, findBoatDismount, serializeBoat, deserializeBoat, canMobBoardBoat,
+} from './boats.js';
+import { SMITHING_SLOTS, SMITHING_UPGRADES, smithingQuote, smithingUpgradeId } from './smithing.js';
+import {
+  isIceBlock, iceSlipperiness, slideMomentum, iceBreakReplacement, iceMeltReplacement, meltIceBlock,
+  WATER_FREEZE_CHANCE, isSnowyBiome, waterFreezeReplacement, freezeWaterBlock,
+  frostWalkerRadius, freezeWaterAround, frostedIceAge, setFrostedIceAge,
+  frostedIceNeighborCount, tickFrostedIceBlock,
+} from './ice.js';
+import { getBastionCenter } from './structures.js';
+import {
+  ZOMBIE_WEAPON_CHANCE, MOB_EQUIPMENT_DROP_CHANCE, rollZombieWeapon, equipZombie, weaponFromSave,
+  mobAttackDamage, mobWeaponOptions, damageMobWeapon, rollMobEquipmentDrop, mobEquipmentXp, mobEquipmentParts,
+} from './mob_equipment.js';
+import {
+  RAIL_HEIGHT, MINECART_HEIGHT, MINECART_MAX_SPEED, MINECART_MAX_DAMAGE,
+  railAxis, railPlacementId, createMinecart, minecartAABB, minecartRenderParts, minecartSurface,
+  canPlaceMinecart, tickMinecart, damageMinecart, raycastMinecarts, findMinecartDismount,
+  serializeMinecart, deserializeMinecart,
+} from './minecarts.js';
+import { WATER_TICK_INTERVAL, tickWaterFlow } from './water.js';
 
 export function runTests(game) {
   const results = [];
@@ -603,7 +652,7 @@ export function runTests(game) {
     assert(BLOCKS[B.TNT].interactive === 'tnt', 'TNT er interaktiv');
     assert(BLOCKS[B.TNT_LIT].placeable === false, 'antændt TNT kan ikke placeres');
     const grid = new Array(9).fill(null);
-    const pattern = [I.COAL, B.SAND, I.COAL, B.SAND, I.COAL, B.SAND, I.COAL, B.SAND, I.COAL];
+    const pattern = [I.GUNPOWDER, B.SAND, I.GUNPOWDER, B.SAND, I.GUNPOWDER, B.SAND, I.GUNPOWDER, B.SAND, I.GUNPOWDER];
     for (let i = 0; i < 9; i++) grid[i] = { id: pattern[i], count: 1 };
     const r = matchRecipe(grid, 3);
     assert(r && r.result === B.TNT, 'TNT-opskrift: ' + JSON.stringify(r));
@@ -753,8 +802,10 @@ export function runTests(game) {
 
   // ---- Mob-adfærd, avl og boss ----
   test('Mobs: nye typer, drops og spawn-æg er registreret', () => {
-    for (const t of ['slime', 'skeleton', 'blaze', 'ghast', 'zombified_piglin', 'dragon'])
+    for (const t of ['slime', 'skeleton', 'blaze', 'ghast', 'zombified_piglin', 'dragon',
+      'villager', 'fox', 'ocelot', 'panda', 'turtle'])
       assert(MOB_TYPES[t], 'mangler mob-type: ' + t);
+    assert(Object.keys(MOB_TYPES).length === 23, 'der skal være 23 mob-typer');
     assert(MOB_TYPES.blaze.flying && MOB_TYPES.ghast.flying && MOB_TYPES.dragon.flying, 'blaze/ghast/dragon flyver');
     assert(MOB_TYPES.dragon.boss === true && MOB_TYPES.dragon.health === 200, 'dragon er boss med 200 HP');
     assert(MOB_TYPES.zombified_piglin.neutral === true, 'zpiglin er neutral');
@@ -764,12 +815,22 @@ export function runTests(game) {
     assert(MOB_TYPES.dragon.drop.id === I.EYE_OF_ENDER, 'dragon dropper eye of ender');
     assert(MOB_TYPES.pig.breedItem === I.WHEAT && MOB_TYPES.cow.breedItem === I.WHEAT && MOB_TYPES.sheep.breedItem === I.WHEAT, 'gris/ko/får avler med hvede');
     assert(getItemDef(I.WHEAT).name === 'Hvede', 'hvede-item findes');
+    for (const type of ['villager', 'fox', 'ocelot', 'panda', 'turtle']) {
+      assert(MOB_TYPES[type].passive, type + ' skal være passiv');
+      for (const part of MOB_TYPES[type].parts) {
+        assert(tileIndex[part.tile] !== undefined, 'mangler mob-tekstur: ' + part.tile);
+        if (part.faceTile) assert(tileIndex[part.faceTile] !== undefined, 'mangler mob-ansigt: ' + part.faceTile);
+      }
+    }
     const eggs = [['SPAWN_EGG_SLIME', 'slime'], ['SPAWN_EGG_SKELETON', 'skeleton'], ['SPAWN_EGG_BLAZE', 'blaze'],
-      ['SPAWN_EGG_GHAST', 'ghast'], ['SPAWN_EGG_ZOMBIFIED_PIGLIN', 'zombified_piglin']];
+      ['SPAWN_EGG_GHAST', 'ghast'], ['SPAWN_EGG_ZOMBIFIED_PIGLIN', 'zombified_piglin'],
+      ['SPAWN_EGG_VILLAGER', 'villager'], ['SPAWN_EGG_FOX', 'fox'], ['SPAWN_EGG_OCELOT', 'ocelot'],
+      ['SPAWN_EGG_PANDA', 'panda'], ['SPAWN_EGG_TURTLE', 'turtle']];
     for (const [key, type] of eggs) {
       const def = getItemDef(I[key]);
       assert(def && def.spawnMob === type, 'spawn-æg ' + key + ' skal spawne ' + type);
     }
+    assert(Object.values(ITEMS).filter(def => def.spawnMob).length === 22, 'der skal være 22 spawn-æg');
   });
 
   test('Slime: deler sig ved død indtil mindste størrelse', () => {
@@ -817,6 +878,49 @@ export function runTests(game) {
     }
     return w;
   };
+
+  test('Biomer: ti deterministiske biomer med forskellige overflader', () => {
+    const found = new Set();
+    for (let seed = 1; seed <= 12; seed++) {
+      const gen = new World(seed).gen;
+      for (let x = -512; x <= 512; x += 32) for (let z = -512; z <= 512; z += 32) {
+        const biome = gen.biomeAt(x, z);
+        found.add(biome);
+        assert(biome === gen.biomeAt(x, z), 'biomeAt skal være deterministisk');
+      }
+    }
+    for (const biome of ['plains', 'forest', 'desert', 'snow', 'jungle', 'taiga', 'snowy_taiga', 'savanna', 'swamp', 'badlands'])
+      assert(found.has(biome), 'biomet skal forekomme i samplet: ' + biome);
+    const gen = new World(42).gen;
+    assert(gen.topBlock('desert', 35) === B.SAND && gen.topBlock('badlands', 35) === B.ORANGE_TERRACOTTA && gen.topBlock('snowy_taiga', 35) === B.SNOW_GRASS, 'biomer skal have deres egne overfladeblokke');
+  });
+
+  test('Biome-blokke: teksturer, trævarianter og plankeopskrifter', () => {
+    for (const id of BIOME_BLOCK_IDS) {
+      assert(BLOCKS[id] && tileIndex[BLOCKS[id].tiles.top] !== undefined, 'mangler biome-tekstur: ' + id);
+      assert(CREATIVE_BLOCKS.includes(id) && !ITEMS[id], 'biome-blokke skal være kreative og uden ID-kollision: ' + id);
+    }
+    const variants = [
+      ['jungle', B.JUNGLE_LOG, B.JUNGLE_LEAVES],
+      ['spruce', B.SPRUCE_LOG, B.SPRUCE_LEAVES],
+      ['acacia', B.ACACIA_LOG, B.ACACIA_LEAVES],
+      ['swamp', B.SWAMP_LOG, B.SWAMP_LEAVES],
+    ];
+    for (let i = 0; i < variants.length; i++) {
+      const [variant, log, leaves] = variants[i];
+      const w = flatMobWorld(8200 + i), chunk = w.getChunk(0, 0);
+      w.gen.placeTree(chunk, 8, 40, 8, makeRNG(42), variant);
+      let logs = 0, leafCount = 0;
+      for (let x = 0; x < CHUNK; x++) for (let z = 0; z < CHUNK; z++) for (let y = 40; y < 70; y++) {
+        if (chunk.get(x, y, z) === log) logs++;
+        if (chunk.get(x, y, z) === leaves) leafCount++;
+      }
+      assert(logs > 0 && leafCount > 0, variant + ' skal generere både stamme og blade');
+      const recipe = matchRecipe([{ id: log, count: 1 }], 2);
+      assert(recipe && recipe.result === B.PLANKS && recipe.count === 4, variant + '-stamme skal give fire planker');
+    }
+  });
+
   const mockMobGame = (w, day = 0.1) => ({
     world: w, dim: 'overworld', elapsed: 0, sky: { day }, sfx: null,
     player: {
@@ -964,6 +1068,58 @@ export function runTests(game) {
     assert(falling.onGround && falling.health === 20, 'honey skal fjerne faldskade');
   });
 
+  test('Fishing: loot-tabeller, ventetid, items og smelting', () => {
+    approx(randomFishingDelay(() => 0, true), 5, 1e-9, 'minimum fishing delay');
+    approx(randomFishingDelay(() => 1, true), 20, 1e-9, 'open water delay');
+    approx(randomFishingDelay(() => 1, false), 30, 1e-9, 'closed water delay');
+    const seq = values => { let i = 0; return () => values[Math.min(i++, values.length - 1)]; };
+    assert(rollFishingLoot(seq([0, 0])).id === I.RAW_COD, 'fisketabellen skal kunne give rå torsk');
+    const junk = rollFishingLoot(seq([0.9, 0]));
+    assert(junk.category === 'junk' && junk.id === I.BOWL, 'junk-tabellen skal kunne give en skål');
+    const treasure = rollFishingLoot(seq([0.99, 0.99, 0]));
+    assert(treasure.category === 'treasure' && treasure.id === I.ENCHANTED_BOOK && treasure.ench.protection === 1, 'treasure skal kunne give en fortryllet bog');
+    const w = flatMobWorld(3050);
+    w.setBlockRaw(5, 40, 5, B.WATER);
+    assert(canFishAt(w, 5, 40, 5), 'vand med luft over skal kunne fiskes i');
+    w.setBlockRaw(5, 41, 5, B.STONE);
+    assert(!canFishAt(w, 5, 40, 5), 'blokeret vandoverflade må ikke bruges');
+    const P = id => ({ id, count: 1 });
+    const rod = [null, null, P(I.STICK), null, P(I.STICK), P(I.STRING), P(I.STICK), null, P(I.STRING)];
+    assert(matchRecipe(rod, 3)?.result === I.FISHING_ROD, 'fiskestang-opskrift');
+    assert(SMELTING[I.RAW_COD].result === I.COOKED_COD && SMELTING[I.RAW_SALMON].result === I.COOKED_SALMON, 'fisk skal kunne steges');
+    assert(toolMaxDur(I.FISHING_ROD) === 64 && getItemDef(I.PUFFERFISH).food.poisonDuration === 240, 'fiskestang-holdbarhed og kuglefisk-gift');
+  });
+
+  test('Fishing: kast, bid, fangst, afbrydelse og fuld inventory', () => {
+    const keys = ['world', 'player', 'inventory', 'fishing', 'elapsed', 'ui', 'sfx', 'renderer', 'findFishingWater'], saved = {};
+    for (const k of keys) saved[k] = game[k];
+    const random = Math.random;
+    try {
+      const w = flatMobWorld(3051), p = new Player(w), inv = new Inventory('survival');
+      p.mode = 'survival'; inv.hotbar[0] = { id: I.FISHING_ROD, count: 1, dur: 64 }; inv.selected = 0;
+      game.world = w; game.player = p; game.inventory = inv; game.fishing = null; game.elapsed = 0; game.renderer = null;
+      game.ui = { toastMsg() {}, refreshHotbar() {} }; game.sfx = { splash() {}, pickup() {} };
+      game.findFishingWater = () => ({ x: 5, y: 40, z: 5, openWater: true });
+      Math.random = () => 0;
+      const rod = inv.selectedItem();
+      game.useFishingRod(rod);
+      assert(game.fishing && game.fishing.state === 'waiting' && game.fishing.biteAt === 5, 'kast skal starte en ventetid');
+      game.elapsed = 5; game.tickFishing();
+      assert(game.fishing.state === 'bite' && game.fishing.expires === 6.2, 'bid skal have et 1,2 sekunds vindue');
+      game.useFishingRod(rod);
+      assert(!game.fishing && inv.countItem(I.RAW_COD) === 1 && rod.dur === 63, 'fangst skal give loot og slides på stangen');
+      game.elapsed = 6; game.useFishingRod(rod); game.useFishingRod(rod);
+      assert(!game.fishing && rod.dur === 63 && inv.countItem(I.RAW_COD) === 1, 'tidlig hjemhaling skal afbryde uden loot eller durability');
+      for (let i = 1; i < inv.hotbar.length; i++) inv.hotbar[i] = { id: B.STONE, count: 64 };
+      for (let i = 0; i < inv.storage.length; i++) inv.storage[i] = { id: B.STONE, count: 64 };
+      game.fishing = { state: 'bite', expires: 99 }; game.elapsed = 6; game.useFishingRod(rod);
+      assert(game.fishing && game.fishing.state === 'bite' && rod.dur === 63, 'fuld inventory må ikke slette fangsten eller stangens holdbarhed');
+    } finally {
+      Math.random = random;
+      for (const k of keys) game[k] = saved[k];
+    }
+  });
+
   // ---- Brygning ----
   test('Brygning: registry, opskrifter og item-specifikke stacks', () => {
     assert(B.BREWING_STAND === 231 && B.NETHER_WART === 234, 'brewing-blok-ID-er');
@@ -1033,6 +1189,32 @@ export function runTests(game) {
     idle.slots[2] = { id: I.WATER_BOTTLE, count: 1 };
     tickBrewing(idle, BREW_TIME);
     assert(idle.fuel === 0 && idle.slots[1].count === 1 && idle.slots[2].id === I.WATER_BOTTLE, 'ugyldigt arbejde må ikke bruge fuel');
+  });
+
+  test('Brewing: redstone og glowstone ændrer varighed og niveau', () => {
+    assert(I.GLOWSTONE_DUST === 326 && BLOCKS[B.GLOWSTONE].drop === I.GLOWSTONE_DUST && BLOCKS[B.GLOWSTONE].dropCount === 4, 'glowstone dropper fire dust');
+    assert(brewedPotion(I.REDSTONE_DUST, I.POTION_SWIFTNESS) === I.POTION_SWIFTNESS_EXTENDED, 'redstone forlænger swiftness');
+    assert(brewedPotion(I.REDSTONE_DUST, I.POTION_FIRE_RESISTANCE) === I.POTION_FIRE_RESISTANCE_EXTENDED, 'redstone forlænger brandmodstand');
+    assert(brewedPotion(I.REDSTONE_DUST, I.POTION_POISON) === I.POTION_POISON_EXTENDED, 'redstone forlænger gift');
+    assert(brewedPotion(I.REDSTONE_DUST, I.POTION_REGENERATION) === I.POTION_REGENERATION_EXTENDED, 'redstone forlænger regenerering');
+    assert(brewedPotion(I.GLOWSTONE_DUST, I.POTION_HEALING) === I.POTION_HEALING_ENHANCED, 'glowstone forstærker healing');
+    assert(brewedPotion(I.GLOWSTONE_DUST, I.POTION_SWIFTNESS) === I.POTION_SWIFTNESS_ENHANCED, 'glowstone forstærker swiftness');
+    assert(brewedPotion(I.GLOWSTONE_DUST, I.POTION_POISON) === I.POTION_POISON_ENHANCED, 'glowstone forstærker gift');
+    assert(brewedPotion(I.GLOWSTONE_DUST, I.POTION_REGENERATION) === I.POTION_REGENERATION_ENHANCED, 'glowstone forstærker regenerering');
+    assert(brewedPotion(I.REDSTONE_DUST, I.POTION_HEALING) === null && brewedPotion(I.GLOWSTONE_DUST, I.POTION_FIRE_RESISTANCE) === null, 'ugyldige modifier-kombinationer skal afvises');
+    assert(brewedPotion(I.REDSTONE_DUST, I.POTION_SWIFTNESS_EXTENDED) === null && brewedPotion(I.GLOWSTONE_DUST, I.POTION_SWIFTNESS_ENHANCED) === null, 'modifiers må ikke kædes');
+    approx(getItemDef(I.POTION_SWIFTNESS_EXTENDED).potion.duration, 480, 1e-9, 'extended swiftness');
+    approx(getItemDef(I.POTION_SWIFTNESS_ENHANCED).potion.duration, 90, 1e-9, 'enhanced swiftness');
+    assert(getItemDef(I.POTION_SWIFTNESS_ENHANCED).potion.amplifier === 1 && getItemDef(I.POTION_HEALING_ENHANCED).potion.instantHeal === 8, 'enhanced niveau og Healing II');
+    approx(getItemDef(I.POTION_POISON_EXTENDED).potion.duration, 90, 1e-9, 'extended poison');
+    approx(getItemDef(I.POTION_REGENERATION_ENHANCED).potion.duration, 22.5, 1e-9, 'enhanced regeneration');
+    const P = id => ({ id, count: 1 });
+    assert(matchRecipe([P(I.GLOWSTONE_DUST), P(I.GLOWSTONE_DUST), P(I.GLOWSTONE_DUST), P(I.GLOWSTONE_DUST)], 2)?.result === B.GLOWSTONE, 'fire dust skal kunne craftes til glowstone');
+    const normal = new Player(flatMobWorld(6062)), enhanced = new Player(flatMobWorld(6063));
+    normal.mode = enhanced.mode = 'survival'; normal.health = enhanced.health = 10;
+    normal.applyEffect('regeneration', 45, 0); enhanced.applyEffect('regeneration', 22.5, 1);
+    normal.tickEffects(1.5); enhanced.tickEffects(1.5);
+    assert(normal.health === 10 && enhanced.health === 11, 'enhanced regeneration skal tikke hurtigere');
   });
 
   test('Brewing: container og bryggetid overlever save-roundtrip', () => {
@@ -1328,8 +1510,10 @@ export function runTests(game) {
       p.mode = 'survival'; vec3.set(p.pos, 5.5, 40.02, 5.5); p.applyEffect('fire_resistance', 60, 0);
       game.world = w; game.player = p; game.mobs = { mobs: [] }; game.renderer = null;
       game.sfx = { explosion() {} }; game.pendingTasks = [];
+      p.lastDamageBlocked = true;
       game.explode(5, 40, 5, 1, 'fireball');
-      assert(p.health === 20, 'fireball-eksplosion skal ikke skade med fire resistance: ' + p.health);
+      assert(p.health === 20 && !p.lastDamageBlocked,
+        'fireball-eksplosion skal ikke skade eller arve blocked-flag med fire resistance: ' + p.health);
       p.hurtCooldown = 0;
       game.explode(5, 40, 5, 1);
       assert(p.health < 20, 'TNT/almindelig eksplosion skal stadig skade med fire resistance');
@@ -1508,9 +1692,9 @@ export function runTests(game) {
     assert(I.WHEAT_SEEDS === 222 && I.BAKED_POTATO === 230, 'nye item-ID-er skal være kollisionsfrie');
     assert(getItemDef(I.DIAMOND).name === 'Diamant' && !getItemDef(I.DIAMOND).isBlock, 'eksisterende item-ID skal bevares');
     assert(getItemDef(B.WHEAT_CROP_7).isBlock && getItemDef(B.WHEAT_CROP_7).blockId === B.WHEAT_CROP_7, 'højt blok-ID skal slås op som blok');
-    const ids = [B.FARMLAND, B.FARMLAND_WET];
+    const ids = [...FARMLAND_BLOCK_IDS];
     for (const def of Object.values(CROP_TYPES)) ids.push(...def.stages);
-    assert(ids.length === 26, '26 farmland/crop-blokke: ' + ids.length);
+    assert(ids.length === 56, '56 farmland/crop-blokke: ' + ids.length);
     for (const id of ids) {
       const def = BLOCKS[id];
       assert(def && def.name, 'mangler blok-definition: ' + id);
@@ -1522,7 +1706,7 @@ export function runTests(game) {
       def.stages.forEach((id, stage) => {
         const info = cropInfo(id);
         assert(info && info.type === type && info.stage === stage, 'forkert crop-info: ' + id);
-        assert(info.mature === (stage === 7), 'modenhed skal være stadium 7');
+        assert(info.mature === (stage === def.stages.length - 1), 'modenhed skal være cropens sidste stadium');
         if (stage > 0) assert(BLOCKS[id].cropHeight > BLOCKS[def.stages[stage - 1]].cropHeight, 'crop skal vokse i højden');
       });
     }
@@ -1551,8 +1735,9 @@ export function runTests(game) {
     assert(updateFarmlandHydration(w, 5, 40, 5), 'tør farmland skal blive våd');
     assert(w.getBlock(5, 40, 5) === B.FARMLAND_WET, 'farmland skal være våd');
     w.setBlockRaw(9, 40, 5, 0);
-    assert(updateFarmlandHydration(w, 5, 40, 5), 'våd farmland skal tørre uden vand');
-    assert(w.getBlock(5, 40, 5) === B.FARMLAND, 'farmland skal være tør');
+    assert(!updateFarmlandHydration(w, 5, 40, 5), 'hydration-tjek må ikke nulstille fugtighed uden vand');
+    assert(w.getBlock(5, 40, 5) === B.FARMLAND_WET, 'udtørring skal ske gradvist via tick');
+    w.setBlockRaw(5, 40, 5, B.FARMLAND);
     w.setBlockRaw(5, 44, 5, B.GLASS);
     assert(!updateFarmlandHydration(w, 5, 40, 5, true), 'regn må ikke hydrere gennem et glastag');
     assert(w.getBlock(5, 40, 5) === B.FARMLAND, 'farmland under glas skal forblive tør');
@@ -1561,6 +1746,113 @@ export function runTests(game) {
     assert(w.getBlock(5, 40, 5) === B.FARMLAND_WET, 'regn skal gøre farmland våd');
     const info = cropInfo(B.WHEAT_CROP_0);
     assert(cropGrowthChance(info, true) > cropGrowthChance(info, false), 'våd jord skal give hurtigere vækst');
+  });
+
+  test('Landbrug: fugtighed 0–7 tørrer gradvist og overlever save', () => {
+    for (let level = 0; level <= 7; level++) {
+      const id = farmlandBlockForMoisture(level);
+      assert(FARMLAND_BLOCK_IDS[level] === id && farmlandMoisture(id) === level, 'forkert fugtighedsniveau: ' + level);
+      assert(BLOCKS[id].drop === B.DIRT && tileIndex[BLOCKS[id].tiles.top] !== undefined, 'mangler farmland-registry/tekstur: ' + level);
+      assert(level === 0 || !BLOCKS[id].placeable, 'fugtighedstilstande må ikke være separate place-items');
+      assert(isHydratedFarmland(id) === (level > 0), 'forkert hydrated-status: ' + level);
+    }
+    const w = flatMobWorld(2028);
+    w.setBlock(5, 40, 5, B.FARMLAND);
+    w.setBlockRaw(9, 40, 5, B.WATER);
+    assert(tickFarmlandMoisture(w, 5, 40, 5, false, () => 0.99), 'vand skal hydrere farmland');
+    assert(w.getBlock(5, 40, 5) === B.FARMLAND_WET, 'ny hydrering skal springe direkte til 7');
+    w.setBlockRaw(9, 40, 5, 0);
+    for (let expected = 6; expected >= 0; expected--) {
+      assert(tickFarmlandMoisture(w, 5, 40, 5, false, () => 0), 'fugtighed skal kunne falde til ' + expected);
+      assert(w.getBlock(5, 40, 5) === farmlandBlockForMoisture(expected), 'forkert bloc efter udtørring: ' + expected);
+    }
+    assert(!tickFarmlandMoisture(w, 5, 40, 5, false, () => 0), 'niveau 0 kan ikke tørre yderligere');
+    w.setBlockRaw(9, 40, 5, B.WATER);
+    assert(tickFarmlandMoisture(w, 5, 40, 5), 'vand skal rehydrere tør farmland');
+    assert(w.getBlock(5, 40, 5) === B.FARMLAND_WET, 'rehydrering skal også springe fra 0 til 7');
+    w.setBlockRaw(9, 40, 5, 0);
+    w.setBlock(5, 40, 5, B.FARMLAND_MOISTURE_3);
+    const restored = new World(w.seed);
+    restored.tileIndex = tileIndex;
+    restored.loadEdits(JSON.parse(JSON.stringify(w.serializeEdits())));
+    restored.ensureChunk(0, 0);
+    assert(restored.getBlock(5, 40, 5) === B.FARMLAND_MOISTURE_3, 'mellemliggende fugtighed skal overleve save');
+    assert(restored.farmland.get('5,40,5') === B.FARMLAND_MOISTURE_3, 'fugtighedsregistry skal genopbygges');
+  });
+
+  test('Landbrug: decay og trampling følger fald, størrelse og crop-regler', () => {
+    const keys = ['world', 'player', 'inventory', 'ui', 'sfx', 'renderer'], saved = {};
+    for (const k of keys) saved[k] = game[k];
+    try {
+      const w = flatMobWorld(2029);
+      game.world = w;
+      game.player = new Player(w);
+      game.player.mode = 'survival';
+      game.inventory = new Inventory('survival');
+      game.ui = { toastMsg() {}, refreshHotbar() {} };
+      game.sfx = { breakBlock() {}, pickup() {} };
+      game.renderer = null;
+      w.setBlock(5, 40, 5, B.FARMLAND);
+      w.setBlock(5, 41, 5, B.WHEAT_CROP_0);
+      assert(game.decayFarmland(5, 40, 5), 'farmland skal kunne decaye til dirt');
+      assert(w.getBlock(5, 40, 5) === B.DIRT && w.getBlock(5, 41, 5) === 0, 'decay skal fjerne farmland og crop');
+      assert(game.inventory.countItem(I.WHEAT_SEEDS) === 1 && game.inventory.countItem(B.DIRT) === 0,
+        'decay skal droppe crop men ikke ekstra dirt');
+
+      w.setBlock(6, 40, 5, B.FARMLAND);
+      assert(game.tickFarmlandBlock(6, 40, 5, false, 1, () => 0), 'tør unplanted farmland skal kunne decaye');
+      assert(w.getBlock(6, 40, 5) === B.DIRT, 'unplanted decay skal efterlade dirt');
+      w.setBlock(7, 40, 5, B.FARMLAND);
+      w.setBlock(7, 41, 5, B.WHEAT_CROP_0);
+      assert(!game.tickFarmlandBlock(7, 40, 5, false, 1, () => 0), 'planted farmland må ikke decaye som unplanted');
+      assert(w.getBlock(7, 40, 5) === B.FARMLAND && w.getBlock(7, 41, 5) === B.WHEAT_CROP_0,
+        'crop og farmland skal bevares');
+      w.setBlock(8, 40, 5, B.FARMLAND_WET);
+      w.setBlock(8, 41, 5, B.STONE);
+      assert(game.tickFarmlandBlock(8, 40, 5, false, 1, () => 0.99), 'solidt bloktag skal decaye selv våd farmland');
+      assert(w.getBlock(8, 40, 5) === B.DIRT && w.getBlock(8, 41, 5) === B.STONE, 'decay må ikke fjerne dækkblokken');
+
+      assert(farmlandTrampleChance(0.5) === 0 && farmlandTrampleChance(1) === 0.5 && farmlandTrampleChance(1.5) === 1,
+        'trampling-chance skal være fallHeight - 0.5 med cap');
+      w.setBlock(9, 40, 5, B.FARMLAND_WET);
+      w.setBlock(9, 41, 5, B.WHEAT_CROP_0);
+      const entity = { pos: [9.5, 41.02, 5.5], width: 0.6, height: 1.8, scale: 1 };
+      assert(game.tryTrampleFarmland(entity, 1, false, () => 0), 'landing med tilstrækkelig fallHeight skal trample');
+      assert(w.getBlock(9, 40, 5) === B.DIRT && w.getBlock(9, 41, 5) === 0, 'trampling skal høste crop og efterlade dirt');
+      w.setBlock(10, 40, 5, B.FARMLAND);
+      entity.pos[0] = 10.5;
+      assert(!game.tryTrampleFarmland(entity, 2, true, () => 0) && w.getBlock(10, 40, 5) === B.FARMLAND,
+        'sneaking skal forhindre spiller-trampling');
+      w.setBlock(11, 40, 5, B.FARMLAND);
+      const small = { pos: [11.5, 41.02, 5.5], width: 0.7, height: 0.85, scale: 1, def: {} };
+      assert(!game.tryTrampleFarmland(small, 2, false, () => 0) && w.getBlock(11, 40, 5) === B.FARMLAND,
+        'mobs under 0.512 cubic blocks må ikke trample');
+      w.setBlock(12, 40, 5, B.FARMLAND);
+      entity.pos[0] = 12.5;
+      assert(!game.tryTrampleFarmland(entity, 0.5, false, () => 0) && w.getBlock(12, 40, 5) === B.FARMLAND,
+        'fallHeight 0.5 eller lavere må ikke trample');
+
+      let playerLanding = null;
+      game.player.onLanded = (height, sneaking) => { playerLanding = { height, sneaking }; };
+      game.player.teleport(5.5, 41.1, 5.5);
+      game.player.fallPeak = 43;
+      game.player.vel[1] = -10;
+      game.player.update(0.05, { sneak: true });
+      assert(playerLanding && playerLanding.height > 0 && playerLanding.sneaking, 'spillerens landing-hook skal rapportere fald og sneak');
+
+      let mobLanding = null;
+      const mob = new Mob('pig', 6.5, 41.1, 5.5);
+      mob.fallPeak = 43;
+      mob.vel[1] = -10;
+      game.player.pos[0] = 100; game.player.pos[2] = 100;
+      mob.update(0.05, {
+        world: w, player: game.player, sky: { day: 1 }, sfx: null,
+        onEntityLanded: (landed, height) => { mobLanding = { landed, height }; },
+      });
+      assert(mobLanding && mobLanding.landed === mob && mobLanding.height > 0, 'mob-landing-hook skal rapportere fald');
+    } finally {
+      for (const k of keys) game[k] = saved[k];
+    }
   });
 
   test('Landbrug: umodne og modne crops giver korrekte drops', () => {
@@ -1580,6 +1872,98 @@ export function runTests(game) {
     assert(zombieCropDrop(seq([0, 0.999])) === I.BAKED_POTATO, 'zombie kan droppe baked potato');
   });
 
+  test('Chunk: Uint16-blokke overlever høje ID-er, save og mesh', () => {
+    const w = flatMobWorld(3040);
+    assert(w.getChunk(0, 0).blocks instanceof Uint16Array, 'chunk-blokke skal bruge Uint16Array');
+    assert(B.PUMPKIN === 316 && I.BEETROOT_SEEDS === 317 && !ITEMS[B.PUMPKIN], 'nye blok/item-ID-er må ikke kollidere');
+    w.setBlock(5, 40, 5, B.PUMPKIN);
+    assert(w.getBlock(5, 40, 5) === B.PUMPKIN, 'blok-ID over 255 skal kunne læses');
+    const restored = new World(w.seed); restored.tileIndex = tileIndex;
+    restored.loadEdits(JSON.parse(JSON.stringify(w.serializeEdits()))); restored.ensureChunk(0, 0);
+    assert(restored.getBlock(5, 40, 5) === B.PUMPKIN, 'højt blok-ID skal overleve save-roundtrip');
+    const mesh = generateMeshData(w, w.getChunk(0, 0), tileIndex);
+    assert(mesh && mesh.opaque, 'høje blok-ID-er skal kunne meshes');
+  });
+
+  test('Landbrug: beetroot og nether wart har egne stadier, jord og drops', () => {
+    assert(cropStageId('beetroot', 3) === B.BEETROOT_CROP_3 && cropStageId('beetroot', 4) === null, 'beetroot har fire stadier');
+    assert(cropStageId('nether_wart', 0) === B.NETHER_WART_CROP_0 && cropStageId('nether_wart', 3) === B.NETHER_WART && cropStageId('nether_wart', 4) === null, 'nether wart har fire stadier');
+    assert(cropInfo(B.BEETROOT_CROP_3).mature && cropInfo(B.NETHER_WART).mature && !cropInfo(B.NETHER_WART_CROP_0).mature, 'modenhed skal følge den enkelte crop');
+    assert(cropSoilMatches(cropInfo(B.NETHER_WART_CROP_0), B.SOUL_SAND) && !cropSoilMatches(cropInfo(B.NETHER_WART_CROP_0), B.FARMLAND), 'nether wart kræver soul sand');
+    assert(cropSoilMatches(cropInfo(B.BEETROOT_CROP_0), B.FARMLAND) && !cropSoilMatches(cropInfo(B.BEETROOT_CROP_0), B.SOUL_SAND), 'beetroot kræver farmland');
+    const beets = cropDrops(B.BEETROOT_CROP_3, () => 0.999);
+    assert(beets.length === 2 && beets[0].id === I.BEETROOT && beets[0].count === 2 && beets[1].id === I.BEETROOT_SEEDS && beets[1].count === 3, 'moden beetroot dropper rødbede og frø');
+    assert(cropDrops(B.BEETROOT_CROP_0, () => 0)[0].id === I.BEETROOT_SEEDS, 'umoden beetroot dropper frø');
+    const wart = cropDrops(B.NETHER_WART, () => 0.999);
+    assert(wart.length === 1 && wart[0].id === I.NETHER_WART && wart[0].count === 4, 'moden nether wart dropper 1–4 items');
+  });
+
+  test('Landbrug: modne melon- og pumpkin-stængler danner frugt', () => {
+    const keys = ['world'], saved = {}; for (const k of keys) saved[k] = game[k];
+    try {
+      const w = flatMobWorld(3041); game.world = w;
+      for (const [x, z, stem, fruit] of [[5, 5, B.MELON_STEM_CROP_7, B.MELON], [10, 10, B.PUMPKIN_STEM_CROP_7, B.PUMPKIN]]) {
+        w.setBlockRaw(x, 40, z, stem);
+        for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) w.setBlockRaw(x + dx, 39, z + dz, B.GRASS);
+        assert(game.tryGrowFruitAt(x, 40, z, cropInfo(stem)), 'moden stem skal kunne danne frugt');
+        const found = [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dz]) => w.getBlock(x + dx, 40, z + dz) === fruit);
+        assert(found, 'frugten skal ligge ved siden af stænglen');
+      }
+      assert(cropDrops(B.MELON_STEM_CROP_7, () => 0.999)[0].count === 3, 'moden stem dropper op til tre frø');
+      assert(cropDrops(B.PUMPKIN_STEM_CROP_0, () => 0)[0].id === I.PUMPKIN_SEEDS, 'umoden pumpkin-stem dropper frø');
+    } finally { for (const k of keys) game[k] = saved[k]; }
+  });
+
+  test('Sukkerrør: vandkrav og vækst til maksimalt tre blokke', () => {
+    const keys = ['world', 'player', 'dim', 'sky', 'weather', 'farmingTimer'], saved = {};
+    for (const k of keys) saved[k] = game[k];
+    const random = Math.random;
+    try {
+      const w = flatMobWorld(3042);
+      w.setBlockRaw(5, 39, 5, B.GRASS); w.setBlockRaw(6, 39, 5, B.WATER); w.setBlockRaw(5, 40, 5, B.SUGAR_CANE);
+      assert(sugarCaneBaseY(w, 5, 40, 5) === 40 && sugarCaneHeight(w, 5, 40, 5) === 1 && sugarCaneHasWater(w, 5, 40, 5), 'sukkerrør skal registrere base, højde og vand');
+      game.world = w; game.player = { pos: [5.5, 40, 5.5] }; game.dim = 'overworld';
+      game.sky = { day: 1 }; game.weather = { mode: 'clear' }; game.farmingTimer = 0;
+      Math.random = () => 0;
+      game.tickFarming(1); game.tickFarming(1); game.tickFarming(1);
+      assert(w.getBlock(5, 41, 5) === B.SUGAR_CANE && w.getBlock(5, 42, 5) === B.SUGAR_CANE && w.getBlock(5, 43, 5) === 0, 'sukkerrør skal vokse til præcis tre blokke');
+      assert(sugarCaneHeight(w, 5, 40, 5) === 3 && !game.canPlaceSugarCane(5, 43, 5), 'man må ikke placere en fjerde sukkerrørsblok');
+      w.setBlockRaw(6, 39, 5, 0);
+      assert(!sugarCaneHasWater(w, 5, 40, 5), 'sukkerrør uden vand må ikke vokse');
+    } finally {
+      Math.random = random;
+      for (const k of keys) game[k] = saved[k];
+    }
+  });
+
+  test('Landbrug: suppe, pie, giftig kartoffel og æg følger item-reglerne', () => {
+    const P = id => ({ id, count: 1 });
+    assert(matchRecipe([P(I.BEETROOT)], 2)?.result === I.BEETROOT_SEEDS, 'beetroot skal give frø');
+    assert(matchRecipe([P(B.PUMPKIN)], 2)?.result === I.PUMPKIN_SEEDS && matchRecipe([P(B.PUMPKIN)], 2).count === 4, 'pumpkin skal give fire frø');
+    assert(matchRecipe([P(I.BOWL), P(I.BEETROOT), P(I.BEETROOT)], 3)?.result === I.BEETROOT_SOUP, 'rødbedesuppe-opskrift');
+    assert(matchRecipe([P(B.PUMPKIN), P(I.EGG), P(I.SUGAR)], 3)?.result === I.PUMPKIN_PIE, 'pumpkin pie-opskrift');
+    assert(MOB_TYPES.chicken.drop3.id === I.EGG, 'kyllinger skal droppe æg');
+    const keys = ['world', 'player', 'inventory', 'target', 'targetMob', 'keys', 'eatCooldown', 'ui', 'sfx'], saved = {};
+    for (const k of keys) saved[k] = game[k];
+    const random = Math.random;
+    try {
+      const w = flatMobWorld(3043), p = new Player(w), inv = new Inventory('survival');
+      p.mode = 'survival'; p.hunger = 0;
+      game.world = w; game.player = p; game.inventory = inv; game.target = null; game.targetMob = null;
+      game.keys = {}; game.eatCooldown = 0;
+      game.ui = { toastMsg() {}, refreshHotbar() {}, refreshHunger() {}, refreshEffects() {} };
+      game.sfx = { eat() {}, click() {}, place() {}, pickup() {} };
+      inv.hotbar[0] = { id: I.BEETROOT_SOUP, count: 1 }; game.onRightClick();
+      assert(inv.hotbar[0] && inv.hotbar[0].id === I.BOWL && p.hunger === 6, 'suppe skal give sult og returnere skålen');
+      inv.hotbar[0] = { id: I.POISONOUS_POTATO, count: 1 }; p.hunger = 0; game.eatCooldown = 0;
+      Math.random = () => 0; game.onRightClick();
+      assert(p.hunger === 2 && p.hasEffect('poison') && p.effects.get('poison').time === 4, 'giftig kartoffel skal kunne give gift');
+    } finally {
+      Math.random = random;
+      for (const k of keys) game[k] = saved[k];
+    }
+  });
+
   test('Landbrug: crop-stadium og hydration overlever save-roundtrip', () => {
     const w = flatMobWorld(3030);
     w.setBlock(5, 40, 5, B.FARMLAND_WET);
@@ -1597,12 +1981,31 @@ export function runTests(game) {
     assert(w2.crops.get(key) === B.WHEAT_CROP_4 && w2.farmland.get('5,40,5') === B.FARMLAND_WET, 'registre skal genopbygges');
   });
 
-  test('Save: vejr overlever v5-roundtrip uden at overskrive eksisterende save', () => {
+  test('Save: vejr, villager-handel, XP-orbs og både overlever v5-roundtrip uden at overskrive eksisterende save', () => {
     const key = 'mc2-save-v2';
     const previous = localStorage.getItem(key);
     try {
       const mock = {
-        worlds: {}, mobsByDim: {}, baseSeed: 42, dim: 'overworld', dimPositions: {},
+        worlds: {}, baseSeed: 42, dim: 'overworld', dimPositions: {},
+        mobsByDim: { overworld: { mobs: [{
+          id: 7, boatId: 42, type: 'villager', pos: [1.5, 40, 1.5], health: 20, dead: false, profession: 'librarian', tradeIndex: 2,
+          effects: new Map([['speed', { type: 'speed', time: 12, duration: 20, amplifier: 1, timer: 0 }]]),
+        }, {
+          id: 8, type: 'zombie', pos: [2.5, 40, 1.5], health: 20, dead: false,
+          weapon: { id: I.WOOD_AXE, count: 1, dur: 17 },
+        }] } },
+        xpOrbsByDim: { overworld: [{
+          pos: [2.5, 41, 3.5], vel: [0.1, -0.2, 0.3], value: 3, count: 2, age: 4, pickupDelay: 0.2,
+        }] },
+        boatsByDim: { overworld: [{
+          id: 42, itemId: I.OAK_BOAT, pos: [4.5, 40.55, 6.5], vel: [0.2, 0, -0.4],
+          yaw: 1.2, angularVel: 0.3, damage: 10, playerRiding: true,
+        }] },
+        minecartsByDim: { overworld: [{
+          id: 43, itemId: I.MINECART, pos: [7.5, 40.125, 6.5], vel: [0.3, 0, 0],
+          yaw: 1.1, damage: 2, dead: false,
+        }] },
+        ridingBoat: { id: 42 }, ridingMinecart: { id: 43 },
         timeOfDay: 0.3, renderDist: 4, unlocked: new Set(),
         weather: { mode: 'rain', timer: 42, intensity: 0.8, thunderTimer: 9 },
         player: { serialize: () => ({ mode: 'survival' }) },
@@ -1614,6 +2017,38 @@ export function runTests(game) {
       const restored = weatherFromSave(loaded.weather);
       assert(restored.mode === 'rain' && restored.timer === 42, 'regn og timer skal genindlæses');
       assert(restored.intensity === 0.8 && restored.thunderTimer === 9, 'regnintensitet og torden skal genindlæses');
+      const savedMob = loaded.mobs.overworld[0];
+      const restoredMob = deserializeMob(savedMob);
+      assert(savedMob.profession === 'librarian' && savedMob.tradeIndex === 2, 'save skal bevare profession og tradeIndex');
+      assert(restoredMob.profession === 'librarian' && restoredMob.tradeIndex === 2, 'villager-handel skal genindlæses');
+      assert(savedMob.id === 7 && savedMob.boatId === 42 && restoredMob.id === 7 && restoredMob.boatId === 42,
+        'mob-ID og boatId skal overleve det faktiske save-format');
+      assert(savedMob.effects?.[0]?.time === 12 && restoredMob.hasEffect('speed') &&
+        restoredMob.effects.get('speed').amplifier === 1, 'mob-effekter skal overleve det faktiske save-format');
+      const savedWeapon = loaded.mobs.overworld[1].weapon;
+      const restoredWeapon = deserializeMob(loaded.mobs.overworld[1]).weapon;
+      assert(savedWeapon.id === I.WOOD_AXE && savedWeapon.dur === 17 &&
+        restoredWeapon.id === I.WOOD_AXE && restoredWeapon.dur === 17,
+      'zombie-våben skal overleve det faktiske save-format');
+      const savedOrb = loaded.xpOrbs.overworld[0];
+      const restoredOrb = deserializeXpOrb(savedOrb);
+      assert(savedOrb.value === 3 && savedOrb.count === 2 && savedOrb.age === 4, 'XP-orbs skal med i det faktiske save-format');
+      assert(restoredOrb.value === 3 && restoredOrb.count === 2 && restoredOrb.age === 4 &&
+        restoredOrb.pickupDelay === 0.2 && restoredOrb.pos[1] === 41 && restoredOrb.vel[2] === 0.3,
+      'XP-orb-state skal kunne genindlæses');
+      const savedBoat = loaded.boats.overworld[0];
+      const restoredBoat = deserializeBoat(savedBoat);
+      assert(loaded.ridingBoatId === 42 && savedBoat.id === 42 && savedBoat.itemId === I.OAK_BOAT &&
+        !savedBoat.playerRiding, 'save skal bevare båd og riding-ID uden cirkulær spillerreference');
+      assert(restoredBoat.id === 42 && restoredBoat.type === 'oak' && restoredBoat.yaw === 1.2 &&
+        restoredBoat.angularVel === 0.3 && restoredBoat.damage === 10 && restoredBoat.vel[2] === -0.4 &&
+        !restoredBoat.playerRiding, 'båd-state skal kunne genindlæses sikkert');
+      const savedCart = loaded.minecarts.overworld[0];
+      const restoredCart = deserializeMinecart(savedCart);
+      assert(loaded.ridingMinecartId === 43 && savedCart.id === 43 && savedCart.itemId === I.MINECART &&
+        restoredCart.id === 43 && restoredCart.damage === 2 && restoredCart.vel[0] === 0.3 &&
+        restoredCart.pos[1] === 40.125 && !restoredCart.playerRiding,
+      'minecart og riding-ID skal overleve det faktiske v5-save uden cirkulære referencer');
     } finally {
       if (previous === null) localStorage.removeItem(key);
       else localStorage.setItem(key, previous);
@@ -1688,7 +2123,7 @@ export function runTests(game) {
 
   test('Enchanting: registry, opskrifter, tilbud og 15-bookshelf-cap', () => {
     assert(B.ENCHANTING_TABLE === 235 && B.IRON_BLOCK === 239 && I.LAPIS_LAZULI === 270 && I.LEATHER_BOOTS === 275, 'nye ID-er');
-    assert(RECIPES.length === 104, '103 gamle + 1 end-crystal-opskrift: ' + RECIPES.length);
+    assert(RECIPES.length === 152, '150 tidligere + to appended transport-opskrifter: ' + RECIPES.length);
     for (const id of [B.ENCHANTING_TABLE, B.ANVIL, B.LAPIS_ORE, B.LAPIS_BLOCK, B.IRON_BLOCK])
       assert(BLOCKS[id] && tileIndex[BLOCKS[id].tiles.top] !== undefined, 'mangler tekstur: ' + id);
     const P = id => ({ id, count: 1 });
@@ -1702,8 +2137,10 @@ export function runTests(game) {
     const low = getEnchantOffers(pick, 0), high = getEnchantOffers(pick, 15);
     assert(low.length === 3 && low.every((o, i) => o.costLevels === i + 1 && o.lapis === i + 1), '1/2/3 level og lapis');
     assert(high[2].ench === 'efficiency' && high[2].level === 5 && high[1].level === 3, 'bookshelves skal give højere niveauer');
-    assert(getEnchantOffers({ id: I.BOOK, count: 1 }, 15)[2].ench === 'protection',
-      'almindelige bøger skal kunne give Protection i survival');
+    const bookEnchants = Array.from({ length: 16 }, (_, books) =>
+      getEnchantOffers({ id: I.BOOK, count: 1 }, books).map(offer => offer.ench)).flat();
+    for (const id of ['protection', 'blastProtection', 'fireProtection', 'projectileProtection', 'featherFalling', 'depthStrider', 'aquaAffinity', 'infinity', 'knockback', 'looting'])
+      assert(bookEnchants.includes(id), 'almindelige bøger skal kunne give ' + id + ' i survival');
     assert(getEnchantOffers(withEnchantment(pick, 'efficiency', 2), 15).length === 0,
       'allerede fortryllede items må ikke overskrives i bordet');
     const w = flatMobWorld(8001); w.setBlockRaw(5, 40, 5, B.ENCHANTING_TABLE);
@@ -1739,8 +2176,110 @@ export function runTests(game) {
     };
     const stats = armorStats(armor);
     assert(stats.points === 7 && stats.protection === 16, 'full leather + Protection IV på alle dele');
-    approx(reduceIncomingDamage(10, armor), 2.592, 1e-9, 'armor + protection multiplikatorer');
+    approx(reduceIncomingDamage(10, armor), 3.312, 1e-9, 'vanilla armor toughness + protection-formel');
     assert(mobExperience('zombie') === 5 && mobExperience('dragon') === 500, 'mob-XP rewards');
+  });
+
+  test('Protection-enchantments: EPF, skadesårsager og cap 20', () => {
+    assert(PROTECTION_EPF.protection === 1 && PROTECTION_EPF.blastProtection === 2 &&
+      PROTECTION_EPF.fireProtection === 2 && PROTECTION_EPF.projectileProtection === 2 &&
+      PROTECTION_EPF.featherFalling === 3, 'vanilla EPF-vægte');
+    const enchanted = (id, ench, level = 4) => withEnchantment({ id, count: 1 }, ench, level);
+    for (const id of ['protection', 'blastProtection', 'fireProtection', 'projectileProtection']) {
+      assert(ENCHANTMENTS[id].maxLevel === 4 && canEnchant(I.LEATHER_CHESTPLATE, id), id + ' skal virke på rustning');
+      assert(!canEnchant(I.WOOD_PICKAXE, id), id + ' må ikke virke på værktøj');
+    }
+    assert(canEnchant(I.LEATHER_BOOTS, 'featherFalling') && !canEnchant(I.LEATHER_CHESTPLATE, 'featherFalling'),
+      'Feather Falling skal kun kunne påføres støvler');
+    const forced = withEnchantment(enchanted(I.LEATHER_CHESTPLATE, 'protection'), 'blastProtection', 4);
+    let stats = armorStats({ chestplate: forced });
+    assert(stats.protection === 4 && stats.specialProtectionEpf.blastProtection === 8,
+      'tvungne kombinationer skal stacke som commands');
+    approx(protectionMultiplierForCause(stats, 'eksplosion'), 0.52, 1e-12, 'Protection IV + Blast IV giver EPF 12');
+    approx(protectionMultiplierForCause(stats, 'test'), 0.84, 1e-12, 'Blast må ikke reducere almindelig skade');
+    approx(protectionMultiplierForCause(stats, 'arrow'), 0.84, 1e-12, 'Blast må ikke reducere projektiler');
+    stats = armorStats({
+      helmet: enchanted(I.LEATHER_HELMET, 'protection'),
+      chestplate: enchanted(I.LEATHER_CHESTPLATE, 'blastProtection'),
+      leggings: enchanted(I.LEATHER_LEGGINGS, 'blastProtection'),
+    });
+    approx(protectionMultiplierForCause(stats, 'eksplosion'), 0.2, 1e-12, 'EPF 20 skal give 80% reduktion');
+    approx(protectionMultiplierForCause(stats, 'test'), 0.84, 1e-12, 'cap for explosion må ikke ændre generel EPF');
+    stats = armorStats({ chestplate: enchanted(I.LEATHER_CHESTPLATE, 'fireProtection') });
+    approx(protectionMultiplierForCause(stats, 'lava'), 0.68, 1e-12, 'Fire IV mod lava');
+    approx(protectionMultiplierForCause(stats, 'magma_block'), 0.68, 1e-12, 'Fire IV mod magma-blok');
+    approx(protectionMultiplierForCause(stats, 'arrow'), 1, 1e-12, 'Fire IV må ikke reducere pile');
+    stats = armorStats({ chestplate: enchanted(I.LEATHER_CHESTPLATE, 'projectileProtection') });
+    approx(protectionMultiplierForCause(stats, 'arrow'), 0.68, 1e-12, 'Projectile IV mod pil');
+    approx(protectionMultiplierForCause(stats, 'fireball'), 0.68, 1e-12, 'direkte fireball er projektil-skade');
+    approx(protectionMultiplierForCause(stats, 'lava'), 1, 1e-12, 'Projectile IV må ikke reducere lava');
+    const blaze = withEnchantment(enchanted(I.LEATHER_CHESTPLATE, 'projectileProtection'), 'fireProtection', 4);
+    stats = armorStats({ chestplate: blaze });
+    approx(protectionMultiplierForCause(stats, 'small_fireball'), 0.36, 1e-12, 'blaze fireball har både projectile- og fire-tags');
+    approx(protectionMultiplierForCause(stats, 'fireball'), 0.68, 1e-12, 'ghast-kontakt skal ikke bruge Fire EPF');
+    stats = armorStats({ boots: enchanted(I.LEATHER_BOOTS, 'featherFalling') });
+    approx(protectionMultiplierForCause(stats, 'fald'), 0.52, 1e-12, 'Feather Falling IV giver EPF 12');
+    approx(protectionMultiplierForCause(stats, 'test'), 1, 1e-12, 'Feather Falling må kun reducere fald');
+    stats = armorStats({
+      helmet: enchanted(I.LEATHER_HELMET, 'protection'),
+      chestplate: enchanted(I.LEATHER_CHESTPLATE, 'protection'),
+      leggings: enchanted(I.LEATHER_LEGGINGS, 'protection'),
+      boots: enchanted(I.LEATHER_BOOTS, 'featherFalling'),
+    });
+    approx(protectionMultiplierForCause(stats, 'fald'), 0.2, 1e-12, 'Feather Falling og Protection skal dele cap 20');
+    const restored = stackFromSave(JSON.parse(JSON.stringify(stackToSave(blaze))));
+    assert(restored.ench.projectileProtection === 4 && restored.ench.fireProtection === 4,
+      'nye enchantments skal overleve stack-save');
+  });
+
+  test('Protection-enchantments: anvil-konflikter og Feather Falling-kombination', () => {
+    const replaced = anvilQuote(
+      { id: I.LEATHER_CHESTPLATE, count: 1, dur: 80, ench: { protection: 4 } },
+      { id: I.ENCHANTED_BOOK, count: 1, ench: { blastProtection: 2 } });
+    assert(replaced.valid && replaced.result.ench.blastProtection === 2 &&
+      replaced.result.ench.protection === undefined && replaced.cost === 8,
+      'ambolt skal erstatte den konflikterende Protection med offerets Blast Protection');
+    const upgraded = anvilQuote(
+      { id: I.LEATHER_CHESTPLATE, count: 1, dur: 80, ench: { blastProtection: 2 } },
+      { id: I.ENCHANTED_BOOK, count: 1, ench: { blastProtection: 2 } });
+    assert(upgraded.valid && upgraded.result.ench.blastProtection === 3 && upgraded.cost === 12,
+      'samme specialiserede enchantment skal stadig kunne opgraderes');
+    const feather = anvilQuote(
+      { id: I.LEATHER_BOOTS, count: 1, dur: 65, ench: { protection: 4 } },
+      { id: I.ENCHANTED_BOOK, count: 1, ench: { featherFalling: 4 } });
+    assert(feather.valid && feather.result.ench.protection === 4 && feather.result.ench.featherFalling === 4,
+      'Feather Falling skal kunne kombineres med Protection');
+    const wrongSlot = anvilQuote(
+      { id: I.LEATHER_CHESTPLATE, count: 1, dur: 80 },
+      { id: I.ENCHANTED_BOOK, count: 1, ench: { featherFalling: 4 } });
+    assert(!wrongSlot.valid, 'Feather Falling må ikke påføres en chestplate');
+  });
+
+  test('Survival: gunpowder, vanilla TNT og fem rustningstyper', () => {
+    assert(I.GUNPOWDER === 276 && I.CHAINMAIL_BOOTS === 292, 'nye survival-item-ID-er');
+    const P = id => ({ id, count: 1 });
+    const tnt = [P(I.GUNPOWDER), P(B.SAND), P(I.GUNPOWDER), P(B.SAND), P(I.GUNPOWDER), P(B.SAND), P(I.GUNPOWDER), P(B.SAND), P(I.GUNPOWDER)];
+    assert(matchRecipe(tnt, 3)?.result === B.TNT, 'TNT skal bruge gunpowder og sand');
+    assert(matchRecipe(tnt.map((stack, index) => ({ id: index % 2 === 0 ? I.COAL : B.SAND, count: 1 })), 3)?.result !== B.TNT, 'kul må ikke erstatte gunpowder');
+    assert(MOB_TYPES.creeper.drop.id === I.GUNPOWDER && mobDropCount(MOB_TYPES.creeper.drop, () => 0) === 0 && mobDropCount(MOB_TYPES.creeper.drop, () => 0.99) === 2, 'creepers dropper 0–2 gunpowder');
+    const sets = [
+      { ids: [I.GOLD_HELMET, I.GOLD_CHESTPLATE, I.GOLD_LEGGINGS, I.GOLD_BOOTS], points: 11, durability: [77, 112, 105, 91] },
+      { ids: [I.CHAINMAIL_HELMET, I.CHAINMAIL_CHESTPLATE, I.CHAINMAIL_LEGGINGS, I.CHAINMAIL_BOOTS], points: 12, durability: [165, 240, 225, 195] },
+      { ids: [I.IRON_HELMET, I.IRON_CHESTPLATE, I.IRON_LEGGINGS, I.IRON_BOOTS], points: 15, durability: [165, 240, 225, 195] },
+      { ids: [I.DIAMOND_HELMET, I.DIAMOND_CHESTPLATE, I.DIAMOND_LEGGINGS, I.DIAMOND_BOOTS], points: 20, durability: [363, 528, 495, 429] },
+    ];
+    for (const set of sets) {
+      const defs = set.ids.map(id => getItemDef(id));
+      assert(defs.reduce((sum, def) => sum + def.armor.points, 0) === set.points, 'rustningens samlede points');
+      assert(defs.every((def, i) => def.armor.durability === set.durability[i] && toolMaxDur(def.id) === set.durability[i], 'vanilla rustningsholdbarhed'));
+      assert(defs.every(def => canEnchant(def.id, 'protection') && canEnchant(def.id, 'unbreaking'), 'rustning skal kunne fortrylles'));
+    }
+    const diamond = { helmet: { id: I.DIAMOND_HELMET, count: 1 }, chestplate: { id: I.DIAMOND_CHESTPLATE, count: 1 }, leggings: { id: I.DIAMOND_LEGGINGS, count: 1 }, boots: { id: I.DIAMOND_BOOTS, count: 1 } };
+    assert(armorStats(diamond).points === 20, 'fuld diamond-rustning giver 20 points');
+    approx(armorStats(diamond).armorMultiplier, 0.2, 1e-12, 'diamond-rustningens skadesmultiplikator');
+    const ironHelmet = [P(I.IRON_INGOT), P(I.IRON_INGOT), P(I.IRON_INGOT), P(I.IRON_INGOT), null, P(I.IRON_INGOT), null, null, null];
+    assert(matchRecipe(ironHelmet, 3)?.result === I.IRON_HELMET, 'iron helmet-opskrift');
+    assert(!RECIPES.some(recipe => recipe.result === I.CHAINMAIL_HELMET), 'chainmail skal ikke kunne craftes');
   });
 
   test('Enchanting table: transaktion, lapis/levels og metadata-bevarelse', () => {
@@ -1834,7 +2373,7 @@ export function runTests(game) {
       inv.hotbar[0] = { id: I.LEATHER_CHESTPLATE, count: 1, dur: 80, ench: { protection: 4 } };
       assert(game.equipArmor(inv.selectedItem()) && p.armor.chestplate.ench.protection === 4 && !inv.hotbar[0], 'højreklik skal equippe');
       p.hurtCooldown = 0; p.damage(10, 'test');
-      approx(20 - p.health, 7.392, 1e-9, 'equipped Protection skal reducere skade');
+      approx(20 - p.health, 8.1984, 1e-9, 'equipped Protection skal bruge vanilla-skadesformlen');
       assert(p.armor.chestplate.dur === 79, 'armor skal miste durability ved hit');
       inv.hotbar[0] = { id: I.LEATHER_CHESTPLATE, count: 1, dur: 70, ench: { protection: 2 } };
       assert(game.equipArmor(inv.selectedItem()) && inv.hotbar[0].ench.protection === 4 && p.armor.chestplate.ench.protection === 2,
@@ -1847,6 +2386,120 @@ export function runTests(game) {
       const restored = new Player(p.world); restored.deserialize(JSON.parse(JSON.stringify(p.serialize())));
       assert(restored.armor.chestplate.ench.protection === 2 && restored.xpTotal === p.xpTotal, 'armor/ench/XP save-roundtrip');
     } finally { for (const k of keys) game[k] = saved[k]; }
+  });
+
+  test('Armor: diamond/netherite toughness og knockback resistance registry', () => {
+    const diamond = [I.DIAMOND_HELMET, I.DIAMOND_CHESTPLATE, I.DIAMOND_LEGGINGS, I.DIAMOND_BOOTS];
+    const netherite = [I.NETHERITE_HELMET, I.NETHERITE_CHESTPLATE, I.NETHERITE_LEGGINGS, I.NETHERITE_BOOTS];
+    for (const id of diamond) {
+      const armor = getItemDef(id).armor;
+      assert(armor.toughness === 2 && armor.knockbackResistance === 0, 'diamond-del skal give 2 toughness: ' + id);
+    }
+    for (const id of netherite) {
+      const armor = getItemDef(id).armor;
+      assert(armor.toughness === 3 && armor.knockbackResistance === 0.1,
+        'netherite-del skal give 3 toughness og 10% knockback resistance: ' + id);
+    }
+    const equipped = ids => Object.fromEntries(ids.map((id, index) =>
+      [['helmet', 'chestplate', 'leggings', 'boots'][index], { id, count: 1, dur: toolMaxDur(id) }]));
+    const diamondStats = armorStats(equipped(diamond)), netheriteStats = armorStats(equipped(netherite));
+    assert(diamondStats.points === 20 && diamondStats.toughness === 8 && diamondStats.knockbackResistance === 0,
+      'full diamond skal give 20 points og 8 toughness');
+    assert(netheriteStats.points === 20 && netheriteStats.toughness === 12 && netheriteStats.knockbackResistance === 0.4,
+      'full netherite skal give 20 points, 12 toughness og 40% knockback resistance');
+    approx(armorStats({ helmet: { id: I.NETHERITE_HELMET, count: 1 } }).knockbackResistance, 0.1, 1e-12,
+      'én netherite-del skal give 10% knockback resistance');
+    assert(armorStats({ chestplate: { id: I.IRON_CHESTPLATE, count: 1 } }).toughness === 0,
+      'iron skal fortsat have 0 toughness');
+  });
+
+  test('Armor: vanilla skadesformel, Protection og spiller-knockback', () => {
+    const equipped = (ids, protection = 0) => Object.fromEntries(ids.map((id, index) =>
+      [['helmet', 'chestplate', 'leggings', 'boots'][index], {
+        id, count: 1, dur: toolMaxDur(id), ...(protection ? { ench: { protection } } : {}),
+      }]));
+    const diamondIds = [I.DIAMOND_HELMET, I.DIAMOND_CHESTPLATE, I.DIAMOND_LEGGINGS, I.DIAMOND_BOOTS];
+    const netheriteIds = [I.NETHERITE_HELMET, I.NETHERITE_CHESTPLATE, I.NETHERITE_LEGGINGS, I.NETHERITE_BOOTS];
+    const ironIds = [I.IRON_HELMET, I.IRON_CHESTPLATE, I.IRON_LEGGINGS, I.IRON_BOOTS];
+    const diamond = equipped(diamondIds), netherite = equipped(netheriteIds), iron = equipped(ironIds);
+    approx(reduceIncomingDamage(10, diamond), 3, 1e-9, 'full diamond mod 10 skade');
+    approx(reduceIncomingDamage(10, netherite), 2.8, 1e-9, 'full netherite mod 10 skade');
+    approx(reduceIncomingDamage(30, diamond), 15, 1e-9, 'diamond toughness mod 30 skade');
+    approx(reduceIncomingDamage(30, netherite), 13.2, 1e-9, 'netherite toughness mod 30 skade');
+    approx(reduceIncomingDamage(10, iron), 6, 1e-9, 'iron uden toughness mod 10 skade');
+    approx(reduceIncomingDamage(30, iron), 26.4, 1e-9, 'minimum armor defense mod 30 skade');
+    approx(reduceIncomingDamage(10, equipped(netheriteIds, 4)), 1.008, 1e-9,
+      'Protection IV skal anvendes efter armor toughness');
+    approx(armorDamageMultiplier(10, { points: 20, toughness: 99 }), 0.2571428571428571, 1e-12,
+      'toughness skal cappes til 20 i formlen');
+    const p = new Player(flatMobWorld(8005));
+    p.mode = 'survival'; p.health = 20; p.armor = netherite;
+    p.damage(10, 'test');
+    approx(p.health, 17.2, 1e-9, 'Player.damage skal bruge netherite toughness');
+    p.vel[0] = p.vel[1] = p.vel[2] = 0;
+    p.knockback(3, 4, 5, 4);
+    approx(p.vel[0], 1.8, 1e-6, 'full netherite horisontal X-knockback');
+    approx(p.vel[2], 2.4, 1e-6, 'full netherite horisontal Z-knockback');
+    approx(p.vel[1], 2.4, 1e-6, 'full netherite vertikal knockback');
+    const bare = new Player(p.world); bare.knockback(3, 4, 5, 4);
+    approx(bare.vel[0], 3, 1e-6, 'ingen rustning skal give fuld X-knockback');
+    approx(bare.vel[2], 4, 1e-6, 'ingen rustning skal give fuld Z-knockback');
+    approx(bare.vel[1], 4, 1e-6, 'ingen rustning skal give fuld vertikal knockback');
+    const one = new Player(p.world);
+    one.armor = { helmet: { id: I.NETHERITE_HELMET, count: 1 } };
+    one.knockback(1, 0, 10);
+    approx(one.vel[0], 9, 1e-6, 'én netherite-del skal reducere knockback med 10%');
+  });
+
+  test('Protection-enchantments: Player.damage og explosion knockback', () => {
+    const p = new Player(flatMobWorld(8006));
+    p.mode = 'survival'; p.health = 20;
+    p.armor = { chestplate: { id: I.LEATHER_CHESTPLATE, count: 1, dur: 80, ench: { blastProtection: 4 } } };
+    approx(p.damage(10, 'eksplosion'), 6.6368, 1e-9, 'Player.damage skal bruge Blast EPF mod eksplosion');
+    p.hurtCooldown = 0; p.health = 20;
+    approx(p.damage(10, 'test'), 9.76, 1e-9, 'Blast EPF må ikke bruges mod almindelig skade');
+    p.hurtCooldown = 0; p.health = 20;
+    p.armor = { chestplate: { id: I.LEATHER_CHESTPLATE, count: 1, dur: 80, ench: { fireProtection: 4 } } };
+    approx(p.damage(2, 'lava'), 1.2512, 1e-9, 'Player.damage skal bruge Fire EPF mod lava');
+
+    const keys = ['world', 'player', 'mobs', 'boats', 'renderer', 'sfx'];
+    const saved = {}; for (const k of keys) saved[k] = game[k];
+    try {
+      const w = flatMobWorld(8007);
+      game.world = w; game.mobs = { mobs: [] }; game.boats = []; game.renderer = null;
+      game.sfx = { explosion() {} };
+      const makePlayer = () => {
+        const player = new Player(w);
+        player.mode = 'survival'; player.health = 20; player.teleport(5.5, 40, 5.5);
+        return player;
+      };
+      const distance = Math.hypot(0.5, 0.9, 1.5);
+      const base = 1 - distance / 3.2;
+      const bare = makePlayer(); game.player = bare;
+      game.explode(5, 40, 4, 2);
+      approx(bare.vel[0], 0.5 * base * 1.5, 1e-6, 'bar spiller skal have fuld explosion knockback');
+      approx(bare.vel[1], 6 * base, 1e-6, 'bar spiller skal have fuld vertikal knockback');
+      const blast = makePlayer(); game.player = blast;
+      blast.armor = { chestplate: { id: I.LEATHER_CHESTPLATE, count: 1, dur: 80, ench: { blastProtection: 4 } } };
+      game.explode(5, 40, 4, 2);
+      approx(blast.vel[0], 0.5 * base * 1.5 * 0.4, 1e-6, 'Blast IV skal reducere explosion knockback med 60%');
+      approx(blast.vel[1], 6 * base * 0.4, 1e-6, 'Blast-reduktion skal også gælde vertikalt');
+      const netherite = makePlayer(); game.player = netherite;
+      netherite.armor = { chestplate: { id: I.NETHERITE_CHESTPLATE, count: 1, dur: 592 } };
+      game.explode(5, 40, 4, 2);
+      approx(netherite.vel[0], 0.5 * base * 1.5 * 0.9, 1e-6, 'netherite resistance skal også gælde explosioner');
+      const capped = makePlayer(); game.player = capped;
+      capped.armor = {
+        helmet: { id: I.LEATHER_HELMET, count: 1, dur: 55, ench: { blastProtection: 4 } },
+        chestplate: { id: I.LEATHER_CHESTPLATE, count: 1, dur: 80, ench: { blastProtection: 4 } },
+      };
+      game.explode(5, 40, 4, 2);
+      approx(capped.vel[0], 0, 1e-12, 'to Blast IV-dele skal cappe explosion resistance til 100%');
+      approx(capped.vel[1], 0, 1e-12, 'capped resistance skal fjerne vertikal knockback');
+      assert(capped.health < 20, 'knockback-immunitet må ikke fjerne explosionsskade');
+    } finally {
+      for (const k of keys) game[k] = saved[k];
+    }
   });
 
   test('Enchanting: stack-serialisering og kreative faner', () => {
@@ -1872,13 +2525,14 @@ export function runTests(game) {
   });
 
   test('Explosion: spiller-TNT giver XP, miljøeksplosion gør ikke', () => {
-    const keys = ['world', 'player', 'inventory', 'mobs', 'ui', 'sfx', 'renderer', 'pendingTasks', 'elapsed'];
+    const keys = ['world', 'player', 'inventory', 'mobs', 'ui', 'sfx', 'renderer', 'pendingTasks', 'elapsed', 'xpOrbs', 'xpPickupTimer'];
     const saved = {}; for (const k of keys) saved[k] = game[k];
     try {
       const w = flatMobWorld(8007), p = new Player(w), inv = new Inventory('survival');
       p.mode = 'survival'; p.teleport(5.5, 40.02, 5.5); p.xpTotal = 0; p.recomputeXp();
       game.world = w; game.player = p; game.inventory = inv; game.renderer = null;
       game.mobs = { mobs: [] }; game.pendingTasks = []; game.elapsed = 10;
+      game.xpOrbs = []; game.xpPickupTimer = 0;
       game.ui = { refreshHotbar() {}, refreshXp() {}, toastMsg() {} };
       game.sfx = { explosion() {}, breakBlock() {}, mobSound() {}, pickup() {}, hiss() {} };
       const makeMob = () => ({
@@ -1888,20 +2542,30 @@ export function runTests(game) {
       });
       const environmental = makeMob(); game.mobs.mobs.push(environmental);
       game.explode(5, 40, 5, 2);
-      assert(environmental.dead && p.xpTotal === 0, 'miljøeksplosion må ikke give spiller-XP');
+      assert(environmental.dead && p.xpTotal === 0 && game.xpOrbs.length === 0, 'miljøeksplosion må ikke give spiller-XP');
 
+      game.xpOrbs = [];
       const tntMob = makeMob(); game.mobs.mobs.push(tntMob);
       game.explode(5, 40, 5, 2, 'explosion', true);
-      assert(tntMob.dead && p.xpTotal === 5, 'spiller-antændt TNT skal give XP for drabet');
+      const orbTotal = game.xpOrbs.reduce((sum, orb) => sum + orb.value * orb.count, 0);
+      assert(tntMob.dead && orbTotal === 5 && p.xpTotal === 0, 'spiller-antændt TNT skal spawne 5 XP som orbs');
+      for (const orb of game.xpOrbs) {
+        orb.pos = [p.pos[0], p.pos[1], p.pos[2]];
+        orb.pickupDelay = 0;
+      }
+      game.xpPickupTimer = 0.5;
+      game.tickXpOrbs(0);
+      assert(p.xpTotal === 5 && game.xpOrbs.length === 0, 'TNT-orbs skal kunne samles');
     } finally { for (const k of keys) game[k] = saved[k]; }
   });
 
   test('Enchantments: faktisk kamp, mining og mob-XP', () => {
-    const keys = ['player', 'inventory', 'ui', 'sfx', 'renderer'];
+    const keys = ['world', 'player', 'inventory', 'ui', 'sfx', 'renderer', 'xpOrbs', 'xpPickupTimer'];
     const saved = {}; for (const k of keys) saved[k] = game[k];
     try {
       const p = new Player(flatMobWorld(8006)), inv = new Inventory('survival');
-      p.mode = 'survival'; game.player = p; game.inventory = inv; game.renderer = null;
+      p.mode = 'survival'; game.world = p.world; game.player = p; game.inventory = inv; game.renderer = null;
+      game.xpOrbs = []; game.xpPickupTimer = 0;
       game.ui = { refreshHotbar() {}, refreshXp() {}, toastMsg() {} };
       game.sfx = { dig() {}, breakBlock() {}, mobSound() {}, pickup() {} };
       inv.hotbar[0] = { id: I.WOOD_SWORD, count: 1, dur: null, ench: { sharpness: 5 } };
@@ -1916,10 +2580,2072 @@ export function runTests(game) {
       p.xpTotal = 0; p.recomputeXp();
       const deadMob = { type: 'zombie', pos: [5.5, 40, 5.5], scale: 1, def: { parts: [{ tile: 'zombie' }], height: 1, width: 0.6, drop: null, drop2: null } };
       game.onMobDeath(deadMob);
-      assert(p.xpTotal === 0, 'miljø-død uden spiller-kredit skal ikke give XP');
+      assert(p.xpTotal === 0 && game.xpOrbs.length === 0, 'miljø-død uden spiller-kredit skal ikke give XP');
       deadMob.lastPlayerHitTime = game.elapsed;
       game.onMobDeath(deadMob);
-      assert(p.xpTotal === 5, 'zombie-død med spiller-kredit skal give 5 XP direkte');
+      const orbTotal = game.xpOrbs.reduce((sum, orb) => sum + orb.value * orb.count, 0);
+      assert(orbTotal === 5 && p.xpTotal === 0, 'zombie-død med spiller-kredit skal spawne 5 XP som orbs');
+      for (const orb of game.xpOrbs) {
+        orb.pos = [p.pos[0], p.pos[1], p.pos[2]];
+        orb.pickupDelay = 0;
+      }
+      game.xpPickupTimer = 0.5;
+      game.tickXpOrbs(0);
+      assert(p.xpTotal === 5 && game.xpOrbs.length === 0, 'mob-orbs skal kunne samles');
+    } finally { for (const k of keys) game[k] = saved[k]; }
+  });
+
+  test('XP-orbs: splitting, merging og serialisering', () => {
+    assert(JSON.stringify(splitXpValues(1000)) === JSON.stringify([617, 307, 73, 3]), '1000 XP skal bruge vanillens orb-værdier');
+    assert(JSON.stringify(splitXpValues(5)) === JSON.stringify([3, 1, 1]), '5 XP skal splittes i 3+1+1');
+    assert(JSON.stringify(splitXpValues(12)) === JSON.stringify([11, 1]), '12 XP skal splittes i 11+1');
+    assert(splitXpValues(0).length === 0 && splitXpValues(-5).length === 0, 'ingen XP må ikke spawne orbs');
+    const orbs = [
+      createXpOrb(3, [0, 0, 0]), createXpOrb(3, [1, 0, 0]),
+      createXpOrb(1, [0, 0, 0]), createXpOrb(3, [3, 0, 0]),
+    ];
+    mergeXpOrbs(orbs);
+    assert(orbs.length === 3 && orbs[0].value === 3 && orbs[0].count === 2, 'kun nærliggende orbs med samme værdi må merge');
+    assert(orbs[1].value === 1 && orbs[1].count === 1 && orbs[2].pos[0] === 3, 'forskellig værdi og afstand skal bevares');
+    assert(orbs.reduce((sum, orb) => sum + orb.value * orb.count, 0) === 10, 'merge må ikke ændre den samlede XP');
+    const original = createXpOrb(7, [1, 2, 3], [0.1, 0.2, 0.3]);
+    original.count = 4; original.age = 12; original.pickupDelay = 0.25;
+    const copy = deserializeXpOrb(JSON.parse(JSON.stringify(serializeXpOrb(original))));
+    assert(copy.value === 7 && copy.count === 4 && copy.age === 12 && copy.pickupDelay === 0.25 &&
+      copy.pos[2] === 3 && copy.vel[1] === 0.2, 'orb-serialisering skal bevare hele staten');
+    assert(deserializeXpOrb({ pos: [0, 0], value: 1 }) === null, 'ugyldige orb-positioner skal afvises');
+    const invalidVelocity = deserializeXpOrb({ pos: [0, 0, 0], vel: [1, 2], value: 1 });
+    assert(invalidVelocity.vel.length === 3 && invalidVelocity.vel.every(v => v === 0), 'ugyldig velocity skal falde tilbage til nul');
+    assert(XP_ORB_ATTRACT_RADIUS === 7.25 && XP_ORB_LIFETIME === 300, 'vanilla attraction-radius og levetid');
+  });
+
+  test('XP-orbs: attraction, pickup-rate, creative og despawn', () => {
+    const keys = ['world', 'player', 'ui', 'sfx', 'xpOrbs', 'xpPickupTimer'];
+    const saved = {}; for (const k of keys) saved[k] = game[k];
+    try {
+      const w = flatMobWorld(8008), p = new Player(w);
+      p.mode = 'survival'; p.teleport(5.5, 40.02, 5.5); p.xpTotal = 0; p.recomputeXp();
+      game.world = w; game.player = p; game.xpOrbs = []; game.xpPickupTimer = 0;
+      game.ui = { refreshXp() {} }; game.sfx = { pickup() {} };
+      const attracted = createXpOrb(1, [11.5, 40.52, 5.5]);
+      attracted.pickupDelay = 0; game.xpOrbs = [attracted];
+      const distanceBefore = Math.hypot(attracted.pos[0] - p.pos[0], attracted.pos[1] - p.pos[1] - 0.5, attracted.pos[2] - p.pos[2]);
+      game.tickXpOrbs(0.25);
+      const distanceAfter = Math.hypot(attracted.pos[0] - p.pos[0], attracted.pos[1] - p.pos[1] - 0.5, attracted.pos[2] - p.pos[2]);
+      assert(distanceAfter < distanceBefore && attracted.vel[0] < 0, 'orb inden for 7,25 blokke skal tiltrækkes');
+
+      game.xpOrbs = []; game.xpPickupTimer = 0;
+      game.spawnXpOrbs(p.pos[0], p.pos[1], p.pos[2], 5, () => 0.5);
+      for (const orb of game.xpOrbs) {
+        orb.pos = [p.pos[0], p.pos[1], p.pos[2]]; orb.vel = [0, 0, 0]; orb.pickupDelay = 0;
+      }
+      game.xpPickupTimer = 0.1; game.tickXpOrbs(0);
+      assert(p.xpTotal === 3 && game.xpOrbs.length === 1 && game.xpOrbs[0].count === 2,
+        'ét 0,1-sekunders pickup-trin må kun samle én orb-enhed');
+      game.xpPickupTimer = 0.1; game.tickXpOrbs(0);
+      assert(p.xpTotal === 4 && game.xpOrbs[0].count === 1, 'merged count skal samles over successive trin');
+      game.xpPickupTimer = 0.1; game.tickXpOrbs(0);
+      assert(p.xpTotal === 5 && game.xpOrbs.length === 0, 'alle orb-enheder skal give deres fulde værdi');
+
+      p.mode = 'creative';
+      const creativeOrb = createXpOrb(3, [p.pos[0], p.pos[1], p.pos[2]]);
+      creativeOrb.pickupDelay = 0; game.xpOrbs = [creativeOrb]; game.xpPickupTimer = 0.5;
+      game.tickXpOrbs(0);
+      assert(p.xpTotal === 5 && game.xpOrbs.length === 1 && creativeOrb.count === 1, 'creative må ikke forbruge XP-orbs');
+      p.mode = 'survival';
+      const expiring = createXpOrb(1, [20, 45, 20]);
+      expiring.age = XP_ORB_LIFETIME - 0.01; game.xpOrbs = [expiring]; game.xpPickupTimer = 0;
+      game.tickXpOrbs(0.02);
+      assert(game.xpOrbs.length === 0, 'orbs skal despawne efter 300 sekunder');
+    } finally { for (const k of keys) game[k] = saved[k]; }
+  });
+
+  test('XP-kilder: malm, baby/bat, spiller-død og drage', () => {
+    const keys = ['world', 'player', 'inventory', 'mobs', 'ui', 'sfx', 'renderer', 'pendingTasks', 'elapsed',
+      'xpOrbs', 'xpPickupTimer', 'dragonDefeated'];
+    const saved = {}; for (const k of keys) saved[k] = game[k];
+    const orbTotal = () => game.xpOrbs.reduce((sum, orb) => sum + orb.value * orb.count, 0);
+    try {
+      const w = flatMobWorld(8009), p = new Player(w), inv = new Inventory('survival');
+      p.mode = 'survival'; p.teleport(5.5, 40.02, 5.5); p.xpTotal = 0; p.recomputeXp();
+      game.world = w; game.player = p; game.inventory = inv; game.renderer = null;
+      game.mobs = { mobs: [] }; game.pendingTasks = []; game.elapsed = 10;
+      game.xpOrbs = []; game.xpPickupTimer = 0; game.dragonDefeated = false;
+      game.ui = {
+        refreshHotbar() {}, refreshXp() {}, refreshHearts() {}, refreshHunger() {}, refreshArmor() {},
+        toastMsg() {}, updateBossBar() {},
+      };
+      game.sfx = { breakBlock() {}, mobSound() {}, pickup() {}, explosion() {}, hiss() {} };
+      inv.selected = 0; inv.hotbar[0] = { id: I.DIAMOND_PICKAXE, count: 1, dur: 100 };
+      w.setBlockRaw(5, 40, 5, B.DIAMOND_ORE);
+      game.breakBlock({ x: 5, y: 40, z: 5 });
+      assert(orbTotal() >= 3 && orbTotal() <= 7 && p.xpTotal === 0, 'diamantmalm skal spawne 3–7 XP uden direkte pickup');
+
+      game.xpOrbs = []; inv.hotbar[0] = { id: I.WOOD_PICKAXE, count: 1, dur: 100 };
+      w.setBlockRaw(5, 40, 5, B.DIAMOND_ORE);
+      game.breakBlock({ x: 5, y: 40, z: 5 });
+      assert(game.xpOrbs.length === 0, 'malm uden korrekt værktøj må ikke give XP');
+      p.mode = 'creative'; inv.hotbar[0] = { id: I.DIAMOND_PICKAXE, count: 1, dur: 100 };
+      w.setBlockRaw(5, 40, 5, B.DIAMOND_ORE);
+      game.breakBlock({ x: 5, y: 40, z: 5 });
+      assert(game.xpOrbs.length === 0, 'creative-malmbreaking må ikke give XP');
+      p.mode = 'survival';
+
+      const baby = new Mob('cow', 8.5, 40, 8.5);
+      baby.isBaby = true; baby.lastPlayerHitTime = game.elapsed;
+      game.onMobDeath(baby);
+      assert(game.xpOrbs.length === 0, 'baby-dyr må ikke give XP ved død');
+      const bat = new Mob('bat', 8.5, 40, 8.5); bat.lastPlayerHitTime = game.elapsed;
+      game.onMobDeath(bat);
+      assert(game.xpOrbs.length === 0, 'flagermus må ikke give XP');
+
+      p.xpTotal = xpForLevel(10); p.recomputeXp(); game.spawnPlayerDeathXp();
+      assert(orbTotal() === 70, 'spiller-død skal droppe 7 XP pr. level');
+      game.xpOrbs = []; p.xpTotal = xpForLevel(30); p.recomputeXp(); game.spawnPlayerDeathXp();
+      assert(orbTotal() === 100, 'spiller-død skal cappe droppet ved 100 XP');
+      game.xpOrbs = []; p.mode = 'creative'; game.spawnPlayerDeathXp();
+      assert(game.xpOrbs.length === 0, 'creative-død må ikke droppe XP');
+      p.mode = 'survival';
+
+      game.xpOrbs = []; game.dragonDefeated = false;
+      const dragon = new Mob('dragon', 5.5, 45, 5.5); dragon.lastPlayerHitTime = game.elapsed;
+      game.onMobDeath(dragon);
+      assert(orbTotal() === 12000 && game.dragonDefeated, 'første drage-drab skal give 12000 XP');
+      game.xpOrbs = []; game.onMobDeath(dragon);
+      assert(orbTotal() === 500, 'efterfølgende drage-drab skal give 500 XP');
+    } finally { for (const k of keys) game[k] = saved[k]; }
+  });
+
+  test('Ovn-XP: recepter, fraktioner, delvis udtagelse og save', () => {
+    assert(SMELTING[B.IRON_ORE].xp === 0.7 && SMELTING[B.GOLD_ORE].xp === 1 &&
+      SMELTING[B.COAL_ORE].xp === 0.1 && SMELTING[I.RAW_BEEF].xp === 0.35, 'smelting-recepternes XP-værdier');
+    assert(SMELTING[B.DIAMOND_ORE].result === I.DIAMOND && SMELTING[B.EMERALD_ORE].result === I.EMERALD &&
+      SMELTING[B.REDSTONE_ORE].result === I.REDSTONE_DUST && SMELTING[B.LAPIS_ORE].result === I.LAPIS_LAZULI &&
+      SMELTING[B.QUARTZ_ORE].result === I.QUARTZ, 'flere vanilla-malm skal kunne smeltes');
+    assert(randomizedFurnaceXp(1.2, () => 0) === 2 && randomizedFurnaceXp(1.2, () => 0.99) === 1,
+      'fraktionel XP skal bruge integer-del plus fraktionel chance');
+    const st = createFurnaceState();
+    const smelt = (id, count) => {
+      st.input = { id, count }; st.fuel = { id: I.COAL, count: 1 };
+      st.burn = st.burnMax = 80; st.cook = 0;
+      for (let i = 0; i < count; i++) tickFurnace(st, COOK_TIME);
+    };
+    smelt(B.COAL_ORE, 1);
+    approx(st.xp, 0.1, 1e-9, 'kulmalm skal akkumulere 0,1 XP');
+    approx(st.outputXp, 0.1, 1e-9, 'output skal holde sin andel af XP');
+    let taken = takeFurnaceOutput(st, 1, true, () => 0.99);
+    assert(taken.xp === 0 && !st.output, 'første kul kan give nul XP ved fraktionel roll');
+    approx(st.xp, 0.1, 1e-9, 'fraktionel rest skal blive i ovnen');
+    smelt(B.COAL_ORE, 9);
+    approx(st.xp, 1, 1e-9, 'ti kul skal tilsammen have én XP');
+    taken = takeFurnaceOutput(st, st.output.count, true, () => 0.99);
+    assert(taken.xp === 1 && taken.stack.count === 9 && !st.output, 'senere udtagelse skal frigive den gemte fraktion');
+    approx(st.xp, 0, 1e-9, 'kontoen skal være nul efter præcis én XP');
+
+    smelt(B.IRON_ORE, 3);
+    taken = takeFurnaceOutput(st, 1, false);
+    assert(taken.xp === 0 && st.output.count === 2, 'hopper-udtagelse må ikke udløse XP');
+    approx(st.xp, 2.1, 1e-9, 'hopper skal bevare hele XP-kontoen');
+    approx(st.outputXp, 1.4, 1e-9, 'kun output som stadig ligger i ovnen skal beholde output-XP');
+    taken = takeFurnaceOutput(st, 1, true, () => 0.99);
+    assert(taken.xp === 1 && st.output.count === 1, 'delvis manuel udtagelse skal frigive hopper- og fjernet output-XP');
+    approx(st.xp, 1.1, 1e-9, 'delvis udtagelse skal bevare rest-XP og fraktion');
+    approx(st.outputXp, 0.7, 1e-9, 'det tilbageværende jern skal beholde 0,7 XP');
+    const restored = deserializeFurnace(JSON.parse(JSON.stringify(serializeFurnace(st))));
+    approx(restored.xp, 1.1, 1e-9, 'XP-kontoen skal overleve save');
+    approx(restored.outputXp, 0.7, 1e-9, 'output-XP skal overleve save');
+    taken = takeFurnaceOutput(restored, 1, true, () => 0.99);
+    assert(taken.xp === 1 && !restored.output, 'sidste output skal kunne udløse den gemte rest');
+    approx(restored.xp, 0.1, 1e-9, 'afrundingsresten skal fortsætte til næste smelting');
+    restored.xp = 1.4;
+    assert(drainFurnaceXp(restored, () => 0.99) === 1 && restored.xp === 0 && restored.outputXp === 0,
+      'breaking skal kunne tømme hele XP-kontoen');
+  });
+
+  test('Ovn-XP: UI, hopper og breaking spawner orbs', () => {
+    const keys = ['world', 'player', 'inventory', 'ui', 'sfx', 'renderer', 'furnaceOpen', 'state',
+      'hopperTimer', 'xpOrbs', 'xpPickupTimer'];
+    const saved = {}; for (const k of keys) saved[k] = game[k];
+    const random = Math.random;
+    const orbTotal = () => game.xpOrbs.reduce((sum, orb) => sum + orb.value * orb.count, 0);
+    try {
+      const w = flatMobWorld(8010), p = new Player(w), inv = new Inventory('survival');
+      p.mode = 'survival'; p.teleport(5.5, 40.02, 5.5); p.xpTotal = 0; p.recomputeXp();
+      game.world = w; game.player = p; game.inventory = inv; game.renderer = null;
+      game.xpOrbs = []; game.xpPickupTimer = 0; game.hopperTimer = 0;
+      game.ui = {
+        cursorStack: null, toastMsg() {}, refreshHotbar() {}, refreshXp() {}, refreshArmor() {},
+        buildFurnace() {}, updateCursorEl() {},
+      };
+      game.sfx = { click() {}, pickup() {}, breakBlock() {} };
+      Math.random = () => 0.99;
+      const key = World.posKey(5, 40, 5), st = createFurnaceState();
+      st.output = { id: I.IRON_INGOT, count: 2 }; st.xp = 1.4; st.outputXp = 1.4;
+      w.furnaces.set(key, st); game.furnaceOpen = key; game.state = 'furnace';
+      game.furnaceSlotClick('output');
+      assert(game.ui.cursorStack?.id === I.IRON_INGOT && game.ui.cursorStack.count === 2 && !st.output,
+        'UI skal flytte hele output-stakken til cursor');
+      assert(orbTotal() === 1 && p.xpTotal === 0, 'manuel furnace-udtagelse skal spawne XP som orbs');
+      approx(st.xp, 0.4, 1e-9, 'UI-udtagelse skal bevare fraktionsresten');
+
+      w.furnaces.delete(key); game.ui.cursorStack = null; game.furnaceOpen = null; game.state = 'playing'; game.xpOrbs = [];
+      const furnaceKey = World.posKey(5, 41, 5), hopperKey = World.posKey(5, 40, 5);
+      const automated = createFurnaceState();
+      automated.output = { id: I.IRON_INGOT, count: 1 }; automated.xp = 0.7; automated.outputXp = 0.7;
+      w.furnaces.set(furnaceKey, automated);
+      const hopper = createContainer(B.HOPPER); w.containers.set(hopperKey, hopper);
+      game.hopperTimer = 0.4; game.tickHoppers(0.4);
+      assert(hopper.slots.some(s => s && s.id === I.IRON_INGOT && s.count === 1) && !automated.output,
+        'hopper skal stadig kunne trække furnace-output');
+      assert(automated.xp === 0.7 && automated.outputXp === 0 && game.xpOrbs.length === 0,
+        'reel hopper-integration skal akkumulere XP uden at spawne orbs');
+
+      game.xpOrbs = [];
+      const breakKey = World.posKey(6, 40, 5), breaking = createFurnaceState(); breaking.xp = 1.4;
+      w.setBlockRaw(6, 40, 5, B.FURNACE); w.furnaces.set(breakKey, breaking);
+      inv.selected = 0; inv.hotbar[0] = { id: I.DIAMOND_PICKAXE, count: 1, dur: 100 };
+      game.breakBlock({ x: 6, y: 40, z: 5 });
+      assert(!w.furnaces.has(breakKey) && orbTotal() === 1, 'furnace-break skal droppe den akkumulerede XP som orbs');
+    } finally {
+      Math.random = random;
+      for (const k of keys) game[k] = saved[k];
+    }
+  });
+
+  test('Mending: treasure, fishing og reparationsregler', () => {
+    const pick = withEnchantment({ id: I.DIAMOND_PICKAXE, count: 1, dur: 10 }, 'mending', 1);
+    const chest = withEnchantment({ id: I.LEATHER_CHESTPLATE, count: 1, dur: 70 }, 'mending', 1);
+    const full = withEnchantment({ id: I.LEATHER_HELMET, count: 1, dur: 55 }, 'mending', 1);
+    let result = applyMending([pick, full, chest], 5, () => 0);
+    assert(result.xp === 0 && result.used === 5 && result.repaired === 10 && pick.dur === 20 && chest.dur === 70,
+      'én orb skal reparere ét valgt item med to durability pr. XP');
+    result = applyMending([pick, chest], 20, () => 0.99);
+    assert(result.xp === 15 && result.used === 5 && result.repaired === 10 && chest.dur === 80 && pick.dur === 20,
+      'rest-XP skal gå til spilleren i stedet for at reparere endnu et item');
+    const odd = withEnchantment({ id: I.WOOD_PICKAXE, count: 1, dur: 59 }, 'mending', 1);
+    result = applyMending([odd], 5, () => 0);
+    assert(result.xp === 4 && result.used === 1 && result.repaired === 1 && odd.dur === 60,
+      'én XP skal kunne reparere én enkelt manglende durability');
+    const damaged = withEnchantment({ id: I.LEATHER_CHESTPLATE, count: 1, dur: 70 }, 'mending', 1);
+    result = applyMending([full, damaged], 2, () => 0);
+    assert(result.stack === damaged && full.dur === 55 && damaged.dur === 74, 'fulde items skal ikke vælges tilfældigt');
+    const plain = { id: I.WOOD_PICKAXE, count: 1, dur: 1 };
+    result = applyMending([plain], 7, () => 0);
+    assert(result.xp === 7 && result.used === 0 && plain.dur === 1, 'items uden Mending skal ikke forbruge XP');
+    assert(ENCHANTMENTS.mending.maxLevel === 1 && ENCHANTMENTS.mending.treasure && canEnchant(I.DIAMOND_PICKAXE, 'mending'),
+      'Mending skal være en treasure-enchantment for holdbare items');
+    assert(compatibleEnchantments(I.DIAMOND_PICKAXE).every(id => id !== 'mending') &&
+      compatibleEnchantments(I.DIAMOND_PICKAXE, true).includes('mending'), 'Mending skal filtreres fra bordets tilbud');
+    assert(getEnchantOffers({ id: I.BOOK, count: 1 }, 15).every(offer => offer.ench !== 'mending'),
+      'heller ikke almindelige bøger må tilbyde Mending ved bordet');
+    const quote = anvilQuote(
+      { id: I.DIAMOND_PICKAXE, count: 1, dur: 100 },
+      { id: I.ENCHANTED_BOOK, count: 1, ench: { mending: 1 } });
+    assert(quote.valid && quote.result.ench.mending === 1, 'Mending-bog skal kunne bruges i ambolten');
+    const seq = values => { let i = 0; return () => values[Math.min(i++, values.length - 1)]; };
+    const loot = rollFishingLoot(seq([0.99, 0.99, 0.99]));
+    assert(loot.id === I.ENCHANTED_BOOK && loot.ench.mending === 1, 'fishing skal kunne give en Mending-bog');
+  });
+
+  test('Mending: orb-pickup reparerer udstyr og sender rest-XP til spilleren', () => {
+    const keys = ['world', 'player', 'inventory', 'ui', 'sfx', 'xpOrbs', 'xpPickupTimer'];
+    const saved = {}; for (const k of keys) saved[k] = game[k];
+    const random = Math.random;
+    try {
+      const w = flatMobWorld(8011), p = new Player(w), inv = new Inventory('survival');
+      p.mode = 'survival'; p.teleport(5.5, 40.02, 5.5); p.xpTotal = 0; p.recomputeXp();
+      const pick = withEnchantment({ id: I.WOOD_PICKAXE, count: 1, dur: 10 }, 'mending', 1);
+      const chest = withEnchantment({ id: I.LEATHER_CHESTPLATE, count: 1, dur: 70 }, 'mending', 1);
+      inv.selected = 0; inv.hotbar[0] = pick; p.armor.chestplate = chest;
+      game.world = w; game.player = p; game.inventory = inv; game.xpOrbs = []; game.xpPickupTimer = 0;
+      game.ui = { refreshXp() {}, refreshHotbar() {}, refreshArmor() {} }; game.sfx = { pickup() {} };
+      Math.random = () => 0;
+      const orb = createXpOrb(5, [p.pos[0], p.pos[1], p.pos[2]]); orb.pickupDelay = 0;
+      game.xpOrbs = [orb]; game.xpPickupTimer = 0.1; game.tickXpOrbs(0);
+      assert(pick.dur === 20 && chest.dur === 70 && p.xpTotal === 0 && game.xpOrbs.length === 0,
+        'reel orb-pickup skal kunne forbruge hele orb\'en på reparation');
+      Math.random = () => 0.99;
+      const rest = createXpOrb(20, [p.pos[0], p.pos[1], p.pos[2]]); rest.pickupDelay = 0;
+      game.xpOrbs = [rest]; game.xpPickupTimer = 0.1; game.tickXpOrbs(0);
+      assert(chest.dur === 80 && pick.dur === 20 && p.xpTotal === 15 && game.xpOrbs.length === 0,
+        'reel orb-pickup skal sende rest-XP til spilleren efter reparation');
+      const inv2 = new Inventory('survival'); inv2.deserialize(JSON.parse(JSON.stringify(inv.serialize())));
+      const p2 = new Player(w); p2.deserialize(JSON.parse(JSON.stringify(p.serialize())));
+      assert(inv2.hotbar[0].dur === 20 && inv2.hotbar[0].ench.mending === 1 &&
+        p2.armor.chestplate.dur === 80 && p2.armor.chestplate.ench.mending === 1,
+      'repareret durability og Mending skal overleve inventory/armor-save');
+    } finally {
+      Math.random = random;
+      for (const k of keys) game[k] = saved[k];
+    }
+  });
+
+  test('Boats: registry, appended opskrifter, fuel og kreativ fane', () => {
+    assert(I.OAK_BOAT === 382 && I.JUNGLE_BOAT === 383 && I.SPRUCE_BOAT === 384 &&
+      I.ACACIA_BOAT === 385 && I.SWAMP_BOAT === 386 && BOAT_ITEMS.length === 5, 'båd-ID-er 382–386');
+    assert(RECIPES.length === 152 && RECIPES[136].result === B.WAXED_OXIDIZED_COPPER &&
+      RECIPES[137].result === I.OAK_BOAT, 'båd-opskrifter skal appendes uden at flytte gamle indekser');
+    const P = id => ({ id, count: 1 });
+    for (const type of BOAT_TYPES) {
+      const def = getItemDef(type.item);
+      assert(def.boat === type.key && def.stack === 1 && tileIndex[type.tile] !== undefined,
+        'båd-registry/tekstur mangler: ' + type.key);
+      const grid = [P(type.ingredient), null, P(type.ingredient), P(type.ingredient), P(type.ingredient), P(type.ingredient)];
+      assert(matchRecipe(grid, 3)?.result === type.item, 'båd-opskrift mangler: ' + type.key);
+      assert(FUELS[type.item] === 60, 'båd skal brænde i 60 sekunder: ' + type.key);
+      const parts = boatRenderParts(createBoat(type.item));
+      assert(parts.length === 5 && parts.every(part => part.tile === type.tile), 'båd-model skal bruge matchende træ');
+    }
+    const ui = game.ui, tab = ui.ccTab, search = ui.ccSearch;
+    try {
+      ui.ccSearch = '';
+      ui.ccTab = 7; assert(ui.ccIds().includes(B.BREWING_STAND), 'Brygning skal forblive fane 7');
+      ui.ccTab = 11; assert(ui.ccIds().includes(I.FISHING_ROD), 'Fishing skal forblive fane 11');
+      ui.ccTab = 12;
+      assert(BOAT_ITEMS.every(id => ui.ccIds().includes(id)), 'den appended Transport-fane skal indeholde alle både');
+    } finally { ui.ccTab = tab; ui.ccSearch = search; }
+  });
+
+  test('Boats: AABB, thrust, friktion, buoyancy og blokkollision', () => {
+    const w = flatMobWorld(8120); w.setBlockRaw(5, 40, 5, B.WATER);
+    const boat = createBoat(I.OAK_BOAT, [5.5, 40.55, 5.5], 0);
+    const aabb = boatAABB(boat);
+    approx(aabb.max[0] - aabb.min[0], BOAT_WIDTH, 1e-9, 'båd-AABB bredde');
+    approx(aabb.max[1] - aabb.min[1], BOAT_HEIGHT, 1e-9, 'båd-AABB højde');
+    assert(canPlaceBoat(w, boat.pos) && boatSurface(w, boat.pos).friction === 2, 'vand skal have plads og lav friktion');
+    tickBoat(boat, 0.1, w, { forward: true });
+    assert(boat.vel[2] < 0 && boat.pos[2] < 5.5 && BOAT_FORWARD_THRUST === 16, 'forward skal give 16 blocks/s² thrust');
+    const backward = createBoat(I.OAK_BOAT, [5.5, 40.55, 5.5], 0);
+    tickBoat(backward, 0.1, w, { back: true });
+    assert(backward.vel[2] > 0 && BOAT_BACKWARD_THRUST === 2, 'backward skal give 2 blocks/s² thrust');
+    const turning = createBoat(I.OAK_BOAT, [5.5, 40.55, 5.5], 0);
+    tickBoat(turning, 0.1, w, { right: true });
+    assert(turning.angularVel > 0 && turning.yaw > 0 && BOAT_TURN_TORQUE > 6.9, 'right skal rotere båden');
+    const land = createBoat(I.OAK_BOAT, [8.5, 40.05, 8.5]);
+    land.vel[0] = 1; tickBoat(land, 0.1, w);
+    approx(land.vel[0], Math.pow(0.6, 2), 1e-9, 'land skal bruge slipperiness 0.6');
+    for (let x = 7; x <= 9; x++) for (let z = 7; z <= 9; z++) w.setBlockRaw(x, 39, z, B.SLIME_BLOCK);
+    const slime = createBoat(I.OAK_BOAT, [8.5, 40.05, 8.5]);
+    slime.vel[0] = 1; tickBoat(slime, 0.1, w);
+    approx(slime.vel[0], Math.pow(0.8, 2), 1e-9, 'slime skal bruge slipperiness 0.8');
+    const submerged = createBoat(I.OAK_BOAT, [5.5, 40.1, 5.5]);
+    tickBoat(submerged, 0.1, w);
+    assert(submerged.vel[1] > 0 && submerged.inWater, 'neddykket båd skal stige mod overfladen');
+    w.setBlockRaw(5, 40, 6, B.STONE);
+    const colliding = createBoat(I.OAK_BOAT, [5.5, 40.55, 5.0]);
+    colliding.vel[2] = 5; tickBoat(colliding, 0.2, w);
+    assert(colliding.vel[2] === 0 && colliding.pos[2] <= 5.3125, 'solid blok skal stoppe bådens AABB');
+    assert(!canPlaceBoat(w, [5.5, 40.55, 6.0]), 'båd må ikke placeres inde i en solid blok');
+  });
+
+  test('Boats: damage, raycast, dismount og serialisering', () => {
+    const w = flatMobWorld(8121);
+    const boat = createBoat(I.OAK_BOAT, [5.5, 40.05, 5.5], 0.4);
+    assert(!damageBoat(boat, 2) && boat.damage === 20, '2 HP skal give 20 båd-skade');
+    assert(damageBoat(boat, 3) && boat.damage === 50, 'skade over 40 skal destruere båden');
+    const decay = createBoat(I.OAK_BOAT, [8.5, 40.05, 8.5]); decay.damage = 20;
+    tickBoat(decay, 0.5, w);
+    approx(decay.damage, 10, 1e-9, 'båd-skade skal aftage med 20 pr. sekund');
+    const creative = createBoat(I.OAK_BOAT, [8.5, 40.05, 8.5]);
+    assert(damageBoat(creative, 1, true) && creative.damage === 41, 'creative skal destruere i ét hit');
+    const hit = raycastBoats([boat], [5.5, 40.3, 8.5], [0, 0, -1], 6);
+    assert(hit && hit.boat === boat && hit.t >= 0, 'raycast skal ramme bådens AABB');
+    boat.vel = [0.1, 0.2, 0.3]; boat.angularVel = 0.4; boat.damage = 10;
+    const copy = deserializeBoat(JSON.parse(JSON.stringify(serializeBoat(boat))));
+    assert(copy.id === boat.id && copy.itemId === boat.itemId && copy.yaw === 0.4 &&
+      copy.angularVel === 0.4 && copy.damage === 10 && copy.vel[1] === 0.2 && !copy.playerRiding,
+    'båd-roundtrip skal bevare fysik og udelade rider-reference');
+    assert(createBoat(I.OAK_BOAT).id > boat.id, 'nye båd-ID-er skal være unikke efter load');
+    assert(deserializeBoat({ itemId: 9999, pos: [0, 0, 0] }) === null, 'ukendt båd-item skal afvises');
+    w.setBlockRaw(5, 40, 4, B.STONE); w.setBlockRaw(5, 41, 4, B.STONE);
+    const spot = findBoatDismount(w, boat, [0, 0, -1]);
+    assert(spot[0] > 6.5 && spot[2] === 5.5, 'dismount skal vælge en sikker side når fronten er blokeret');
+  });
+
+  test('Boats: placering, riding, dismount, drops og fuld inventory', () => {
+    const keys = ['world', 'player', 'inventory', 'ui', 'sfx', 'renderer', 'boats', 'boatsByDim',
+      'ridingBoat', 'targetBoat', 'targetMob', 'target', 'keys', 'state', 'elapsed', 'lastBoatAttack'];
+    const saved = {}; for (const k of keys) saved[k] = game[k];
+    try {
+      const w = flatMobWorld(8122), p = new Player(w), inv = new Inventory('survival');
+      w.setBlockRaw(5, 40, 5, B.WATER);
+      p.mode = 'survival'; p.teleport(5.5, 40.02, 8.5); p.yaw = 0;
+      inv.selected = 0; inv.hotbar[0] = { id: I.OAK_BOAT, count: 1 };
+      game.world = w; game.player = p; game.inventory = inv; game.renderer = null;
+      game.boatsByDim = { overworld: [] }; game.boats = game.boatsByDim.overworld;
+      game.ridingBoat = null; game.targetBoat = null; game.targetMob = null; game.keys = {};
+      game.target = { x: 5, y: 40, z: 5, id: B.WATER, nx: 0, ny: 1, nz: 0 };
+      game.state = 'playing'; game.elapsed = 10; game.lastBoatAttack = 0;
+      game.ui = { toastMsg() {}, refreshHotbar() {}, breakbar() {} };
+      game.sfx = { click() {}, place() {}, dig() {}, pickup() {} };
+      game.onRightClick();
+      assert(game.boats.length === 1, 'højreklik skal placere båden på vand');
+      const boat = game.boats[0];
+      assert(boat && !inv.hotbar[0] && boat.pos[1] === 40.55, 'placering skal forbruge item og oprette entity på vandoverfladen');
+      game.targetBoat = boat; game.onRightClick();
+      assert(game.ridingBoat === boat && boat.playerRiding, 'højreklik på båden skal mounte spilleren');
+      game.tickBoats(0.1, { forward: true });
+      assert(boat.vel[2] < 0 && Math.abs(p.pos[0] - boat.pos[0]) < 1e-6 &&
+        Math.abs(p.pos[2] - boat.pos[2]) < 1e-6 && Math.abs(p.pos[1] - boat.pos[1] - BOAT_HEIGHT) < 1e-6,
+      'riding skal styre båden og følge sædet');
+      game.tickBoats(0.1, { sneak: true });
+      assert(!game.ridingBoat && !boat.playerRiding, 'sneak skal dismounte');
+      game.attackBoat(boat); game.attackBoat(boat);
+      assert(game.boats.includes(boat) && boat.damage === 40, 'to hånd-hit skal ikke destruere over tærsklen');
+      game.attackBoat(boat);
+      assert(!game.boats.includes(boat) && inv.countItem(I.OAK_BOAT) === 1, 'tredje hit skal droppe båden som item');
+
+      const fullBoat = createBoat(I.OAK_BOAT, [8.5, 40.05, 8.5]); fullBoat.damage = 41; game.boats.push(fullBoat);
+      for (const arr of [inv.hotbar, inv.storage]) arr.fill({ id: B.STONE, count: 64 });
+      assert(!game.destroyBoat(fullBoat, true) && game.boats.includes(fullBoat) && !fullBoat.dead,
+        'fuldt inventory skal forhindre destruktion og item-tab');
+      for (const arr of [inv.hotbar, inv.storage]) arr.fill(null);
+      p.mode = 'creative';
+      const creativeBoat = createBoat(I.OAK_BOAT, [8.5, 40.05, 8.5]); game.boats.push(creativeBoat);
+      game.attackBoat(creativeBoat);
+      assert(!game.boats.includes(creativeBoat) && inv.countItem(I.OAK_BOAT) === 0,
+        'creative skal destruere uden drop');
+      assert(game.getBoats('nether') !== game.getBoats('overworld'), 'både skal have separate dimensionslister');
+    } finally { for (const k of keys) game[k] = saved[k]; }
+  });
+
+  test('Boats: eksplosion skader nær båd og dropper den sikkert', () => {
+    const keys = ['world', 'player', 'inventory', 'mobs', 'ui', 'sfx', 'renderer', 'pendingTasks',
+      'elapsed', 'boats', 'boatsByDim', 'ridingBoat', 'targetBoat'];
+    const saved = {}; for (const k of keys) saved[k] = game[k];
+    try {
+      const w = flatMobWorld(8123), p = new Player(w), inv = new Inventory('survival');
+      p.mode = 'survival'; p.teleport(20.5, 40.02, 20.5);
+      game.world = w; game.player = p; game.inventory = inv; game.renderer = null;
+      game.mobs = { mobs: [] }; game.pendingTasks = []; game.elapsed = 10;
+      game.boatsByDim = { overworld: [] }; game.boats = game.boatsByDim.overworld;
+      game.ridingBoat = null; game.targetBoat = null;
+      game.ui = { toastMsg() {}, refreshHotbar() {} };
+      game.sfx = { explosion() {}, pickup() {} };
+      const near = createBoat(I.OAK_BOAT, [5.5, 40.05, 5.5]);
+      const far = createBoat(I.OAK_BOAT, [20.5, 40.05, 20.5]);
+      game.boats.push(near, far);
+      game.explode(5, 40, 5, 2);
+      assert(!game.boats.includes(near) && near.dead && inv.countItem(I.OAK_BOAT) === 1,
+        'eksplosion skal destruere nær båd og droppe item');
+      assert(game.boats.includes(far) && !far.dead && far.damage === 0, 'fjern båd skal være upåvirket');
+    } finally { for (const k of keys) game[k] = saved[k]; }
+  });
+
+  test('Boats: mob-passagerer, kapacitet, AI-pause og destruction', () => {
+    const keys = ['world', 'player', 'inventory', 'mobs', 'ui', 'sfx', 'renderer', 'boats', 'boatsByDim',
+      'ridingBoat', 'targetBoat', 'state'];
+    const saved = {}; for (const k of keys) saved[k] = game[k];
+    try {
+      const w = flatMobWorld(8124), p = new Player(w), inv = new Inventory('survival');
+      p.mode = 'survival'; p.teleport(20.5, 40.02, 20.5);
+      game.world = w; game.player = p; game.inventory = inv; game.renderer = null;
+      game.mobs = new MobManager(w); game.mobs.spawnTimer = 999;
+      game.boatsByDim = { overworld: [] }; game.boats = game.boatsByDim.overworld;
+      game.ridingBoat = null; game.targetBoat = null; game.state = 'playing';
+      game.ui = { toastMsg() {}, refreshHotbar() {} }; game.sfx = { click() {}, pickup() {} };
+      const boat = createBoat(I.OAK_BOAT, [5.5, 40.05, 5.5]); game.boats.push(boat);
+      const cow = new Mob('cow', 5.5, 40.05, 5.5), pig = new Mob('pig', 5.8, 40.05, 5.5);
+      const bat = new Mob('bat', 5.5, 40.05, 5.5); game.mobs.mobs.push(cow, pig, bat);
+      assert(canMobBoardBoat(cow) && !canMobBoardBoat(bat), 'almindelige dyr må boarde, flagermus må ikke');
+      const spider = new Mob('spider', 5.5, 40.05, 5.5);
+      assert(!canMobBoardBoat(spider), 'voksen spider må ikke boarde');
+      spider.isBaby = true; assert(canMobBoardBoat(spider), 'baby-spider må boarde');
+      assert(!canMobBoardBoat(new Mob('dragon', 5.5, 40.05, 5.5)), 'for stor drage må ikke boarde');
+      game.tickBoats(0.1, {});
+      assert(cow.boatId === boat.id && pig.boatId === boat.id && bat.boatId == null && game.boatPassengerCount(boat) === 2,
+        'båden skal boarde op til to nærliggende mobs');
+      approx(cow.pos[1], boat.pos[1] + BOAT_HEIGHT, 1e-6, 'passager skal følge bådens sædehøjde');
+      cow.applyEffect('poison', 10, 0);
+      const effectTime = cow.effects.get('poison').time;
+      cow.pos[0] = 1000;
+      game.mobs.update(0.1, game);
+      assert(game.mobs.mobs.includes(cow) && cow.pos[0] === 1000 && cow.effects.get('poison').time < effectTime,
+        'riding skal pause AI/despawn men ikke status effects');
+      assert(!game.mountBoat(boat), 'spilleren må ikke mounte en allerede fuld båd');
+      game.releaseMobFromBoat(pig, boat);
+      assert(pig.boatId == null && game.mountBoat(boat) && game.boatPassengerCount(boat) === 2,
+        'én frigivet plads skal kunne bruges af spilleren');
+      const extra = new Mob('cow', boat.pos[0], boat.pos[1], boat.pos[2]); game.mobs.mobs.push(extra);
+      game.tickBoats(0.1, {});
+      assert(extra.boatId == null, 'spiller-riding skal forhindre nye mob-boardinger');
+      const orphan = new Mob('cow', 8.5, 40.05, 8.5); orphan.boatId = 999999; game.mobs.mobs.push(orphan);
+      game.tickBoats(0.1, {});
+      assert(orphan.boatId == null, 'orphan boatId skal ryddes så mob-AI kan genoptages');
+      assert(game.destroyBoat(boat, false) && !game.ridingBoat && cow.boatId == null && !game.boats.includes(boat),
+        'destruction skal frigive både spiller og mob-passagerer');
+    } finally { for (const k of keys) game[k] = saved[k]; }
+  });
+
+  test('Boats: underwater skubber spiller og mob ud', () => {
+    const keys = ['world', 'player', 'inventory', 'mobs', 'ui', 'sfx', 'boats', 'boatsByDim', 'ridingBoat', 'state'];
+    const saved = {}; for (const k of keys) saved[k] = game[k];
+    try {
+      const w = flatMobWorld(8125), p = new Player(w), inv = new Inventory('survival');
+      w.setBlockRaw(5, 40, 5, B.WATER); p.mode = 'survival'; p.teleport(5.5, 40.02, 8.5);
+      game.world = w; game.player = p; game.inventory = inv;
+      game.boatsByDim = { overworld: [] }; game.boats = game.boatsByDim.overworld;
+      game.ridingBoat = null; game.state = 'playing'; game.ui = { toastMsg() {} }; game.sfx = { click() {} };
+      const boat = createBoat(I.OAK_BOAT, [5.5, 40.1, 5.5]); game.boats.push(boat);
+      const cow = new Mob('cow', 5.5, 40.1, 5.5); cow.boatId = boat.id; game.mobs = { mobs: [cow] };
+      assert(game.mountBoat(boat), 'spilleren skal kunne mounte før underwater-tjekket');
+      game.tickBoats(0.1, {});
+      assert(boat.submerged && !game.ridingBoat && !boat.playerRiding && cow.boatId == null,
+        'underwater båd skal frigive både spiller og mob');
+    } finally { for (const k of keys) game[k] = saved[k]; }
+  });
+
+  test('Netherite: registry, gear, appended recipes og creative', () => {
+    assert(B.ANCIENT_DEBRIS === 387 && I.NETHERITE_SCRAP === 388 && I.NETHERITE_INGOT === 389 &&
+      B.NETHERITE_BLOCK === 390 && B.SMITHING_TABLE === 391 && I.NETHERITE_UPGRADE === 392 &&
+      I.NETHERITE_BOOTS === 401, 'netherite-ID-er 387–401');
+    assert(RECIPES.length === 152 && RECIPES[137].result === I.OAK_BOAT &&
+      RECIPES[142].result === I.NETHERITE_INGOT && RECIPES[146].result === B.SMITHING_TABLE,
+    'netherite-opskrifter skal appendes efter båd-opskrifterne');
+    for (const id of [B.ANCIENT_DEBRIS, B.NETHERITE_BLOCK, B.SMITHING_TABLE]) {
+      assert(BLOCKS[id] && tileIndex[BLOCKS[id].tiles.top] !== undefined, 'mangler netherite-tekstur: ' + id);
+    }
+    assert(tileIndex.smithing_table_side !== undefined, 'smithing table side-tekstur');
+    assert(NETHERITE_GEAR_IDS.length === 9 && new Set(NETHERITE_GEAR_IDS).size === 9, 'ni netherite-gear-items');
+    const sharedIds = [B.ANCIENT_DEBRIS, I.NETHERITE_SCRAP, I.NETHERITE_INGOT, B.NETHERITE_BLOCK,
+      B.SMITHING_TABLE, I.NETHERITE_UPGRADE, ...NETHERITE_GEAR_IDS];
+    assert(new Set(sharedIds).size === sharedIds.length, 'netherite må ikke kollidere i shared blok/item-namespace');
+    const pick = getItemDef(I.NETHERITE_PICKAXE);
+    assert(pick.tool.tier === 'netherite' && pick.tool.speed === 9 && pick.tool.durability === 2031 &&
+      TIER_ORDER.netherite > TIER_ORDER.diamond && pick.repairItem === I.NETHERITE_INGOT, 'netherite tool-tier');
+    const armor = [I.NETHERITE_HELMET, I.NETHERITE_CHESTPLATE, I.NETHERITE_LEGGINGS, I.NETHERITE_BOOTS];
+    assert(JSON.stringify(armor.map(toolMaxDur)) === JSON.stringify([407, 592, 555, 481]), 'netherite armor-durability');
+    assert(armor.every(id => getItemDef(id).repairItem === I.NETHERITE_INGOT), 'netherite armor-reparation');
+    const P = (id, count = 1) => ({ id, count });
+    const ingot = [P(I.NETHERITE_SCRAP), P(I.NETHERITE_SCRAP), P(I.NETHERITE_SCRAP), P(I.NETHERITE_SCRAP),
+      P(I.GOLD_INGOT), P(I.GOLD_INGOT), P(I.GOLD_INGOT), P(I.GOLD_INGOT)];
+    assert(matchRecipe(ingot, 3)?.result === I.NETHERITE_INGOT, '4 scrap + 4 gold skal give netherite ingot');
+    assert(matchRecipe(ingot.slice(1), 3)?.result !== I.NETHERITE_INGOT, 'forkert ingredient-count må ikke give ingot');
+    assert(matchRecipe(Array.from({ length: 9 }, () => P(I.NETHERITE_INGOT)), 3)?.result === B.NETHERITE_BLOCK,
+      'ni ingots skal pakkes til netherite-blok');
+    assert(matchRecipe([P(B.NETHERITE_BLOCK)], 2)?.count === 9, 'netherite-blok skal pakkes ud til ni ingots');
+    const template = [P(I.DIAMOND), P(B.NETHERRACK), P(I.DIAMOND), P(I.DIAMOND), P(I.NETHERITE_UPGRADE), P(I.DIAMOND),
+      P(I.DIAMOND), P(I.DIAMOND), P(I.DIAMOND)];
+    assert(matchRecipe(template, 3)?.result === I.NETHERITE_UPGRADE && matchRecipe(template, 3)?.count === 2,
+      'template-duplikering skal give to templates');
+    const table = [P(I.IRON_INGOT), P(I.IRON_INGOT), P(B.PLANKS), P(B.PLANKS), P(B.PLANKS), P(B.PLANKS)];
+    assert(matchRecipe(table, 2)?.result === B.SMITHING_TABLE, 'smithing table-opskrift');
+    assert(SMELTING[B.ANCIENT_DEBRIS].result === I.NETHERITE_SCRAP && SMELTING[B.ANCIENT_DEBRIS].xp === 2 &&
+      FUELS[B.SMITHING_TABLE] === 15, 'debris-smelting og smithing-table-fuel');
+    const ui = game.ui, tab = ui.ccTab, search = ui.ccSearch;
+    try {
+      ui.ccSearch = '';
+      ui.ccTab = 12; assert(BOAT_ITEMS.every(id => ui.ccIds().includes(id)), 'Transport skal forblive fane 12');
+      ui.ccTab = 13;
+      const ids = ui.ccIds();
+      assert(NETHERITE_GEAR_IDS.every(id => ids.includes(id)) && [B.ANCIENT_DEBRIS, I.NETHERITE_SCRAP,
+        I.NETHERITE_INGOT, B.NETHERITE_BLOCK, B.SMITHING_TABLE, I.NETHERITE_UPGRADE].every(id => ids.includes(id)),
+      'den appended Netherite-fane skal indeholde hele systemet');
+    } finally { ui.ccTab = tab; ui.ccSearch = search; }
+  });
+
+  test('Netherite: ancient debris-generering og bastion-loot er deterministisk', () => {
+    const seed = 9123;
+    const makeWorld = () => {
+      const w = new World(seed, 'nether'); w.tileIndex = tileIndex;
+      for (let cx = 0; cx < 4; cx++) for (let cz = 0; cz < 4; cz++) w.ensureChunk(cx, cz);
+      return w;
+    };
+    const countDebris = w => {
+      let count = 0, minY = Infinity, maxY = -Infinity;
+      for (let x = 0; x < 64; x++) for (let z = 0; z < 64; z++) for (let y = 1; y < WORLD_H - 1; y++) {
+        if (w.getBlock(x, y, z) !== B.ANCIENT_DEBRIS) continue;
+        count++; minY = Math.min(minY, y); maxY = Math.max(maxY, y);
+      }
+      return { count, minY, maxY };
+    };
+    const w = makeWorld(), first = countDebris(w), second = countDebris(makeWorld());
+    assert(first.count > 0 && first.minY >= 8 && first.maxY <= 119, 'ancient debris skal genereres i vanilla-niveauer');
+    assert(second.count === first.count && second.minY === first.minY && second.maxY === first.maxY,
+      'samme seed skal give identisk debris-generering');
+    const center = getBastionCenter(w.gen);
+    w.ensureChunk(Math.floor(center.x / CHUNK), Math.floor(center.z / CHUNK));
+    const key = World.posKey(center.x, center.y + 1, center.z), container = w.containers.get(key);
+    assert(w.getBlock(center.x, center.y, center.z) === B.NETHER_BRICKS &&
+      w.getBlock(center.x, center.y + 1, center.z) === B.CHEST && container?.kind === 'chest',
+    'bastion skal have platform og treasure-kiste');
+    assert(container.slots.some(s => s && s.id === I.NETHERITE_UPGRADE) &&
+      container.slots.some(s => s && s.id === I.NETHERITE_INGOT) &&
+      container.slots.some(s => s && s.id === B.ANCIENT_DEBRIS), 'bastion-loot skal starte netherite-progression');
+  });
+
+  test('Smithing: quote, metadata, transaktion og container-save', () => {
+    assert(Object.keys(SMITHING_UPGRADES).length === 9, 'alle ni diamond-gear maps');
+    for (const [from, to] of Object.entries(SMITHING_UPGRADES)) {
+      const base = { id: Number(from), count: 1, dur: 123, ench: { unbreaking: 2 }, priorWork: 3 };
+      const quote = smithingQuote({ id: I.NETHERITE_UPGRADE, count: 1 }, base, { id: I.NETHERITE_INGOT, count: 1 });
+      assert(quote.valid && quote.cost === 0 && quote.result.id === to && quote.result.dur === 123 &&
+        quote.result.ench.unbreaking === 2 && quote.result.priorWork === 3 && smithingUpgradeId(Number(from)) === to,
+      'smithing skal bevare metadata for ' + from);
+    }
+    const base = { id: I.DIAMOND_PICKAXE, count: 1, dur: 100 };
+    assert(!smithingQuote({ id: I.BOOK, count: 1 }, base, { id: I.NETHERITE_INGOT, count: 1 }).valid &&
+      !smithingQuote({ id: I.NETHERITE_UPGRADE, count: 1 }, { id: I.IRON_PICKAXE, count: 1 }, { id: I.NETHERITE_INGOT, count: 1 }).valid &&
+      !smithingQuote({ id: I.NETHERITE_UPGRADE, count: 1 }, base, { id: I.GOLD_INGOT, count: 1 }).valid &&
+      !smithingQuote({ id: I.NETHERITE_UPGRADE, count: 1 }, { ...base, count: 2 }, { id: I.NETHERITE_INGOT, count: 1 }).valid,
+    'ugyldige smithing-kombinationer skal afvises');
+    const keys = ['world', 'player', 'inventory', 'ui', 'state', 'chestOpen', 'sfx'];
+    const saved = {}; for (const k of keys) saved[k] = game[k];
+    try {
+      const w = flatMobWorld(8130), p = new Player(w), inv = new Inventory('survival');
+      p.mode = 'survival'; p.xpTotal = 0; p.recomputeXp();
+      game.world = w; game.player = p; game.inventory = inv; game.state = 'playing'; game.sfx = { pickup() {} };
+      game.ui = {
+        cursorStack: null, toastMsg() {}, refreshHotbar() {}, buildSmithing() {}, updateCursorEl() {}, openSmithing() {},
+        slotClick(slots, index, done) { const cur = this.cursorStack; this.cursorStack = slots[index]; slots[index] = cur; done(); },
+      };
+      const st = createContainer(B.SMITHING_TABLE), key = World.posKey(5, 40, 5);
+      assert(st.kind === 'smithing' && st.slots.length === 4, 'smithing container skal have fire slots');
+      w.containers.set(key, st);
+      game.openContainerUI({ x: 5, y: 40, z: 5 }, 'smithing');
+      assert(game.state === 'smithing' && game.chestOpen === key, 'smithing table skal åbne via container-flowet');
+      game.ui.cursorStack = { id: I.GOLD_INGOT, count: 1 }; game.smithingSlotClick(SMITHING_SLOTS.ADDITION);
+      assert(!st.slots[SMITHING_SLOTS.ADDITION] && game.ui.cursorStack.id === I.GOLD_INGOT, 'forkert materiale skal afvises i slot');
+      game.ui.cursorStack = { id: I.NETHERITE_UPGRADE, count: 2 }; game.smithingSlotClick(SMITHING_SLOTS.TEMPLATE);
+      game.ui.cursorStack = { id: I.DIAMOND_PICKAXE, count: 1, dur: 123, ench: { unbreaking: 2 }, priorWork: 3 };
+      game.smithingSlotClick(SMITHING_SLOTS.BASE);
+      game.ui.cursorStack = { id: I.NETHERITE_INGOT, count: 2 }; game.smithingSlotClick(SMITHING_SLOTS.ADDITION);
+      assert(game.currentSmithingQuote().valid, 'korrekte slots skal give gyldigt preview');
+      const restored = new World(8131); restored.loadContainers(JSON.parse(JSON.stringify(w.serializeContainers())));
+      const savedContainer = restored.containers.get(key);
+      assert(savedContainer.kind === 'smithing' && savedContainer.slots[0].id === I.NETHERITE_UPGRADE &&
+        savedContainer.slots[1].ench.unbreaking === 2, 'smithing-slots og metadata skal overleve container-save');
+      assert(game.takeSmithingResult() && game.ui.cursorStack.id === I.NETHERITE_PICKAXE &&
+        game.ui.cursorStack.dur === 123 && game.ui.cursorStack.ench.unbreaking === 2 && p.xpTotal === 0,
+      'output skal være netherite med bevaret data og uden XP-kost');
+      assert(st.slots[0].count === 1 && !st.slots[1] && st.slots[2].count === 1,
+        'template, base og materiale skal forbruges én ad gangen');
+      st.slots[0] = { id: I.NETHERITE_UPGRADE, count: 1 };
+      st.slots[1] = { id: I.DIAMOND_PICKAXE, count: 1, dur: 100 };
+      st.slots[2] = { id: I.NETHERITE_INGOT, count: 1 };
+      game.ui.cursorStack = { id: B.STONE, count: 1 };
+      assert(!game.takeSmithingResult() && st.slots[0]?.id === I.NETHERITE_UPGRADE,
+        'optaget cursor skal blokere output uden at forbruge slots');
+    } finally { for (const k of keys) game[k] = saved[k]; }
+  });
+
+  test('Netherite: debris kræver diamond-tier og overlever eksplosioner', () => {
+    const keys = ['world', 'player', 'inventory', 'mobs', 'boats', 'ui', 'sfx', 'renderer', 'pendingTasks', 'elapsed'];
+    const saved = {}; for (const k of keys) saved[k] = game[k];
+    try {
+      const w = flatMobWorld(8132), p = new Player(w), inv = new Inventory('survival');
+      p.mode = 'survival'; p.teleport(20.5, 40.02, 20.5); inv.selected = 0;
+      game.world = w; game.player = p; game.inventory = inv; game.renderer = null;
+      game.mobs = { mobs: [] }; game.boats = []; game.pendingTasks = []; game.elapsed = 10;
+      game.ui = { toastMsg() {}, refreshHotbar() {} }; game.sfx = { explosion() {}, pickup() {}, breakBlock() {} };
+      inv.hotbar[0] = { id: I.IRON_PICKAXE, count: 1, dur: 100 };
+      assert(!game.breakInfo(BLOCKS[B.ANCIENT_DEBRIS]).canDrop, 'iron-hakke må ikke droppe ancient debris');
+      inv.hotbar[0] = { id: I.DIAMOND_PICKAXE, count: 1, dur: 100 };
+      const diamondTime = game.breakInfo(BLOCKS[B.ANCIENT_DEBRIS]).time;
+      assert(game.breakInfo(BLOCKS[B.ANCIENT_DEBRIS]).canDrop, 'diamond-hakke skal droppe debris');
+      inv.hotbar[0] = { id: I.NETHERITE_PICKAXE, count: 1, dur: 100 };
+      assert(game.breakInfo(BLOCKS[B.ANCIENT_DEBRIS]).time < diamondTime, 'netherite-hakke skal være hurtigere');
+      w.setBlockRaw(8, 40, 8, B.ANCIENT_DEBRIS); game.breakBlock({ x: 8, y: 40, z: 8 });
+      assert(w.getBlock(8, 40, 8) === 0 && inv.countItem(B.ANCIENT_DEBRIS) === 1 && BLOCKS[B.ANCIENT_DEBRIS].drop === B.ANCIENT_DEBRIS,
+        'korrekt hakke skal droppe debris-blokken selv');
+      w.setBlockRaw(5, 40, 5, B.ANCIENT_DEBRIS); w.setBlockRaw(6, 40, 5, B.STONE); w.setBlockRaw(5, 40, 6, B.NETHERITE_BLOCK);
+      game.explode(5, 40, 5, 2);
+      assert(w.getBlock(5, 40, 5) === B.ANCIENT_DEBRIS && w.getBlock(5, 40, 6) === B.NETHERITE_BLOCK &&
+        w.getBlock(6, 40, 5) === 0, 'debris/netherite skal overleve mens almindelig sten ødelægges');
+    } finally { for (const k of keys) game[k] = saved[k]; }
+  });
+
+  test('Ice: registry, Silk Touch, appended recipes og creative', () => {
+    assert(B.ICE === 402 && B.PACKED_ICE === 403 && B.BLUE_ICE === 404, 'is-ID-er 402–404');
+    for (const id of [B.ICE, B.PACKED_ICE, B.BLUE_ICE]) {
+      assert(isIceBlock(id) && !ITEMS[id] && getItemDef(id).isBlock && CREATIVE_BLOCKS.includes(id),
+        'is skal have en unik shared blok-ID: ' + id);
+      assert(BLOCKS[id].toolKind === 'pickaxe' && tileIndex[BLOCKS[id].tiles.top] !== undefined,
+        'is skal have hakke og tekstur: ' + id);
+    }
+    assert(BLOCKS[B.ICE].hardness === 0.5 && BLOCKS[B.PACKED_ICE].hardness === 0.5 &&
+      BLOCKS[B.BLUE_ICE].hardness === 2.8 && BLOCKS[B.BLUE_ICE].blastResistance === 2.8,
+    'is-varianterne skal bruge vanilla-hardness og blast resistance');
+    assert(RECIPES.length === 152 && RECIPES[146].result === B.SMITHING_TABLE &&
+      RECIPES[147].result === B.PACKED_ICE && RECIPES[148].result === B.BLUE_ICE,
+    'is-opskrifter skal appendes uden at flytte netherite-opskrifter');
+    const P = id => ({ id, count: 1 });
+    assert(matchRecipe(Array.from({ length: 9 }, () => P(B.ICE)), 3)?.result === B.PACKED_ICE,
+      'ni is skal give packed ice');
+    assert(matchRecipe(Array.from({ length: 9 }, () => P(B.PACKED_ICE)), 3)?.result === B.BLUE_ICE,
+      'ni packed ice skal give blue ice');
+    assert(!RECIPES.some(recipe => recipe.type === 'shapeless' && isIceBlock(recipe.result)),
+      'is må ikke kunne pakkes ud som storage-blokke');
+    assert(ENCHANTMENTS.silkTouch.maxLevel === 1 && ENCHANTMENTS.silkTouch.treasure &&
+      canEnchant(I.DIAMOND_PICKAXE, 'silkTouch') && canEnchant(I.SHEARS, 'silkTouch') &&
+      !canEnchant(I.DIAMOND_SWORD, 'silkTouch'), 'Silk Touch skal være treasure for relevante værktøjer');
+    assert(compatibleEnchantments(I.DIAMOND_PICKAXE).every(id => id !== 'silkTouch') &&
+      compatibleEnchantments(I.DIAMOND_PICKAXE, true).includes('silkTouch') &&
+      getEnchantOffers({ id: I.BOOK, count: 1 }, 15).every(offer => offer.ench !== 'silkTouch'),
+    'Silk Touch skal filtreres fra enchanting-bordet');
+    const quote = anvilQuote({ id: I.DIAMOND_PICKAXE, count: 1, dur: 100 },
+      { id: I.ENCHANTED_BOOK, count: 1, ench: { silkTouch: 1 } });
+    assert(quote.valid && quote.result.ench.silkTouch === 1, 'Silk Touch-bog skal virke i ambolten');
+    const seq = values => { let i = 0; return () => values[Math.min(i++, values.length - 1)]; };
+    const loot = rollFishingLoot(seq([0.99, 0.99, 0.85]));
+    assert(loot.id === I.ENCHANTED_BOOK && loot.ench.silkTouch === 1, 'fishing skal kunne give Silk Touch');
+    const ui = game.ui, tab = ui.ccTab, search = ui.ccSearch;
+    try {
+      ui.ccSearch = '';
+      ui.ccTab = 13; assert(ui.ccIds().includes(B.SMITHING_TABLE), 'Netherite skal forblive fane 13');
+      ui.ccTab = 14;
+      assert([B.ICE, B.PACKED_ICE, B.BLUE_ICE].every(id => ui.ccIds().includes(id)),
+        'den appended Ice-fane skal indeholde alle tre varianter');
+    } finally { ui.ccTab = tab; ui.ccSearch = search; }
+  });
+
+  test('Ice: naturlig is og icebergs er deterministiske', () => {
+    const generate = () => {
+      const gen = new World(9244).gen, chunks = [];
+      for (let cx = 0; cx < 2; cx++) for (let cz = 0; cz < 2; cz++) {
+        const chunk = new Chunk(cx, cz);
+        gen.generateChunk(chunk);
+        chunks.push(chunk);
+      }
+      return chunks;
+    };
+    const a = generate(), b = generate();
+    const counts = { [B.ICE]: 0, [B.PACKED_ICE]: 0, [B.BLUE_ICE]: 0 };
+    let surfaceIce = false;
+    for (let i = 0; i < a.length; i++) {
+      assert(a[i].blocks.every((id, index) => id === b[i].blocks[index]), 'samme seed skal give identiske is-chunks');
+      for (let index = 0; index < a[i].blocks.length; index++) {
+        const id = a[i].blocks[index];
+        if (counts[id] != null) counts[id]++;
+      }
+      for (let x = 0; x < CHUNK; x++) for (let z = 0; z < CHUNK; z++)
+        if (a[i].get(x, SEA_LEVEL, z) === B.ICE) surfaceIce = true;
+    }
+    assert(surfaceIce && counts[B.ICE] > 0 && counts[B.PACKED_ICE] > 0 && counts[B.BLUE_ICE] > 0,
+      'kolde oceaner skal generere overfladeis samt packed/blue ice-icebergs: ' + JSON.stringify(counts));
+  });
+
+  test('Ice: break kræver Silk Touch og skaber kun vand under de rigtige forhold', () => {
+    const keys = ['world', 'player', 'inventory', 'ui', 'sfx', 'renderer', 'dim'];
+    const saved = {}; for (const k of keys) saved[k] = game[k];
+    try {
+      const w = flatMobWorld(8133), p = new Player(w), inv = new Inventory('survival');
+      p.mode = 'survival'; inv.selected = 0; inv.hotbar[0] = null;
+      game.world = w; game.player = p; game.inventory = inv; game.renderer = null; game.dim = 'overworld';
+      game.ui = { toastMsg() {}, refreshHotbar() {} }; game.sfx = { breakBlock() {}, pickup() {} };
+      w.setBlockRaw(5, 40, 5, B.ICE);
+      assert(iceBreakReplacement(w, 5, 40, 5, 'nether') === 0, 'Nether må aldrig få vand fra is');
+      game.breakBlock({ x: 5, y: 40, z: 5 });
+      assert(w.getBlock(5, 40, 5) === B.WATER && inv.countItem(B.ICE) === 0,
+        'is uden Silk Touch over solid blok skal blive til vand uden drop');
+      w.setBlockRaw(6, 39, 6, 0); w.setBlockRaw(6, 40, 6, B.ICE);
+      game.breakBlock({ x: 6, y: 40, z: 6 });
+      assert(w.getBlock(6, 40, 6) === 0 && inv.countItem(B.ICE) === 0,
+        'is over luft skal efterlade luft uden Silk Touch');
+      for (const [index, id] of [B.PACKED_ICE, B.BLUE_ICE].entries()) {
+        const x = 7 + index;
+        w.setBlockRaw(x, 40, 5, id); game.breakBlock({ x, y: 40, z: 5 });
+        assert(w.getBlock(x, 40, 5) === 0 && inv.countItem(id) === 0,
+          'packed/blue ice må ikke droppe eller blive til vand uden Silk Touch');
+      }
+      inv.hotbar[0] = withEnchantment({ id: I.DIAMOND_PICKAXE, count: 1, dur: 100 }, 'silkTouch', 1);
+      for (const [index, id] of [B.ICE, B.PACKED_ICE, B.BLUE_ICE].entries()) {
+        const x = 5 + index;
+        w.setBlockRaw(x, 40, 8, id); game.breakBlock({ x, y: 40, z: 8 });
+        assert(w.getBlock(x, 40, 8) === 0 && inv.countItem(id) === 1,
+          'Silk Touch skal droppe hele is-blokken uden vand: ' + id);
+      }
+      inv.hotbar[0] = { id: I.ENCHANTED_BOOK, count: 1, ench: { silkTouch: 1 } };
+      w.setBlockRaw(9, 40, 8, B.ICE); game.breakBlock({ x: 9, y: 40, z: 8 });
+      assert(w.getBlock(9, 40, 8) === B.WATER && inv.countItem(B.ICE) === 1,
+        'en Silk Touch-bog i hånden må ikke give værktøjseffekten');
+    } finally { for (const k of keys) game[k] = saved[k]; }
+  });
+
+  test('Ice: kun bloklys over 11 smelter almindelig is', () => {
+    const keys = ['world', 'player', 'dim', 'iceTimer'];
+    const saved = {}; for (const k of keys) saved[k] = game[k];
+    try {
+      const w = flatMobWorld(8134), p = new Player(w);
+      p.teleport(5.5, 40.02, 5.5); game.world = w; game.player = p; game.dim = 'overworld'; game.iceTimer = 0;
+      w.setBlockRaw(5, 40, 5, B.ICE);
+      const key = World.posKey(5, 40, 5);
+      assert(w.ice.has(key) && iceMeltReplacement(w, 5, 40, 5) === null,
+        'sky light alene må ikke smelte is, og is skal registreres');
+      w.setBlockRaw(6, 40, 5, B.TORCH);
+      assert(iceMeltReplacement(w, 5, 40, 5) === B.WATER, 'nærliggende bloklys over 11 skal smelte is');
+      game.tickIce(0.5, () => 0);
+      assert(w.getBlock(5, 40, 5) === B.ICE, 'ice-timeren skal vente på et helt sekund');
+      game.tickIce(0.5, () => 0);
+      assert(w.getBlock(5, 40, 5) === B.WATER && !w.ice.has(key), 'smeltning skal skabe vand og opdatere registry');
+      w.setBlockRaw(5, 40, 5, B.PACKED_ICE);
+      assert(!meltIceBlock(w, 5, 40, 5) && w.getBlock(5, 40, 5) === B.PACKED_ICE,
+        'packed ice må ikke smelte');
+      w.setBlockRaw(5, 40, 5, B.BLUE_ICE);
+      assert(!meltIceBlock(w, 5, 40, 5) && w.getBlock(5, 40, 5) === B.BLUE_ICE,
+        'blue ice må ikke smelte');
+      w.setBlockRaw(5, 40, 5, B.ICE);
+      assert(iceMeltReplacement(w, 5, 40, 5, 'nether') === 0 && meltIceBlock(w, 5, 40, 5, 'nether') &&
+        w.getBlock(5, 40, 5) === 0, 'smeltet is i Nether skal efterlade luft');
+    } finally { for (const k of keys) game[k] = saved[k]; }
+  });
+
+  test('Ice: post-generation freeze kræver snow, sky, mørke og ikke-vand-nabo', () => {
+    const w = flatMobWorld(8180), key = World.posKey(5, 40, 5);
+    w.setBlock(5, 40, 5, B.WATER);
+    assert(WATER_FREEZE_CHANCE === 0.05 && isSnowyBiome('snow') && isSnowyBiome('snowy_taiga') && !isSnowyBiome('taiga'),
+      'snowy-biomer og browser-tick-chance');
+    assert(w.water.has(key) && waterFreezeReplacement(w, 5, 40, 5, 'snow') === B.ICE &&
+      waterFreezeReplacement(w, 5, 40, 5, 'plains') === null, 'source water skal kunne fryse kun i snowy biome');
+    for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) w.setBlockRaw(5 + dx, 40, 5 + dz, B.WATER);
+    assert(waterFreezeReplacement(w, 5, 40, 5, 'snow') === null, 'fire vand-naboer skal forhindre frysning');
+    for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) w.setBlockRaw(5 + dx, 40, 5 + dz, 0);
+    w.setBlockRaw(6, 40, 5, B.TORCH);
+    assert(w.getBlockLight(5, 40, 5) >= 10 && waterFreezeReplacement(w, 5, 40, 5, 'snow') === null,
+      'block light 10 eller højere skal forhindre frysning');
+    w.setBlockRaw(6, 40, 5, 0);
+    assert(waterFreezeReplacement(w, 5, 40, 5, 'snow') === B.ICE, 'fjernelse af lyskilden skal genåbne frysning');
+    w.setBlockRaw(5, 41, 5, B.STONE);
+    assert(w.getLight(5, 41, 5) !== 15 && waterFreezeReplacement(w, 5, 40, 5, 'snow') === null,
+      'opaque tag skal blokere direkte sky-adgang');
+    w.setBlockRaw(5, 41, 5, 0);
+    assert(freezeWaterBlock(w, 5, 40, 5, 'snow') && w.getBlock(5, 40, 5) === B.ICE &&
+      !w.water.has(key) && w.ice.has(key), 'frysning skal opdatere blok og begge registre');
+  });
+
+  test('Ice: tickIce fryser kun kvalificeret vand og bevarer save-registre', () => {
+    const keys = ['world', 'player', 'dim', 'iceTimer'];
+    const saved = {}; for (const k of keys) saved[k] = game[k];
+    try {
+      const w = flatMobWorld(8181), p = new Player(w);
+      w.gen.biomeAt = x => x === 6 ? 'plains' : 'snow';
+      w.setBlock(5, 40, 5, B.WATER); w.setBlock(6, 40, 5, B.WATER);
+      p.teleport(5.5, 40.02, 5.5); game.world = w; game.player = p; game.dim = 'overworld'; game.iceTimer = 0;
+      game.tickIce(0.5, () => 0);
+      assert(w.getBlock(5, 40, 5) === B.WATER && w.getBlock(6, 40, 5) === B.WATER, 'timer skal nå ét sekund før tick');
+      game.tickIce(0.5, () => 0);
+      assert(w.getBlock(5, 40, 5) === B.ICE && w.getBlock(6, 40, 5) === B.WATER,
+        'snow-vand skal fryse mens varmt-biome-vand forbliver vand');
+      const coldKey = World.posKey(5, 40, 5), warmKey = World.posKey(6, 40, 5);
+      assert(w.ice.has(coldKey) && !w.water.has(coldKey) && w.water.has(warmKey) && !w.ice.has(warmKey),
+        'tick skal opdatere water/ice-registre korrekt');
+      const w2 = new World(w.seed); w2.tileIndex = tileIndex;
+      w2.loadEdits(JSON.parse(JSON.stringify(w.serializeEdits()))); w2.ensureChunk(0, 0);
+      assert(w2.getBlock(5, 40, 5) === B.ICE && w2.ice.has(coldKey) && !w2.water.has(coldKey) &&
+        w2.getBlock(6, 40, 5) === B.WATER && w2.water.has(warmKey) && !w2.ice.has(warmKey),
+      'save/reload skal genopbygge både frosne og flydende vandblokke');
+      w.setBlock(7, 40, 7, B.WATER); game.tickIce(1, () => 0.999);
+      assert(w.getBlock(7, 40, 7) === B.WATER, 'random roll over chancen skal ikke fryse vand');
+      game.dim = 'nether'; game.tickIce(1, () => 0);
+      assert(w.getBlock(7, 40, 7) === B.WATER, 'post-generation frysning skal kun køre i Overworld');
+      const streaming = flatMobWorld(8182), streamingKey = World.posKey(5, 40, 5);
+      streaming.setBlock(5, 40, 5, B.WATER);
+      streaming.update(1000, 1000, 0, 0, 0.016);
+      assert(!streaming.chunks.has(World.key(0, 0)) && !streaming.water.has(streamingKey),
+        'chunk-unload skal også rydde water-registry');
+      streaming.ensureChunk(0, 0);
+      assert(streaming.water.has(streamingKey), 'ensureChunk skal genopbygge water-registry fra edits');
+    } finally { for (const k of keys) game[k] = saved[k]; }
+  });
+
+  test('Frost Walker: registry, treasure og cirkulær frysning', () => {
+    assert(B.FROSTED_ICE === 409 && isIceBlock(B.FROSTED_ICE) && iceSlipperiness(B.FROSTED_ICE) === 0.98,
+      'frosted ice skal bruge ID 409 og is-fysik');
+    const def = BLOCKS[B.FROSTED_ICE];
+    assert(def && def.hardness === 0.5 && def.blastResistance === 0.5 && def.drop === 0 &&
+      def.toolKind === null && !def.placeable && tileIndex[def.tiles.top] !== undefined,
+    'frosted ice skal have egen tekstur, vanilla hardness og intet drop');
+    assert(!CREATIVE_BLOCKS.includes(B.FROSTED_ICE), 'frosted ice må ikke være obtainable i creative');
+    assert(ENCHANTMENTS.frostWalker.maxLevel === 2 && ENCHANTMENTS.frostWalker.treasure &&
+      ENCHANTMENTS.frostWalker.anvilCost === 4 && canEnchant(I.LEATHER_BOOTS, 'frostWalker') &&
+      !canEnchant(I.LEATHER_CHESTPLATE, 'frostWalker') && !canEnchant(I.WOOD_PICKAXE, 'frostWalker'),
+    'Frost Walker skal være treasure niveau II kun til støvler');
+    assert(compatibleEnchantments(I.LEATHER_BOOTS).every(id => id !== 'frostWalker') &&
+      compatibleEnchantments(I.LEATHER_BOOTS, true).includes('frostWalker') &&
+      getEnchantOffers({ id: I.LEATHER_BOOTS, count: 1 }, 15).every(offer => offer.ench !== 'frostWalker'),
+    'Frost Walker skal filtreres fra enchanting-bordet');
+    const quote = anvilQuote(
+      { id: I.LEATHER_BOOTS, count: 1, dur: 65, ench: { featherFalling: 4 } },
+      { id: I.ENCHANTED_BOOK, count: 1, ench: { frostWalker: 2 } });
+    assert(quote.valid && quote.result.ench.frostWalker === 2 && quote.result.ench.featherFalling === 4 && quote.cost === 8,
+      'Frost Walker-bog skal virke i ambolten og kunne kombineres med Feather Falling');
+    const seq = values => { let i = 0; return () => values[Math.min(i++, values.length - 1)]; };
+    const loot = rollFishingLoot(seq([0.99, 0.99, 0.7]));
+    assert(loot.id === I.ENCHANTED_BOOK && loot.ench.frostWalker === 2, 'fishing skal kunne give Frost Walker II');
+    assert(frostWalkerRadius(1) === 3 && frostWalkerRadius(2) === 4 &&
+      frostWalkerRadius(14) === 16 && frostWalkerRadius(15) === 16 && frostWalkerRadius(0) === 0,
+    'Java-radius skal være 2 + level med cap 16');
+    const w = flatMobWorld(8190);
+    for (let dx = -4; dx <= 4; dx++) for (let dz = -4; dz <= 4; dz++) {
+      w.setBlock(5 + dx, 40, 5 + dz, B.WATER);
+      w.setBlock(5 + dx, 41, 5 + dz, 0);
+    }
+    w.setBlock(6, 41, 5, B.STONE);
+    const changed = freezeWaterAround(w, 5, 40, 5, 1);
+    assert(changed === 28 && w.getBlock(5, 40, 5) === B.FROSTED_ICE &&
+      w.getBlock(8, 40, 5) === B.FROSTED_ICE && w.getBlock(9, 40, 5) === B.WATER,
+    'Frost Walker I skal fryse 29 cirkepunkter undtagen tag og radius 4');
+    assert(w.getBlock(6, 40, 5) === B.WATER, 'vand uden luft over må ikke fryse');
+    const key = World.posKey(5, 40, 5);
+    assert(!w.water.has(key) && w.frostedIce.get(key) === 0 && frostedIceAge(w, 5, 40, 5) === 0,
+      'frysning skal opdatere water/frosted-registre med age 0');
+  });
+
+  test('Frost Walker: Game-trigger, entity-kollision og skadesimmunitet', () => {
+    const keys = ['world', 'player', 'mobs', 'boats', 'minecarts', 'ridingBoat', 'ridingMinecart',
+      'state', 'frostWalkerLevel', 'frostWalkerGround', 'dim', 'iceTimer'];
+    const saved = {}; for (const k of keys) saved[k] = game[k];
+    try {
+      const w = flatMobWorld(8191), p = new Player(w);
+      for (let dx = -4; dx <= 4; dx++) for (let dz = -4; dz <= 4; dz++) {
+        w.setBlock(5 + dx, 40, 5 + dz, B.WATER);
+        w.setBlock(5 + dx, 41, 5 + dz, 0);
+      }
+      p.mode = 'survival'; p.health = 20; p.teleport(5.5, 40.2, 5.5);
+      p.onGround = true; p.inWater = true;
+      p.armor.boots = { id: I.LEATHER_BOOTS, count: 1, dur: 65, ench: { frostWalker: 1 } };
+      game.world = w; game.player = p; game.mobs = { mobs: [] }; game.boats = []; game.minecarts = [];
+      game.ridingBoat = null; game.ridingMinecart = null; game.state = 'playing';
+      game.frostWalkerLevel = 0; game.frostWalkerGround = false;
+      assert(game.tickFrostWalker() > 0 && w.getBlock(5, 40, 5) === B.FROSTED_ICE,
+        'udrustning/join skal udløse frysning selv uden bevægelse');
+      w.setBlock(5, 40, 5, B.WATER);
+      assert(game.tickFrostWalker() === 0 && w.getBlock(5, 40, 5) === B.WATER,
+        'stationær spiller skal ikke vedligeholde ny is');
+      p.vel[0] = 1;
+      assert(game.tickFrostWalker() > 0 && w.getBlock(5, 40, 5) === B.FROSTED_ICE,
+        'bevægelse på ground skal udløse frysning');
+      w.setBlock(7, 40, 5, B.WATER);
+      const pig = new Mob('pig', 7.5, 40.2, 5.5);
+      game.mobs.mobs = [pig];
+      game.tickFrostWalker();
+      assert(w.getBlock(7, 40, 5) === B.WATER && w.getBlock(6, 40, 5) === B.FROSTED_ICE,
+        'vand optaget af en anden entity må ikke fryse');
+      w.setBlock(5, 40, 5, B.WATER); game.ridingBoat = {};
+      assert(game.tickFrostWalker() === 0 && w.getBlock(5, 40, 5) === B.WATER,
+        'Frost Walker må ikke fryse under riding');
+      game.ridingBoat = null; game.mobs.mobs = [];
+      w.setBlock(15, 40, 15, B.FROSTED_ICE); setFrostedIceAge(w, 15, 40, 15, 3);
+      game.dim = 'overworld'; game.iceTimer = 0; game.tickIce(1, () => 0);
+      assert(w.getBlock(15, 40, 15) === B.WATER, 'Game.tickIce skal også smelte frosted ice med age 4');
+      const durability = p.armor.boots.dur;
+      assert(p.damage(1, 'magma_block') === 0 && p.damage(1, 'campfire') === 0 &&
+        p.health === 20 && p.armor.boots.dur === durability,
+      'Frost Walker skal give magma/campfire-immunitet uden durability-tab');
+      assert(p.damage(2, 'lava') > 0 && p.health < 20 && p.armor.boots.dur === durability - 1,
+        'Frost Walker må ikke give lava-immunitet');
+    } finally { for (const k of keys) game[k] = saved[k]; }
+  });
+
+  test('Frosted ice: age, lys og ikke-rekursiv nabosmeltning', () => {
+    const w = flatMobWorld(8192);
+    for (let x = 4; x <= 6; x++) for (let z = 4; z <= 6; z++) w.setBlock(x, 40, z, B.FROSTED_ICE);
+    assert(frostedIceNeighborCount(w, 5, 40, 5) === 4, 'center skal have fire horisontale frosted-naboer');
+    assert(!tickFrostedIceBlock(w, 5, 40, 5, 'overworld', () => 0.99) && frostedIceAge(w, 5, 40, 5) === 0,
+      'fire naboer og fejlet 1/3-roll skal ikke ældde center');
+    assert(tickFrostedIceBlock(w, 4, 40, 5, 'overworld', () => 0.99) && frostedIceAge(w, 4, 40, 5) === 1,
+      'færre end fire naboer skal ældde selv uden random-roll');
+    assert(tickFrostedIceBlock(w, 5, 40, 5, 'overworld', () => 0) && frostedIceAge(w, 5, 40, 5) === 1,
+      'successfuld random-roll skal øge age');
+    w.setBlock(10, 40, 10, B.FROSTED_ICE); w.setBlock(10, 41, 10, B.STONE);
+    assert(w.getLight(10, 40, 10) <= 11 && !tickFrostedIceBlock(w, 10, 40, 10, 'overworld', () => 0) &&
+      frostedIceAge(w, 10, 40, 10) === 0, 'lavt lys skal stoppe aldring');
+    const melting = flatMobWorld(8193);
+    const center = [5, 40, 5], arms = [[6, 40, 5], [4, 40, 5], [5, 40, 6], [5, 40, 4]];
+    for (const [x, y, z] of [center, ...arms, [3, 40, 5]]) melting.setBlock(x, y, z, B.FROSTED_ICE);
+    setFrostedIceAge(melting, ...center, 3);
+    assert(tickFrostedIceBlock(melting, ...center, 'overworld', () => 0) &&
+      melting.getBlock(...center) === B.WATER && arms.every(([x, y, z]) => melting.getBlock(x, y, z) === B.WATER),
+    'age 4 og færre end to naboer skal smelte center og direkte naboer');
+    assert(melting.getBlock(3, 40, 5) === B.FROSTED_ICE,
+      'nabosmeltning må ikke rekursere videre gennem ydre is');
+    assert(!melting.frostedIceAges.has(World.posKey(...center)), 'smeltet is skal slette sin gemte age');
+  });
+
+  test('Frosted ice: breaking med og uden Silk Touch dropper aldrig blokken', () => {
+    const keys = ['world', 'player', 'inventory', 'ui', 'sfx', 'renderer', 'dim'];
+    const saved = {}; for (const k of keys) saved[k] = game[k];
+    try {
+      const w = flatMobWorld(8194), p = new Player(w), inv = new Inventory('survival');
+      w.setBlock(5, 40, 5, B.FROSTED_ICE); w.setBlock(15, 40, 5, B.FROSTED_ICE);
+      p.mode = 'survival'; game.world = w; game.player = p; game.inventory = inv; game.dim = 'overworld';
+      game.ui = { refreshHotbar() {}, toastMsg() {} }; game.sfx = { breakBlock() {}, pickup() {} }; game.renderer = null;
+      inv.hotbar[0] = { id: I.WOOD_PICKAXE, count: 1, dur: 60 };
+      game.breakBlock({ x: 5, y: 40, z: 5 });
+      assert(w.getBlock(5, 40, 5) === B.WATER, 'breaking uden Silk Touch skal efterlade vand over solidt underlag');
+      inv.hotbar[0] = withEnchantment({ id: I.DIAMOND_PICKAXE, count: 1, dur: 100 }, 'silkTouch', 1);
+      game.breakBlock({ x: 15, y: 40, z: 5 });
+      assert(w.getBlock(15, 40, 5) === 0, 'breaking med Silk Touch skal efterlade luft og stadig intet drop');
+      assert(inv.hotbar.concat(inv.storage).every(stack => !stack || stack.id !== B.FROSTED_ICE),
+        'frosted ice må aldrig droppes som item');
+    } finally { for (const k of keys) game[k] = saved[k]; }
+  });
+
+  test('Frost Walker: v5-save og chunk streaming bevarer age', () => {
+    const storageKey = 'mc2-save-v2', previous = localStorage.getItem(storageKey);
+    try {
+      const w = flatMobWorld(8195), key = World.posKey(5, 40, 5);
+      w.setBlock(5, 40, 5, B.FROSTED_ICE); setFrostedIceAge(w, 5, 40, 5, 2);
+      const mock = {
+        worlds: { overworld: w }, baseSeed: w.seed, dim: 'overworld', dimPositions: {},
+        mobsByDim: {}, xpOrbsByDim: {}, boatsByDim: {}, minecartsByDim: {},
+        ridingBoat: null, ridingMinecart: null, timeOfDay: 0.3, renderDist: 4, unlocked: new Set(),
+        weather: { mode: 'clear', timer: 42, intensity: 0, thunderTimer: 9 },
+        player: { serialize: () => ({ mode: 'survival' }) }, inventory: { serialize: () => ({ mode: 'survival' }) },
+      };
+      assert(saveGame(mock), 'frosted-ice save skal kunne skrives');
+      const loaded = loadGame();
+      assert(loaded && loaded.version === 5 && loaded.frostedIce.overworld[key] === 2,
+        'age skal med i det faktiske v5-format');
+      const restored = new World(w.seed); restored.tileIndex = tileIndex;
+      restored.loadEdits(loaded.edits.overworld); restored.loadFrostedIce(loaded.frostedIce.overworld);
+      restored.ensureChunk(0, 0);
+      assert(restored.getBlock(5, 40, 5) === B.FROSTED_ICE && frostedIceAge(restored, 5, 40, 5) === 2 &&
+        restored.frostedIce.get(key) === 2, 'load skal genopbygge blok, aktivt registry og age');
+      const legacy = new World(w.seed); legacy.loadFrostedIce(undefined);
+      assert(legacy.frostedIce.size === 0 && legacy.frostedIceAges.size === 0, 'gamle saves uden felt skal stadig loade');
+      w.update(1000, 1000, 0, 0, 0.016);
+      assert(!w.frostedIce.has(key) && w.frostedIceAges.get(key) === 2,
+        'chunk-unload skal rydde aktivt registry men bevare age');
+      w.ensureChunk(0, 0);
+      assert(w.frostedIce.get(key) === 2 && frostedIceAge(w, 5, 40, 5) === 2,
+        'ensureChunk skal genopbygge den gemte age');
+    } finally {
+      if (previous === null) localStorage.removeItem(storageKey);
+      else localStorage.setItem(storageKey, previous);
+    }
+  });
+
+  test('Depth Strider: registry, acquisition og Frost Walker-konflikt', () => {
+    assert(ENCHANTMENTS.depthStrider.maxLevel === 3 && !ENCHANTMENTS.depthStrider.treasure &&
+      ENCHANTMENTS.depthStrider.anvilCost === 4 && canEnchant(I.LEATHER_BOOTS, 'depthStrider') &&
+      !canEnchant(I.LEATHER_CHESTPLATE, 'depthStrider') && !canEnchant(I.WOOD_PICKAXE, 'depthStrider'),
+    'Depth Strider skal være bord-enchantment niveau III kun til støvler');
+    assert(compatibleEnchantments(I.LEATHER_BOOTS).includes('depthStrider'),
+      'Depth Strider skal kunne tilbydes ved enchanting-bordet');
+    const seq = values => { let i = 0; return () => values[Math.min(i++, values.length - 1)]; };
+    const loot = rollFishingLoot(seq([0.99, 0.99, 0.6]));
+    assert(loot.id === I.ENCHANTED_BOOK && loot.ench.depthStrider === 2, 'fishing skal også kunne give Depth Strider');
+    const replaced = anvilQuote(
+      { id: I.LEATHER_BOOTS, count: 1, dur: 65, ench: { frostWalker: 2 } },
+      { id: I.ENCHANTED_BOOK, count: 1, ench: { depthStrider: 3 } });
+    assert(replaced.valid && replaced.result.ench.depthStrider === 3 &&
+      replaced.result.ench.frostWalker === undefined && replaced.cost === 12,
+    'ambolt skal erstatte Frost Walker med Depth Strider');
+    const reverse = anvilQuote(
+      { id: I.LEATHER_BOOTS, count: 1, dur: 65, ench: { depthStrider: 2 } },
+      { id: I.ENCHANTED_BOOK, count: 1, ench: { frostWalker: 2 } });
+    assert(reverse.valid && reverse.result.ench.frostWalker === 2 &&
+      reverse.result.ench.depthStrider === undefined && reverse.cost === 8,
+    'den omvendte anvil-kombination skal erstatte Depth Strider med Frost Walker');
+    const forced = withEnchantment(withEnchantment(
+      { id: I.LEATHER_BOOTS, count: 1, dur: 65 }, 'frostWalker', 2), 'depthStrider', 3);
+    assert(enchLevel(forced, 'frostWalker') === 2 && enchLevel(forced, 'depthStrider') === 3 &&
+      frostWalkerRadius(enchLevel(forced, 'frostWalker')) === 4 && depthStriderMultiplier(enchLevel(forced, 'depthStrider')) === 1,
+    'tvungne kombinationer skal beholde begge effekter som commands');
+    const restored = stackFromSave(JSON.parse(JSON.stringify(stackToSave(forced))));
+    assert(restored.ench.frostWalker === 2 && restored.ench.depthStrider === 3,
+      'Depth Strider og Frost Walker-metadata skal overleve save');
+  });
+
+  test('Depth Strider: vanilla-niveauer og reel spillerhastighed', () => {
+    approx(depthStriderMultiplier(0), 0.6, 1e-12, 'ingen Depth Strider skal bevare klonens vandfaktor');
+    approx(depthStriderMultiplier(1), 0.7333333333333333, 1e-12, 'Depth Strider I');
+    approx(depthStriderMultiplier(2), 0.8666666666666667, 1e-12, 'Depth Strider II');
+    assert(depthStriderMultiplier(3) === 1 && depthStriderMultiplier(99) === 1 && depthStriderMultiplier(-1) === 0.6,
+      'niveau III skal fjerne vandstraffen og højere niveauer må ikke give mere');
+    const make = (level, water = true, lava = false, speed = false) => {
+      const w = flatMobWorld(8200 + level), p = new Player(w);
+      p.mode = 'survival'; p.teleport(5.5, 50, 5.5); p.onGround = true;
+      p.inWater = water; p.inLava = lava;
+      p.armor.boots = { id: I.LEATHER_BOOTS, count: 1, dur: 65, ench: { depthStrider: level } };
+      if (speed) p.applyEffect('speed', 10, 1);
+      p.update(0.1, { forward: true });
+      return p;
+    };
+    approx(make(0).vel[2], -2.76, 1e-6, 'spiller uden Depth Strider i vand');
+    approx(make(1).vel[2], -3.373333333333333, 1e-6, 'reel spillerhastighed med Depth Strider I');
+    approx(make(2).vel[2], -3.986666666666667, 1e-6, 'reel spillerhastighed med Depth Strider II');
+    approx(make(3).vel[2], -4.6, 1e-6, 'niveau III skal svare til landhastighed');
+    approx(make(99).vel[2], -4.6, 1e-6, 'overlevel skal ikke øge hastigheden yderligere');
+    approx(make(0, false).vel[2], -4.6, 1e-6, 'landhastighed uden enchant');
+    approx(make(3, false).vel[2], -4.6, 1e-6, 'Depth Strider må ikke ændre landhastighed');
+    approx(make(3, false, true).vel[2], -2.76, 1e-6, 'Depth Strider må ikke ændre lava-hastighed');
+    approx(make(3, true, false, true).vel[2], -6.44, 1e-6, 'Speed II skal virke som på land ved niveau III');
+    approx(make(3, false, false, true).vel[2], -6.44, 1e-6, 'samme Speed II på land');
+    const saved = make(2), restored = new Player(saved.world);
+    restored.deserialize(JSON.parse(JSON.stringify(saved.serialize())));
+    assert(enchLevel(restored.armor.boots, 'depthStrider') === 2,
+      'Depth Strider-niveau skal overleve den faktiske player-save');
+  });
+
+  test('Soul Speed: treasure, bastion-loot og støvle-konflikter', () => {
+    assert(ENCHANTMENTS.soulSpeed.maxLevel === 3 && ENCHANTMENTS.soulSpeed.treasure &&
+      ENCHANTMENTS.soulSpeed.anvilCost === 8 && canEnchant(I.GOLD_BOOTS, 'soulSpeed') &&
+      !canEnchant(I.GOLD_CHESTPLATE, 'soulSpeed') && !canEnchant(I.WOOD_PICKAXE, 'soulSpeed'),
+    'Soul Speed skal være treasure niveau III kun til støvler');
+    assert(compatibleEnchantments(I.GOLD_BOOTS).every(id => id !== 'soulSpeed') &&
+      compatibleEnchantments(I.GOLD_BOOTS, true).includes('soulSpeed') &&
+      getEnchantOffers({ id: I.BOOK, count: 1 }, 15).every(offer => offer.ench !== 'soulSpeed'),
+    'Soul Speed skal filtreres fra enchanting-bordet');
+    const seq = values => { let i = 0; return () => values[Math.min(i++, values.length - 1)]; };
+    for (let i = 0; i <= 20; i++) {
+      const loot = rollFishingLoot(seq([0.99, 0.99, i / 20]));
+      assert(!loot.ench || !loot.ench.soulSpeed, 'Soul Speed må ikke kunne fiskes');
+    }
+    const replaced = anvilQuote(
+      { id: I.GOLD_BOOTS, count: 1, dur: 91, ench: { frostWalker: 2 } },
+      { id: I.ENCHANTED_BOOK, count: 1, ench: { soulSpeed: 3 } });
+    assert(replaced.valid && replaced.result.ench.soulSpeed === 3 &&
+      replaced.result.ench.frostWalker === undefined && replaced.cost === 24,
+    'ambolt skal erstatte Frost Walker med Soul Speed');
+    const depthReplace = anvilQuote(
+      { id: I.GOLD_BOOTS, count: 1, dur: 91, ench: { soulSpeed: 2 } },
+      { id: I.ENCHANTED_BOOK, count: 1, ench: { depthStrider: 3 } });
+    assert(depthReplace.valid && depthReplace.result.ench.depthStrider === 3 &&
+      depthReplace.result.ench.soulSpeed === undefined && depthReplace.cost === 12,
+    'Depth Strider og Soul Speed skal også erstatte hinanden');
+    const forced = withEnchantment(withEnchantment(withEnchantment(
+      { id: I.GOLD_BOOTS, count: 1, dur: 91 }, 'frostWalker', 2), 'depthStrider', 3), 'soulSpeed', 3);
+    assert(enchLevel(forced, 'frostWalker') === 2 && enchLevel(forced, 'depthStrider') === 3 &&
+      enchLevel(forced, 'soulSpeed') === 3 && frostWalkerRadius(2) === 4 &&
+      depthStriderMultiplier(3) === 1 && soulSandSpeedMultiplier(3) === 1.615,
+    'tvungne kombinationer skal beholde alle tre støvle-effekter');
+    const restored = stackFromSave(JSON.parse(JSON.stringify(stackToSave(forced))));
+    assert(restored.ench.soulSpeed === 3 && restored.ench.depthStrider === 3 && restored.ench.frostWalker === 2,
+      'Soul Speed-metadata skal overleve save');
+    const bastion = () => {
+      const w = new World(9123, 'nether'); w.tileIndex = tileIndex;
+      const center = getBastionCenter(w.gen);
+      w.ensureChunk(Math.floor(center.x / CHUNK), Math.floor(center.z / CHUNK));
+      return w.containers.get(World.posKey(center.x, center.y + 1, center.z));
+    };
+    const first = bastion(), second = bastion();
+    const book = first.slots.find(stack => stack && stack.id === I.ENCHANTED_BOOK && stack.ench.soulSpeed);
+    const other = second.slots.find(stack => stack && stack.id === I.ENCHANTED_BOOK && stack.ench.soulSpeed);
+    assert(book && book.ench.soulSpeed >= 1 && book.ench.soulSpeed <= 3 && other &&
+      other.ench.soulSpeed === book.ench.soulSpeed, 'bastion skal give deterministisk Soul Speed I–III');
+  });
+
+  test('Soul Speed: soul-sand-faktorer og reel spillerhastighed', () => {
+    approx(soulSandSpeedMultiplier(0), 0.5809, 1e-12, 'soul sand uden Soul Speed');
+    approx(soulSandSpeedMultiplier(1), 1.405, 1e-12, 'Soul Speed I');
+    approx(soulSandSpeedMultiplier(2), 1.51, 1e-12, 'Soul Speed II');
+    approx(soulSandSpeedMultiplier(3), 1.615, 1e-12, 'Soul Speed III');
+    approx(soulSandSpeedMultiplier(4), 1.72, 1e-12, 'overlevel skal fortsat øge hastigheden');
+    const make = (level, block = B.SOUL_SAND, input = { forward: true }) => {
+      const w = flatMobWorld(8300 + level), p = new Player(w);
+      w.setBlock(5, 39, 5, block);
+      p.mode = 'survival'; p.teleport(5.5, 40.0001, 5.5); p.onGround = true;
+      p.armor.boots = { id: I.GOLD_BOOTS, count: 1, dur: Infinity, ench: { soulSpeed: level } };
+      p.update(0.1, input);
+      return p;
+    };
+    approx(make(0).vel[2], -2.67214, 1e-6, 'reel soul-sand-slowness uden enchant');
+    approx(make(1).vel[2], -6.463, 1e-6, 'reel hastighed med Soul Speed I');
+    approx(make(2).vel[2], -6.946, 1e-6, 'reel hastighed med Soul Speed II');
+    approx(make(3).vel[2], -7.429, 1e-6, 'reel hastighed med Soul Speed III');
+    approx(make(4).vel[2], -7.912, 1e-6, 'reel overlevel-hastighed');
+    approx(make(3, B.STONE).vel[2], -4.6, 1e-6, 'Soul Speed må ikke booste almindelig sten');
+    approx(make(3, B.SOUL_SAND, { forward: true, sprint: true }).vel[2], -11.305, 1e-6,
+      'Soul Speed skal også gælde sprint');
+    approx(make(3, B.SOUL_SAND, { forward: true, sneak: true }).vel[2], -2.584, 1e-6,
+      'Soul Speed skal også gælde sneaking');
+    const saved = make(3); saved.armor.boots.dur = 91;
+    const restored = new Player(saved.world); restored.deserialize(JSON.parse(JSON.stringify(saved.serialize())));
+    assert(enchLevel(restored.armor.boots, 'soulSpeed') === 3, 'Soul Speed skal overleve player-save');
+  });
+
+  test('Soul Speed: durability pr. blok, Unbreaking og correct break-slot', () => {
+    const boots = unbreaking => ({ id: I.GOLD_BOOTS, count: 1, dur: 91, ench: { soulSpeed: 1, unbreaking } });
+    approx(soulSpeedDurabilityChance(boots(0)), 0.04, 1e-12, 'ingen Unbreaking');
+    approx(soulSpeedDurabilityChance(boots(1)), 0.032, 1e-12, 'Unbreaking I');
+    approx(soulSpeedDurabilityChance(boots(2)), 0.029333333333333334, 1e-12, 'Unbreaking II');
+    approx(soulSpeedDurabilityChance(boots(3)), 0.028, 1e-12, 'Unbreaking III');
+    const w = flatMobWorld(8310);
+    for (let x = 5; x <= 8; x++) w.setBlock(x, 39, 5, B.SOUL_SAND);
+    const p = new Player(w); p.mode = 'survival'; p.teleport(5.5, 40.0001, 5.5); p.onGround = true;
+    p.armor.boots = { id: I.GOLD_BOOTS, count: 1, dur: 3, ench: { soulSpeed: 1 } };
+    p.armor.helmet = { id: I.GOLD_HELMET, count: 1, dur: 77 };
+    let durabilityUpdates = 0, breaks = 0;
+    p.onArmorDurability = () => { durabilityUpdates++; };
+    p.onArmorBreak = () => { breaks++; };
+    assert(p.tickSoulSpeed(() => 0.039) && p.armor.boots.dur === 2, '4%-roll skal slide støvlerne');
+    assert(!p.tickSoulSpeed(() => 0) && p.armor.boots.dur === 2, 'samme blok må ikke slide igen');
+    p.pos[0] = 6.5;
+    assert(!p.tickSoulSpeed(() => 0.04) && p.armor.boots.dur === 2, 'roll over chancen skal ikke slide');
+    p.pos[0] = 7.5;
+    assert(p.tickSoulSpeed(() => 0.039) && p.armor.boots.dur === 1, 'ny blok skal give nyt roll');
+    p.pos[0] = 8.5; p.armor.boots.dur = 1;
+    assert(p.tickSoulSpeed(() => 0) && !p.armor.boots && p.armor.helmet.dur === 77 && breaks === 1 && durabilityUpdates === 3,
+      'sidste durability skal fjerne kun boots og opdatere UI/callbacks');
+    const unbreaking = new Player(w); unbreaking.mode = 'survival';
+    unbreaking.teleport(5.5, 40.0001, 5.5); unbreaking.onGround = true; unbreaking.armor.boots = boots(3);
+    assert(!unbreaking.tickSoulSpeed(() => 0.029) && unbreaking.armor.boots.dur === 91,
+      'Unbreaking III skal blokere roll over 2.8%');
+    unbreaking.pos[0] = 6.5;
+    assert(unbreaking.tickSoulSpeed(() => 0.027) && unbreaking.armor.boots.dur === 90,
+      'Unbreaking III skal tillade roll under 2.8% på ny blok');
+    const plain = new Player(w); plain.mode = 'survival'; plain.teleport(5.5, 40.0001, 5.5); plain.onGround = true;
+    plain.armor.boots = { id: I.GOLD_BOOTS, count: 1, dur: 91 };
+    assert(!plain.tickSoulSpeed(() => 0) && plain.armor.boots.dur === 91, 'støvler uden Soul Speed må ikke slides');
+    const creative = new Player(w); creative.mode = 'creative'; creative.teleport(5.5, 40.0001, 5.5); creative.onGround = true;
+    creative.armor.boots = { id: I.GOLD_BOOTS, count: 1, dur: 91, ench: { soulSpeed: 3 } };
+    assert(!creative.tickSoulSpeed(() => 0) && creative.armor.boots.dur === 91, 'creative må ikke miste durability');
+  });
+
+  test('Aqua Affinity: registry, acquisition og mining-multiplikator', () => {
+    assert(ENCHANTMENTS.aquaAffinity.maxLevel === 1 && !ENCHANTMENTS.aquaAffinity.treasure &&
+      ENCHANTMENTS.aquaAffinity.anvilCost === 4 && canEnchant(I.LEATHER_HELMET, 'aquaAffinity') &&
+      !canEnchant(I.LEATHER_CHESTPLATE, 'aquaAffinity') && !canEnchant(I.WOOD_PICKAXE, 'aquaAffinity'),
+    'Aqua Affinity skal være bord-enchantment niveau I kun til hjelme');
+    assert(compatibleEnchantments(I.LEATHER_HELMET).includes('aquaAffinity'),
+      'Aqua Affinity skal kunne tilbydes ved enchanting-bordet');
+    const seq = values => { let i = 0; return () => values[Math.min(i++, values.length - 1)]; };
+    const loot = rollFishingLoot(seq([0.99, 0.99, 0.75]));
+    assert(loot.id === I.ENCHANTED_BOOK && loot.ench.aquaAffinity === 1, 'fishing skal kunne give Aqua Affinity');
+    const quote = anvilQuote(
+      { id: I.LEATHER_HELMET, count: 1, dur: 55 },
+      { id: I.ENCHANTED_BOOK, count: 1, ench: { aquaAffinity: 1 } });
+    assert(quote.valid && quote.result.ench.aquaAffinity === 1 && quote.cost === 4,
+      'Aqua Affinity-bog skal kunne bruges i ambolten');
+    const wrongSlot = anvilQuote(
+      { id: I.LEATHER_CHESTPLATE, count: 1, dur: 80 },
+      { id: I.ENCHANTED_BOOK, count: 1, ench: { aquaAffinity: 1 } });
+    assert(!wrongSlot.valid, 'Aqua Affinity må ikke påføres en chestplate');
+    approx(submergedMiningTimeMultiplier(0), 5, 1e-12, 'head underwater uden Aqua Affinity');
+    approx(submergedMiningTimeMultiplier(1), 1, 1e-12, 'Aqua Affinity I ophæver vandstraffen');
+    approx(submergedMiningTimeMultiplier(2), 5 / 9, 1e-12, 'tvunget niveau II skal give yderligere hastighed');
+    const forced = { id: I.LEATHER_HELMET, count: 1, dur: 55, ench: { aquaAffinity: 2 } };
+    const restored = stackFromSave(JSON.parse(JSON.stringify(stackToSave(forced))));
+    assert(restored.ench.aquaAffinity === 2, 'Aqua Affinity-niveau skal overleve stack-save');
+  });
+
+  test('Aqua Affinity: breakInfo og reel updateTargeting-mining', () => {
+    const keys = ['world', 'player', 'inventory', 'ui', 'sfx', 'renderer', 'mobs', 'boats', 'minecarts',
+      'ridingBoat', 'ridingMinecart', 'mouseLeft', 'mouseRight', 'state', 'breakProgress', 'breakTargetKey',
+      'target', 'targetMob', 'targetBoat', 'targetMinecart'];
+    const saved = {}; for (const k of keys) saved[k] = game[k];
+    try {
+      const w = flatMobWorld(8320), p = new Player(w), inv = new Inventory('survival');
+      p.mode = 'survival'; inv.hotbar[0] = { id: I.WOOD_PICKAXE, count: 1, dur: 60 };
+      game.world = w; game.player = p; game.inventory = inv; game.ui = { breakbar() {} };
+      game.sfx = { dig() {} }; game.renderer = null; game.mobs = { raycastMobs: () => null, mobs: [] };
+      game.boats = []; game.minecarts = []; game.ridingBoat = null; game.ridingMinecart = null;
+      game.mouseLeft = true; game.mouseRight = false; game.state = 'playing';
+      game.breakProgress = 0; game.breakTargetKey = null;
+      p.headInWater = false;
+      const base = game.breakInfo(BLOCKS[B.STONE]).time;
+      assert(base > 0, 'mining-test skal have en positiv basistid');
+      p.headInWater = true;
+      approx(game.breakInfo(BLOCKS[B.STONE]).time, base * 5, 1e-9, 'breakInfo skal anvende 5x underwater-penalty');
+      p.armor.helmet = { id: I.LEATHER_HELMET, count: 1, dur: 55, ench: { aquaAffinity: 1 } };
+      approx(game.breakInfo(BLOCKS[B.STONE]).time, base, 1e-9, 'Aqua Affinity I skal ophæve penalty i breakInfo');
+      p.armor.helmet.ench.aquaAffinity = 2;
+      approx(game.breakInfo(BLOCKS[B.STONE]).time, base * 5 / 9, 1e-9, 'tvunget niveau II skal accelerere breakInfo yderligere');
+      const hit = { x: 5, y: 39, z: 5, id: B.STONE };
+      w.raycast = () => hit;
+      const progress = (level, underwater = true) => {
+        p.headInWater = underwater;
+        p.armor.helmet = level ? { id: I.LEATHER_HELMET, count: 1, dur: 55, ench: { aquaAffinity: level } } : null;
+        game.breakProgress = 0;
+        game.updateTargeting(base / 10);
+        return game.breakProgress;
+      };
+      approx(progress(0), 0.02, 1e-9, 'reel mining uden Aqua Affinity skal være 5x langsommere');
+      approx(progress(1), 0.1, 1e-9, 'reel mining med Aqua Affinity I skal svare til land');
+      approx(progress(2), 0.18, 1e-9, 'reel mining med tvunget niveau II skal være hurtigere');
+      approx(progress(0, false), 0.1, 1e-9, 'mining på land skal være uændret');
+      assert(w.getBlock(5, 39, 5) === B.STONE, 'de delvise mining-ticks må ikke break blokken for tidligt');
+    } finally { for (const k of keys) game[k] = saved[k]; }
+  });
+
+  test('Infinity: registry, fishing og Mending-konflikt', () => {
+    assert(ENCHANTMENTS.infinity.maxLevel === 1 && !ENCHANTMENTS.infinity.treasure &&
+      ENCHANTMENTS.infinity.anvilCost === 8 && canEnchant(I.BOW, 'infinity') &&
+      !canEnchant(I.WOOD_SWORD, 'infinity') && !canEnchant(I.WOOD_PICKAXE, 'infinity'),
+    'Infinity skal være bord-enchantment niveau I kun til bue');
+    assert(compatibleEnchantments(I.BOW).includes('infinity'), 'Infinity skal kunne tilbydes ved bordet');
+    const seq = values => { let i = 0; return () => values[Math.min(i++, values.length - 1)]; };
+    const loot = rollFishingLoot(seq([0.99, 0.99, 0.45]));
+    assert(loot.id === I.ENCHANTED_BOOK && loot.ench.infinity === 1, 'fishing skal kunne give Infinity');
+    const replaced = anvilQuote(
+      { id: I.BOW, count: 1, dur: 100, ench: { mending: 1 } },
+      { id: I.ENCHANTED_BOOK, count: 1, ench: { infinity: 1 } });
+    assert(replaced.valid && replaced.result.ench.infinity === 1 &&
+      replaced.result.ench.mending === undefined && replaced.cost === 8,
+    'ambolt skal erstatte Mending med Infinity');
+    const reverse = anvilQuote(
+      { id: I.BOW, count: 1, dur: 100, ench: { infinity: 1 } },
+      { id: I.ENCHANTED_BOOK, count: 1, ench: { mending: 1 } });
+    assert(reverse.valid && reverse.result.ench.mending === 1 &&
+      reverse.result.ench.infinity === undefined && reverse.cost === 4,
+    'den omvendte kombination skal erstatte Infinity med Mending');
+    const wrongItem = anvilQuote(
+      { id: I.WOOD_SWORD, count: 1, dur: 60 },
+      { id: I.ENCHANTED_BOOK, count: 1, ench: { infinity: 1 } });
+    assert(!wrongItem.valid, 'Infinity må ikke påføres et sværd');
+    const forced = withEnchantment(withEnchantment(
+      { id: I.BOW, count: 1, dur: 100 }, 'mending', 1), 'infinity', 1);
+    assert(forced.ench.mending === 1 && forced.ench.infinity === 1,
+      'tvunget Mending/Infinity-kombination skal bevares');
+    const restored = stackFromSave(JSON.parse(JSON.stringify(stackToSave(forced))));
+    assert(restored.ench.mending === 1 && restored.ench.infinity === 1, 'Infinity-metadata skal overleve save');
+  });
+
+  test('Infinity: reel bow-brug kræver én pil men forbruger den ikke', () => {
+    const keys = ['world', 'player', 'inventory', 'ui', 'sfx', 'target', 'targetMob', 'targetBoat',
+      'targetMinecart', 'ridingBoat', 'ridingMinecart', 'keys', 'bowCooldown', 'projectiles'];
+    const saved = {}; for (const k of keys) saved[k] = game[k];
+    try {
+      const w = flatMobWorld(8330), p = new Player(w), inv = new Inventory('survival');
+      p.mode = 'survival'; game.world = w; game.player = p; game.inventory = inv;
+      game.ui = { toastMsg() {}, refreshHotbar() {} }; game.sfx = { tone() {} };
+      game.target = null; game.targetMob = null; game.targetBoat = null; game.targetMinecart = null;
+      game.ridingBoat = null; game.ridingMinecart = null; game.keys = {}; game.bowCooldown = 0; game.projectiles = [];
+      const bow = { id: I.BOW, count: 1, dur: 100 }; inv.hotbar[0] = bow;
+      assert(game.onRightClick() === true && game.projectiles.length === 0 && bow.dur === 100 && game.bowCooldown === 0,
+        'bue uden pile må ikke skyde eller bruge durability');
+      inv.hotbar[1] = { id: I.ARROW, count: 1 };
+      assert(game.onRightClick() === true && inv.countItem(I.ARROW) === 0 && game.projectiles.length === 1 &&
+        bow.dur === 99 && game.bowCooldown === 0.7, 'almindelig bue skal forbruge én pil og durability');
+      game.bowCooldown = 0; game.projectiles = [];
+      inv.hotbar[0] = withEnchantment(withEnchantment(
+        { id: I.BOW, count: 1, dur: 100 }, 'mending', 1), 'infinity', 1);
+      inv.hotbar[1] = { id: I.ARROW, count: 1 };
+      const infinite = inv.hotbar[0];
+      assert(game.onRightClick() === true && inv.countItem(I.ARROW) === 1 && game.projectiles.length === 1 &&
+        infinite.dur === 99, 'Infinity skal bevare den eneste pil ved første skud');
+      game.bowCooldown = 0;
+      assert(game.onRightClick() === true && inv.countItem(I.ARROW) === 1 && game.projectiles.length === 2 &&
+        infinite.dur === 98, 'Infinity skal tillade gentagne skud med samme pil og stadig slide buen');
+    } finally { for (const k of keys) game[k] = saved[k]; }
+  });
+
+  test('Knockback: registry, fishing, anvil og officielle ratioer', () => {
+    assert(ENCHANTMENTS.knockback.maxLevel === 2 && !ENCHANTMENTS.knockback.treasure &&
+      ENCHANTMENTS.knockback.anvilCost === 2 && canEnchant(I.WOOD_SWORD, 'knockback') &&
+      !canEnchant(I.WOOD_AXE, 'knockback') && !canEnchant(I.WOOD_PICKAXE, 'knockback'),
+    'Knockback skal være bord-enchantment niveau II kun til sværd');
+    assert(compatibleEnchantments(I.WOOD_SWORD).includes('knockback'), 'Knockback skal kunne tilbydes ved bordet');
+    const seq = values => { let i = 0; return () => values[Math.min(i++, values.length - 1)]; };
+    const loot = rollFishingLoot(seq([0.99, 0.99, 0.5]));
+    assert(loot.id === I.ENCHANTED_BOOK && loot.ench.knockback === 2, 'fishing skal kunne give Knockback II');
+    const quote = anvilQuote(
+      { id: I.WOOD_SWORD, count: 1, dur: 60 },
+      { id: I.ENCHANTED_BOOK, count: 1, ench: { knockback: 2 } });
+    assert(quote.valid && quote.result.ench.knockback === 2 && quote.cost === 4,
+      'Knockback-bog skal kunne bruges i ambolten');
+    const wrongItem = anvilQuote(
+      { id: I.WOOD_AXE, count: 1, dur: 60 },
+      { id: I.ENCHANTED_BOOK, count: 1, ench: { knockback: 2 } });
+    assert(!wrongItem.valid, 'Knockback må ikke påføres en økse i survival');
+    const base = knockbackMultipliers(0), one = knockbackMultipliers(1), two = knockbackMultipliers(2);
+    assert(base.horizontal === 1 && base.vertical === 1, 'niveau 0 skal bevare basisimpulsen');
+    approx(one.horizontal, (1.552 + 2.586) / 1.552, 1e-12, 'Knockback I horisontal ratio');
+    approx(two.horizontal, 6.724 / 1.552, 1e-12, 'Knockback II horisontal ratio');
+    approx(one.vertical, 1 / 0.8125, 1e-12, 'Knockback I vertikal ratio');
+    assert(two.vertical === one.vertical && knockbackMultipliers(3).horizontal > two.horizontal,
+      'vertikal skal være niveau-uafhængig og mobs skal skaleres lineært over II');
+    const restored = stackFromSave(JSON.parse(JSON.stringify(stackToSave(
+      withEnchantment({ id: I.WOOD_SWORD, count: 1, dur: 60 }, 'knockback', 2)))));
+    assert(restored.ench.knockback === 2, 'Knockback-niveau skal overleve save');
+  });
+
+  test('Knockback: reel attackMob-impuls på niveau 0, I og II', () => {
+    const keys = ['player', 'inventory', 'ui', 'sfx', 'elapsed'];
+    const saved = {}; for (const k of keys) saved[k] = game[k];
+    try {
+      const w = flatMobWorld(8340), p = new Player(w), inv = new Inventory('survival');
+      p.mode = 'survival'; game.player = p; game.inventory = inv; game.elapsed = 10;
+      game.ui = { refreshHotbar() {}, toastMsg() {} }; game.sfx = { dig() {}, mobSound() {} };
+      const mob = new Mob('pig', 5.5, 40, 5.5);
+      const hit = level => {
+        inv.hotbar[0] = level ? withEnchantment({ id: I.WOOD_SWORD, count: 1, dur: 60 }, 'knockback', level) :
+          { id: I.WOOD_SWORD, count: 1, dur: 60 };
+        mob.vel[0] = mob.vel[1] = mob.vel[2] = 0; mob.health = 20;
+        game.attackMob(mob, [1, 0, 0]);
+        return { x: mob.vel[0], y: mob.vel[1], health: mob.health };
+      };
+      const base = hit(0), one = hit(1), two = hit(2);
+      const oneRatio = knockbackMultipliers(1), twoRatio = knockbackMultipliers(2);
+      approx(base.x, 4, 1e-6, 'basis horisontal impuls');
+      approx(base.y, 4.5, 1e-6, 'basis vertikal impuls');
+      approx(one.x, 4 * oneRatio.horizontal, 1e-6, 'Knockback I skal skalere reel horisontal impuls');
+      approx(one.y, 4.5 * oneRatio.vertical, 1e-6, 'Knockback I skal skalere reel vertikal impuls');
+      approx(two.x, 4 * twoRatio.horizontal, 1e-6, 'Knockback II skal skalere reel horisontal impuls');
+      approx(two.y, one.y, 1e-6, 'Knockback II skal have samme vertikale ratio som I');
+      assert(base.health === one.health && base.health === two.health, 'Knockback må ikke ændre angrebsskade');
+    } finally { for (const k of keys) game[k] = saved[k]; }
+  });
+
+  test('Looting: registry, fishing, anvil og drop-hjælpere', () => {
+    assert(ENCHANTMENTS.looting.maxLevel === 3 && !ENCHANTMENTS.looting.treasure &&
+      ENCHANTMENTS.looting.anvilCost === 2 && canEnchant(I.WOOD_SWORD, 'looting') &&
+      !canEnchant(I.WOOD_AXE, 'looting') && !canEnchant(I.WOOD_PICKAXE, 'looting'),
+    'Looting skal være bord-enchantment niveau III kun til sværd');
+    assert(compatibleEnchantments(I.WOOD_SWORD).includes('looting'), 'Looting skal kunne tilbydes ved bordet');
+    const seq = values => { let i = 0; return () => values[Math.min(i++, values.length - 1)]; };
+    const loot = rollFishingLoot(seq([0.99, 0.99, 0.4]));
+    assert(loot.id === I.ENCHANTED_BOOK && loot.ench.looting === 2, 'fishing skal kunne give Looting');
+    const quote = anvilQuote(
+      { id: I.WOOD_SWORD, count: 1, dur: 60 },
+      { id: I.ENCHANTED_BOOK, count: 1, ench: { looting: 3 } });
+    assert(quote.valid && quote.result.ench.looting === 3 && quote.cost === 6,
+      'Looting-bog skal kunne bruges i ambolten');
+    const wrongItem = anvilQuote(
+      { id: I.WOOD_AXE, count: 1, dur: 60 },
+      { id: I.ENCHANTED_BOOK, count: 1, ench: { looting: 3 } });
+    assert(!wrongItem.valid, 'Looting må ikke påføres en økse i survival');
+    let calls = 0;
+    const rng = () => { calls++; return 0.99; };
+    assert(mobDropCount({ count: 2 }, rng, 0) === 2 && calls === 0, 'niveau 0 må ikke ændre gamle fixed-drop-rolls');
+    assert(mobDropCount({ count: 2 }, () => 0.99, 3) === 5 && mobDropCount({ count: 2 }, () => 0, 3) === 2,
+      'Looting III skal give ekstra 0–3 common drops');
+    assert(mobDropCount({ min: 1, max: 2 }, seq([0, 0.99]), 2) === 3,
+      'base-random og Looting-random skal kunne kombineres');
+    const armed = { weapon: { id: I.WOOD_AXE, count: 1, dur: 1 } };
+    assert(!rollMobEquipmentDrop(armed, seq([0.1, 0.5]), 0), 'equipment-roll over basis-chance skal fejle uden Looting');
+    assert(rollMobEquipmentDrop(armed, seq([0.1, 0.5]), 3)?.id === I.WOOD_AXE,
+      'Looting III skal give +3 procentpoint equipment-chance');
+    assert(!zombieCropDrop(seq([0.05, 0.5]), 0), 'crop-roll over basis-chance skal fejle uden Looting');
+    assert(zombieCropDrop(seq([0.05, 0.5]), 3) === I.POTATO, 'Looting III skal give +3 procentpoint crop-chance');
+  });
+
+  test('Looting: onMobDeath bruger current main hand og player-kill', () => {
+    const keys = ['world', 'player', 'inventory', 'mobs', 'ui', 'sfx', 'renderer', 'xpOrbs', 'elapsed', 'spawnXpOrbs'];
+    const saved = {}; for (const k of keys) saved[k] = game[k];
+    const random = Math.random;
+    try {
+      Math.random = () => 0.99;
+      const w = flatMobWorld(8350), p = new Player(w), inv = new Inventory('survival');
+      p.mode = 'survival'; game.world = w; game.player = p; game.inventory = inv; game.mobs = { mobs: [] };
+      game.renderer = null; game.xpOrbs = []; game.elapsed = 10; game.spawnXpOrbs = () => {};
+      game.ui = { refreshHotbar() {}, toastMsg() {} };
+      game.sfx = { breakBlock() {}, mobSound() {}, pickup() {} };
+      const dropId = MOB_TYPES.pig.drop.id;
+      const kill = looting => {
+        inv.hotbar[0] = looting ? withEnchantment({ id: I.WOOD_SWORD, count: 1, dur: 60 }, 'looting', looting) :
+          { id: I.WOOD_SWORD, count: 1, dur: 60 };
+        const mob = new Mob('pig', 5.5, 40.5, 5.5); mob.lastPlayerHitTime = 10;
+        game.onMobDeath(mob, () => 0);
+      };
+      kill(0);
+      assert(inv.countItem(dropId) === 2, 'death uden Looting skal bevare basis-droppet');
+      kill(3);
+      assert(inv.countItem(dropId) === 7, 'current main hand med Looting III skal give fem drops ved 0.99');
+      const environmental = new Mob('pig', 5.5, 40.5, 5.5);
+      game.onMobDeath(environmental, () => { throw new Error('miljø-død må ikke bruge equipment-rng'); });
+      assert(inv.countItem(dropId) === 9, 'miljø-død må ikke arve Looting fra current main hand');
+    } finally {
+      Math.random = random;
+      for (const k of keys) game[k] = saved[k];
+    }
+  });
+
+  test('Ice physics: slipperiness og delt momentum-funktion', () => {
+    assert(iceSlipperiness(B.ICE) === 0.98 && iceSlipperiness(B.PACKED_ICE) === 0.98 &&
+      iceSlipperiness(B.BLUE_ICE) === 0.989 && iceSlipperiness(B.STONE) === null,
+    'kun isvarianterne skal have entity-slipperiness');
+    approx(slideMomentum(10, 0, 1, 0.98), 10 * Math.pow(0.98, 20), 1e-12, 'is-momentum efter ét sekund');
+    approx(slideMomentum(10, 0, 1, 0.989), 10 * Math.pow(0.989, 20), 1e-12, 'blue-ice-momentum efter ét sekund');
+    assert(slideMomentum(10, 0, 1, 0.989) > slideMomentum(10, 0, 1, 0.98),
+      'blue ice skal bevare mere momentum end almindelig is');
+    approx(slideMomentum(0, 4, 0.1, 0.98, 4.9), 1.96, 1e-12, 'input skal accelerere kontrolleret på is');
+    assert(slideMomentum(3, 2, 0, 0.98, 4.9) === 3, 'zero dt må ikke ændre momentum');
+  });
+
+  test('Ice physics: Player glider længere på is og blue ice', () => {
+    const make = (id, seed) => {
+      const w = flatMobWorld(seed);
+      for (let x = 0; x < 16; x++) for (let z = 0; z < 16; z++) w.setBlockRaw(x, 39, z, id);
+      const p = new Player(w); p.mode = 'survival'; p.teleport(5.5, 40.02, 5.5);
+      p.onGround = true; p.vel[2] = -4;
+      for (let i = 0; i < 10; i++) p.update(0.1, {});
+      return p;
+    };
+    const land = make(B.STONE, 8140), ice = make(B.ICE, 8141), blue = make(B.BLUE_ICE, 8142);
+    approx(land.vel[2], 0, 1e-6, 'normalt underlag skal stoppe spillerens gamle acceleration');
+    approx(ice.vel[2], -4 * Math.pow(0.98, 20), 1e-5, 'spillerens resthastighed på is');
+    approx(blue.vel[2], -4 * Math.pow(0.989, 20), 1e-5, 'spillerens resthastighed på blue ice');
+    assert(ice.pos[2] < land.pos[2] && blue.pos[2] < ice.pos[2] && ice.onIce && blue.onIce && !land.onIce,
+      'spilleren skal glide længere på is og længst på blue ice');
+  });
+
+  test('Ice physics: Mob bevarer momentum når AI stopper', () => {
+    const make = (id, seed) => {
+      const w = flatMobWorld(seed);
+      for (let x = 0; x < 16; x++) for (let z = 0; z < 16; z++) w.setBlockRaw(x, 39, z, id);
+      const g = mockMobGame(w, 0.8); g.player.pos = [15.5, 40.02, 15.5];
+      const mob = new Mob('pig', 5.5, 40.02, 5.5);
+      mob.onGround = true; mob.vel[2] = -2; mob.idle = true; mob.wanderTimer = 100;
+      for (let i = 0; i < 10; i++) mob.update(0.1, g);
+      return mob;
+    };
+    const land = make(B.STONE, 8143), ice = make(B.PACKED_ICE, 8144);
+    approx(land.vel[2], 0, 1e-6, 'mob-AI skal stadig stoppe normalt på land');
+    approx(ice.vel[2], -2 * Math.pow(0.98, 20), 1e-5, 'mobbens resthastighed på packed ice');
+    assert(ice.pos[2] < land.pos[2] && ice.onIce && !land.onIce,
+      'en idle mob skal glide videre på packed ice');
+  });
+
+  test('Boats: is, blå is, blandet underlag og underwater-friktion', () => {
+    const w = flatMobWorld(8135);
+    const fill = id => {
+      for (let x = 7; x <= 9; x++) for (let z = 7; z <= 9; z++) w.setBlockRaw(x, 39, z, id);
+    };
+    const topSpeed = id => {
+      fill(id);
+      const boat = createBoat(I.OAK_BOAT, [8.5, 40.05, 8.5], 0);
+      for (let i = 0; i < 2500; i++) {
+        boat.pos[0] = 8.5; boat.pos[1] = 40.05; boat.pos[2] = 8.5; boat.vel[1] = 0;
+        tickBoat(boat, 0.05, w, { forward: true });
+      }
+      return Math.abs(boat.vel[2]);
+    };
+    fill(B.ICE);
+    const ice = boatSurface(w, [8.5, 40.05, 8.5]);
+    assert(ice.supports === 9, 'bådens AABB skal sample ni underlagsblokke');
+    approx(ice.friction, 0.4, 1e-12, 'is skal bruge Java-friktion 0.4');
+    approx(ice.slipperiness, 0.98, 1e-12, 'is skal bruge Java-slipperiness 0.98');
+    approx(topSpeed(B.ICE), 40, 1e-8, 'is skal give 40 blocks/s topfart');
+    approx(topSpeed(B.PACKED_ICE), 40, 1e-8, 'packed ice skal give samme topfart som is');
+    approx(topSpeed(B.BLUE_ICE), 72.72727272727273, 1e-8, 'blue ice skal give 72.73 blocks/s topfart');
+    fill(B.ICE); w.setBlockRaw(8, 39, 8, B.BLUE_ICE);
+    const mixed = boatSurface(w, [8.5, 40.05, 8.5]);
+    approx(mixed.slipperiness, (8 * 0.98 + 0.989) / 9, 1e-12, 'blandet underlag skal gennemsnittes');
+    approx(mixed.friction, (8 * 0.4 + 0.22) / 9, 1e-12, 'blandet friktion skal gennemsnittes');
+    w.setBlockRaw(8, 40, 8, B.WATER);
+    const underwater = boatSurface(w, [8.5, 40.1, 8.5]);
+    assert(underwater.submerged && underwater.friction === 16 && underwater.slipperiness === 0.45,
+      'underwater båd skal bruge slipperiness 0.45');
+  });
+
+  test('Minecart: registry, appended recipes, creative og flad rail-mesh', () => {
+    assert(B.RAIL_X === 406 && B.RAIL_Z === 407 && I.MINECART === 408 && railAxis(B.RAIL_X) === 0 && railAxis(B.RAIL_Z) === 2,
+      'rail/minecart skal bruge shared ID 406–408');
+    for (const id of [B.RAIL_X, B.RAIL_Z]) {
+      assert(!BLOCKS[id].solid && !BLOCKS[id].opaque && BLOCKS[id].needsSupport && BLOCKS[id].renderType === 'rail',
+        'rails skal være ikke-solide, understøttede og have custom render');
+    }
+    assert(getItemDef(I.MINECART).minecart && getItemDef(I.MINECART).stack === 1, 'minecart-item og stack-regler');
+    assert(RECIPES.length === 152 && RECIPES[149].result === I.SHIELD && RECIPES[150].result === B.RAIL_X &&
+      RECIPES[150].count === 16 && RECIPES[151].result === I.MINECART, 'to transport-opskrifter skal appendes');
+    const P = id => ({ id, count: 1 }), iron = P(I.IRON_INGOT);
+    const rail = matchRecipe([iron, null, iron, iron, null, iron, iron, P(I.STICK), iron], 3);
+    const cart = matchRecipe([iron, null, iron, iron, iron, iron, null, null, null], 3);
+    assert(rail?.result === B.RAIL_X && rail.count === 16 && cart?.result === I.MINECART, 'vanilla rail- og minecart-mønstre');
+    const ui = game.ui, tab = ui.ccTab, search = ui.ccSearch;
+    try {
+      ui.ccSearch = ''; ui.ccTab = 12;
+      const ids = ui.ccIds();
+      assert(ids.includes(I.OAK_BOAT) && ids.includes(B.RAIL_X) && ids.includes(B.RAIL_Z) && ids.includes(I.MINECART),
+        'Transport skal forblive fane 12 og indeholde både, rails og minecart');
+      ui.ccTab = 14; assert(ui.ccIds().includes(B.BLUE_ICE), 'Ice skal forblive fane 14');
+    } finally { ui.ccTab = tab; ui.ccSearch = search; }
+    const w = flatMobWorld(8170);
+    const before = generateMeshData(w, w.getChunk(0, 0), tileIndex);
+    w.setBlockRaw(5, 40, 5, B.RAIL_X); w.setBlockRaw(6, 40, 5, B.RAIL_Z);
+    const mesh = generateMeshData(w, w.getChunk(0, 0), tileIndex);
+    assert(mesh.opaque.verts.length - before.opaque.verts.length === 40 * VERTEX_FLOATS,
+      'to rails skal tilføje fem flade quads hver');
+    let maxY = -Infinity;
+    for (let i = 0; i < mesh.opaque.verts.length; i += VERTEX_FLOATS) maxY = Math.max(maxY, mesh.opaque.verts[i + 1]);
+    approx(maxY, 40.125, 1e-6, 'rail-geometri må ikke blive en fuld kube');
+  });
+
+  test('Rails: retningsvalg, reel placering og support-break', () => {
+    const w = flatMobWorld(8171);
+    assert(railPlacementId(w, 5, 40, 5, [1, 0, 0]) === B.RAIL_X &&
+      railPlacementId(w, 5, 40, 5, [0, 0, -1]) === B.RAIL_Z, 'look skal vælge straight-rail-aksen');
+    w.setBlockRaw(6, 40, 5, B.RAIL_Z);
+    assert(railPlacementId(w, 5, 40, 5, [1, 0, 0]) === B.RAIL_Z, 'nabo-rail skal bestemme retningen');
+    const keys = ['world', 'player', 'inventory', 'target', 'targetMob', 'ui', 'sfx'];
+    const saved = {}; for (const k of keys) saved[k] = game[k];
+    try {
+      const p = new Player(w), inv = new Inventory('survival');
+      p.mode = 'survival'; p.teleport(5.5, 40.02, 5.5); p.yaw = 0; inv.hotbar[0] = { id: B.RAIL_X, count: 2 };
+      game.world = w; game.player = p; game.inventory = inv; game.targetMob = null;
+      game.ui = { refreshHotbar() {}, toastMsg() {} }; game.sfx = { place() {} };
+      game.target = { x: 5, y: 39, z: 5, nx: 0, ny: 1, nz: 0, id: B.STONE };
+      assert(game.placeBlock() && w.getBlock(5, 40, 5) === B.RAIL_Z && inv.hotbar[0].count === 1,
+        'reel placering skal vælge Z og forbruge én rail');
+      game.target = { x: 5, y: 40, z: 5, nx: 0, ny: 1, nz: 0, id: B.RAIL_Z };
+      assert(!game.placeBlock() && w.getBlock(5, 41, 5) === 0 && inv.hotbar[0].count === 1,
+        'rail må ikke placeres oven på en ikke-solid rail uden fast støtte');
+      w.setBlock(5, 39, 5, 0);
+      assert(w.getBlock(5, 40, 5) === 0, 'fjernelse af støtten skal også fjerne rail');
+    } finally { for (const k of keys) game[k] = saved[k]; }
+  });
+
+  test('Minecart physics: straight rail, momentum og derail', () => {
+    const w = flatMobWorld(8172);
+    for (let x = 2; x <= 12; x++) w.setBlockRaw(x, 40, 5, B.RAIL_X);
+    const cart = createMinecart([5.5, 40 + RAIL_HEIGHT, 5.5], Math.PI / 2);
+    for (let i = 0; i < 20; i++) tickMinecart(cart, 0.05, w, { forward: true });
+    assert(cart.pos[0] > 5.5 && cart.onRail && cart.onGround && Math.abs(cart.vel[0]) <= MINECART_MAX_SPEED &&
+      Math.abs(cart.pos[1] - (40 + RAIL_HEIGHT)) < 1e-6 && Math.abs(cart.pos[2] - 5.5) < 1e-6,
+    'minecart skal accelerere centreret på X-railen');
+    const speed = Math.abs(cart.vel[0]), x = cart.pos[0];
+    for (let i = 0; i < 20; i++) tickMinecart(cart, 0.05, w, {});
+    assert(Math.abs(cart.vel[0]) < speed && cart.pos[0] > x, 'minecart skal bevare momentum når input stopper');
+    const fallCart = createMinecart([5.5, 40 + RAIL_HEIGHT, 5.5], Math.PI / 2);
+    w.setBlockRaw(5, 40, 5, 0); w.setBlockRaw(5, 39, 5, 0); tickMinecart(fallCart, 0.1, w, {});
+    assert(!fallCart.onRail && fallCart.vel[1] < 0, 'minecart skal falde når skinnen og støtten forsvinder');
+    w.setBlockRaw(5, 40, 6, B.RAIL_Z);
+    const zCart = createMinecart([5.5, 40 + RAIL_HEIGHT, 6.5], 0); zCart.vel = [4, 0, 1];
+    tickMinecart(zCart, 0.1, w, {});
+    assert(zCart.vel[0] === 0 && zCart.onRail && Math.abs(zCart.pos[2] - 6.5) > 0, 'Z-rail skal fjerne tværgående hastighed');
+  });
+
+  test('Minecart: AABB, render-dele, raycast og damage', () => {
+    const cart = createMinecart([5.5, 40 + RAIL_HEIGHT, 5.5], 0);
+    const box = minecartAABB(cart);
+    approx(box.max[0] - box.min[0], 0.75, 1e-9, 'minecart-bredde');
+    approx(box.max[1] - box.min[1], MINECART_HEIGHT, 1e-9, 'minecart-højde');
+    const parts = minecartRenderParts();
+    assert(parts.length === 5 && parts.every(part => tileIndex[part.tile] !== undefined), 'minecart skal have fem synlige dele');
+    assert(raycastMinecarts([cart], [5.5, 40.8, 8], [0, 0, -1], 5)?.cart === cart &&
+      raycastMinecarts([cart], [5.5, 40.8, 8], [0, 0, 1], 5) === null, 'raycast skal ramme forfra og misse bagud');
+    assert(!damageMinecart(cart, 2) && cart.damage === 2 && damageMinecart(cart, 4) && cart.damage === MINECART_MAX_DAMAGE,
+      'minecart skal ødelægges ved damage-grænsen');
+    const creative = createMinecart([0, 40, 0]);
+    assert(damageMinecart(creative, 0, true) && creative.damage === MINECART_MAX_DAMAGE, 'creative skal ødelægge med ét hit');
+  });
+
+  test('Minecart: placement-validering, dismount og serialisering', () => {
+    const w = flatMobWorld(8173), pos = [5.5, 40 + RAIL_HEIGHT, 5.5];
+    assert(canPlaceMinecart(w, pos), 'tomt luftrum skal kunne rumme minecart');
+    w.setBlockRaw(5, 40, 5, B.STONE);
+    assert(!canPlaceMinecart(w, pos), 'solid kollision skal blokere placement');
+    const cart = createMinecart(pos, 1.2); cart.vel = [0.3, 0, -0.2]; cart.damage = 3;
+    const restored = deserializeMinecart(JSON.parse(JSON.stringify(serializeMinecart(cart))));
+    assert(restored.id === cart.id && restored.itemId === I.MINECART && restored.yaw === 1.2 && restored.damage === 3 &&
+      restored.pos[0] === pos[0] && restored.vel[0] === 0.3 && restored.vel[2] === -0.2 && !restored.playerRiding,
+    'minecart-state skal overleve serialisering uden riding-reference');
+    assert(deserializeMinecart({ itemId: I.OAK_BOAT, pos }) === null, 'forkert item-type skal afvises');
+    const spot = findMinecartDismount(w, cart, [0, 0, -1]);
+    assert(spot.length === 3 && spot.every(Number.isFinite), 'dismount skal altid give en endelig position');
+  });
+
+  test('Minecart: Game placement, riding, tick, drop og full-inventory rollback', () => {
+    const keys = ['world', 'player', 'inventory', 'minecarts', 'ridingMinecart', 'ridingBoat',
+      'targetMinecart', 'targetBoat', 'targetMob', 'state', 'ui', 'sfx'];
+    const saved = {}; for (const k of keys) saved[k] = game[k];
+    try {
+      const w = flatMobWorld(8174), p = new Player(w), inv = new Inventory('survival');
+      for (let x = 4; x <= 8; x++) w.setBlockRaw(x, 40, 5, B.RAIL_X);
+      p.mode = 'survival'; p.teleport(5.5, 40.02, 7.5); p.yaw = Math.PI / 2; inv.hotbar[0] = { id: I.MINECART, count: 1 };
+      game.world = w; game.player = p; game.inventory = inv; game.minecarts = []; game.ridingMinecart = null; game.ridingBoat = null;
+      game.targetMinecart = null; game.targetBoat = null; game.targetMob = null; game.state = 'playing';
+      game.ui = { refreshHotbar() {}, toastMsg() {} }; game.sfx = { click() {}, place() {}, pickup() {}, dig() {} };
+      assert(game.placeMinecart({ x: 5, y: 40, z: 5, nx: 0, ny: 1, nz: 0, id: B.RAIL_X }) && game.minecarts.length === 1 &&
+        inv.countItem(I.MINECART) === 0, 'Game skal placere og forbruge minecart på rail');
+      const cart = game.minecarts[0];
+      assert(game.mountMinecart(cart) && game.ridingMinecart === cart && cart.playerRiding, 'Game skal mounte minecart');
+      game.tickMinecarts(0.1, { forward: true });
+      assert(cart.pos[0] > 5.5, 'controlled tick skal accelerere cart');
+      approx(p.pos[0], cart.pos[0], 1e-6, 'spiller-X skal følge cart inden for Float32-præcision');
+      approx(p.pos[1], cart.pos[1] + MINECART_HEIGHT, 1e-6, 'spiller-Y skal følge cart');
+      game.tickMinecarts(0.1, { sneak: true });
+      assert(!game.ridingMinecart && !cart.playerRiding, 'sneak skal dismounte');
+      assert(game.destroyMinecart(cart, true) && game.minecarts.length === 0 && inv.countItem(I.MINECART) === 1,
+        'destroy skal droppe minecart i survival');
+      const blocked = createMinecart([6.5, 40 + RAIL_HEIGHT, 5.5], 0); game.minecarts.push(blocked);
+      for (const arr of [inv.hotbar, inv.storage]) for (let i = 0; i < arr.length; i++) arr[i] = { id: B.STONE, count: 64 };
+      assert(!game.destroyMinecart(blocked, true) && !blocked.dead && game.minecarts.includes(blocked),
+        'fuldt inventory skal forhindre destroy og item-tab');
+    } finally { for (const k of keys) game[k] = saved[k]; }
+  });
+
+  test('Minecart: startFromSave genetablerer riding og gamle saves', () => {
+    const keys = ['createWorld', 'pregenerate', 'enterPlaying', 'baseSeed', 'dim', 'worlds', 'mobsByDim',
+      'boatsByDim', 'minecartsByDim', 'xpOrbsByDim', 'world', 'player', 'inventory', 'boats', 'minecarts',
+      'xpOrbs', 'ridingBoat', 'ridingMinecart', 'renderDist', 'timeOfDay', 'unlocked', 'craft', 'invCraft', 'state', 'ui'];
+    const saved = {}; for (const k of keys) saved[k] = game[k];
+    try {
+      game.createWorld = function (seed, save) {
+        this.baseSeed = seed; this.dim = save.dim || 'overworld';
+        this.worlds = {}; this.mobsByDim = {}; this.boatsByDim = {}; this.minecartsByDim = {}; this.xpOrbsByDim = {};
+        this.world = null; this.player = new Player(null); this.boats = []; this.minecarts = []; this.xpOrbs = [];
+        this.ridingBoat = null; this.ridingMinecart = null;
+        this.craft = { grid: new Array(9).fill(null), result: null };
+        this.invCraft = { grid: new Array(4).fill(null), result: null };
+      };
+      game.pregenerate = () => {}; game.enterPlaying = function () { this.state = 'playing'; };
+      game.ui = { cursorStack: null, toastMsg() {} };
+      const cart = createMinecart([7.5, 40 + RAIL_HEIGHT, 6.5], 1.1); cart.id = 43; cart.vel[0] = 0.3; cart.damage = 2;
+      const save = {
+        seed: 42, dim: 'overworld',
+        player: { mode: 'survival', pos: [7.5, 40.875, 6.5], health: 20, hunger: 20, xpTotal: 0, effects: [], armor: {} },
+        inventory: new Inventory('survival').serialize(),
+        minecarts: { overworld: [serializeMinecart(cart)] }, ridingMinecartId: 43,
+        unlocked: [], renderDist: 4, timeOfDay: 0.3,
+      };
+      game.startFromSave(save);
+      assert(game.minecarts.length === 1 && game.ridingMinecart === game.minecarts[0] && game.ridingMinecart.playerRiding &&
+        game.ridingMinecart.damage === 2 && game.ridingMinecart.vel[0] === 0.3,
+      'startFromSave skal genindlæse cart og riding');
+      approx(game.player.pos[0], game.ridingMinecart.pos[0], 1e-6, 'load player-X følger cart');
+      approx(game.player.pos[1], game.ridingMinecart.pos[1] + MINECART_HEIGHT, 1e-6, 'load player-Y følger cart');
+      game.startFromSave({ ...save, minecarts: undefined, ridingMinecartId: undefined });
+      assert(game.minecarts.length === 0 && !game.ridingMinecart, 'gamle saves uden minecart-felter skal stadig loade');
+    } finally { for (const k of keys) game[k] = saved[k]; }
+  });
+
+  test('Offhand: swap, metadata, mode og save-roundtrip', () => {
+    const inv = new Inventory('survival');
+    const pick = withEnchantment({ id: I.DIAMOND_PICKAXE, count: 1, dur: 7, priorWork: 2 }, 'mending', 1);
+    inv.hotbar[0] = pick;
+    inv.offhand = { id: I.COOKED_BEEF, count: 3 };
+    assert(inv.swapOffhand() && inv.selectedItem().id === I.COOKED_BEEF && inv.offhand === pick,
+      'swap skal bytte selected slot og offhand uden at klone stacks');
+    assert(inv.offhand.dur === 7 && inv.offhand.priorWork === 2 && inv.offhand.ench.mending === 1,
+      'swap skal bevare durability og metadata');
+    assert(inv.swapOffhand() && inv.selectedItem() === pick && inv.offhand.id === I.COOKED_BEEF,
+      'andet swap skal genoprette begge slots');
+    inv.setMode('creative');
+    assert(inv.offhand.count === Infinity && inv.offhand._survivalCount === 3 && inv.selectedItem().count === Infinity,
+      'creative skal konvertere offhand på samme måde som hotbar');
+    inv.setMode('survival');
+    assert(inv.offhand.count === 3 && inv.selectedItem().count === 1,
+      'survival-roundtrip skal genoprette offhand-count');
+    const restored = new Inventory('survival');
+    restored.deserialize(JSON.parse(JSON.stringify(inv.serialize())));
+    assert(restored.offhand.id === I.COOKED_BEEF && restored.offhand.count === 3 &&
+      restored.selectedItem().dur === 7 && restored.selectedItem().ench.mending === 1,
+    'offhand og main hand skal overleve inventory-save');
+    const legacy = new Inventory('survival');
+    legacy.deserialize({ mode: 'survival', hotbar: [], storage: [] });
+    assert(legacy.offhand === null, 'gamle saves skal få en tom offhand-slot');
+    const arrows = new Inventory('survival');
+    arrows.offhand = { id: I.ARROW, count: 2 };
+    assert(arrows.countItem(I.ARROW) === 2 && arrows.removeItem(I.ARROW, 1) === 0 && arrows.offhand.count === 1,
+      'count/remove skal kunne bruge offhand-items');
+    const keys = ['inventory', 'ui', 'state'], saved = {};
+    for (const k of keys) saved[k] = game[k];
+    try {
+      let refreshed = 0, built = 0, shown = 0;
+      game.inventory = inv; game.state = 'inventory';
+      game.ui = { refreshHotbar() { refreshed++; }, buildInventory() { built++; }, showSelName() { shown++; } };
+      assert(game.swapOffhand() && inv.selectedItem().id === I.COOKED_BEEF && inv.offhand.id === I.DIAMOND_PICKAXE &&
+        refreshed === 1 && built === 1 && shown === 1, 'Q-entrypointet skal swappe og opdatere inventory/HUD');
+    } finally { for (const k of keys) game[k] = saved[k]; }
+    assert(!new Inventory('survival').swapOffhand(), 'to tomme slots skal ikke rapportere et swap');
+  });
+
+  test('Offhand: højreklik fallback placerer blok og bevarer main hand', () => {
+    const keys = ['world', 'player', 'inventory', 'ui', 'sfx', 'renderer', 'target', 'targetMob',
+      'targetBoat', 'ridingBoat', 'keys', 'state'];
+    const saved = {}; for (const k of keys) saved[k] = game[k];
+    try {
+      const w = flatMobWorld(8140), p = new Player(w), inv = new Inventory('survival');
+      p.mode = 'survival'; p.teleport(8.5, 40.02, 8.5); inv.selected = 0;
+      const mainStick = { id: I.STICK, count: 1 };
+      inv.hotbar[0] = mainStick; inv.offhand = { id: B.STONE, count: 2 };
+      game.world = w; game.player = p; game.inventory = inv; game.renderer = null;
+      game.target = { x: 5, y: 39, z: 5, nx: 0, ny: 1, nz: 0, id: B.STONE };
+      game.targetMob = null; game.targetBoat = null; game.ridingBoat = null; game.keys = {}; game.state = 'playing';
+      game.ui = { refreshHotbar() {}, toastMsg() {}, showSelName() {}, buildInventory() {} };
+      game.sfx = { place() {}, click() {}, dig() {}, pickup() {}, breakBlock() {} };
+      assert(game.onRightClick() === true && w.getBlock(5, 40, 5) === B.STONE && inv.hotbar[0] === mainStick &&
+        inv.offhand.id === B.STONE && inv.offhand.count === 1,
+      'offhand-blok skal placeres og resten skal tilbage til offhand');
+      inv.hotbar[0] = { id: B.PLANKS, count: 1 }; inv.offhand = { id: B.STONE, count: 1 };
+      game.target = { x: 6, y: 39, z: 5, nx: 0, ny: 1, nz: 0, id: B.STONE };
+      assert(game.onRightClick() === true && w.getBlock(6, 40, 5) === B.PLANKS && !inv.hotbar[0] &&
+        inv.offhand.id === B.STONE && inv.offhand.count === 1,
+      'en handling i main hand skal have prioritet over offhand');
+      const offhandStick = { id: I.STICK, count: 1 };
+      inv.hotbar[0] = mainStick; inv.offhand = offhandStick; game.target = null;
+      assert(game.onRightClick() === false && inv.hotbar[0] === mainStick && inv.offhand === offhandStick,
+        'et mislykket offhand-forsøg skal genoprette begge stacks');
+    } finally { for (const k of keys) game[k] = saved[k]; }
+  });
+
+  test('Offhand: mad, potion og værktøjsdurability bruger korrekt slot', () => {
+    const keys = ['world', 'player', 'inventory', 'ui', 'sfx', 'renderer', 'target', 'targetMob',
+      'targetBoat', 'ridingBoat', 'keys', 'state', 'eatCooldown', 'bowCooldown', 'splashCooldown'];
+    const saved = {}; for (const k of keys) saved[k] = game[k];
+    try {
+      const w = flatMobWorld(8141), p = new Player(w), inv = new Inventory('survival');
+      p.mode = 'survival'; p.hunger = 10; p.health = 10; inv.selected = 0;
+      const mainStick = { id: I.STICK, count: 1 }; inv.hotbar[0] = mainStick;
+      game.world = w; game.player = p; game.inventory = inv; game.renderer = null;
+      game.target = null; game.targetMob = null; game.targetBoat = null; game.ridingBoat = null;
+      game.keys = {}; game.state = 'playing'; game.eatCooldown = 0; game.bowCooldown = 0; game.splashCooldown = 0;
+      game.ui = { refreshHotbar() {}, refreshHunger() {}, refreshHearts() {}, refreshEffects() {},
+        toastMsg() {}, showSelName() {}, buildInventory() {} };
+      game.sfx = { eat() {}, splash() {}, place() {}, breakBlock() {}, click() {}, dig() {}, pickup() {}, tone() {} };
+      inv.offhand = { id: I.COOKED_BEEF, count: 2 };
+      const hunger = p.hunger;
+      assert(game.onRightClick() === true && p.hunger > hunger && inv.hotbar[0] === mainStick &&
+        inv.offhand.id === I.COOKED_BEEF && inv.offhand.count === 1,
+      'offhand-mad skal forbruges uden at ændre main hand');
+      inv.offhand = { id: I.POTION_HEALING, count: 1 }; p.health = 10;
+      assert(game.onRightClick() === true && p.health > 10 && inv.hotbar[0] === mainStick &&
+        inv.offhand.id === I.GLASS_BOTTLE && inv.offhand.count === 1,
+      'offhand-potion skal efterlade glasflasken i offhand');
+      inv.offhand = { id: I.WOOD_HOE, count: 1, dur: 1 };
+      w.setBlockRaw(5, 39, 5, B.DIRT); w.setBlockRaw(5, 40, 5, 0);
+      game.target = { x: 5, y: 39, z: 5, nx: 0, ny: 1, nz: 0, id: B.DIRT };
+      assert(game.onRightClick() === true && w.getBlock(5, 39, 5) === B.FARMLAND &&
+        inv.hotbar[0] === mainStick && inv.offhand === null,
+      'et offhand-værktøj der går i stykker skal ikke slette main hand');
+    } finally { for (const k of keys) game[k] = saved[k]; }
+  });
+
+  test('Offhand: Mending vælger og reparerer den korrekte hånd', () => {
+    const keys = ['player', 'inventory', 'ui'];
+    const saved = {}; for (const k of keys) saved[k] = game[k];
+    const random = Math.random;
+    try {
+      const p = new Player(flatMobWorld(8142)), inv = new Inventory('survival');
+      p.mode = 'survival'; p.xpTotal = 0; p.recomputeXp();
+      inv.hotbar[0] = withEnchantment({ id: I.DIAMOND_PICKAXE, count: 1, dur: 10 }, 'mending', 1);
+      inv.offhand = withEnchantment({ id: I.DIAMOND_PICKAXE, count: 1, dur: 10 }, 'mending', 1);
+      game.player = p; game.inventory = inv;
+      game.ui = { refreshHotbar() {}, refreshArmor() {} };
+      Math.random = () => 0.99;
+      game.collectXpOrb(2);
+      assert(inv.hotbar[0].dur === 10 && inv.offhand.dur === 14 && p.xpTotal === 0,
+        'Mending skal kunne vælge offhand og reparere med to durability pr. XP');
+      Math.random = () => 0;
+      game.collectXpOrb(2);
+      assert(inv.hotbar[0].dur === 14 && inv.offhand.dur === 14 && p.xpTotal === 0,
+        'Mending skal stadig kunne vælge main hand');
+      const restored = new Inventory('survival');
+      restored.deserialize(JSON.parse(JSON.stringify(inv.serialize())));
+      assert(restored.offhand.dur === 14 && restored.offhand.ench.mending === 1,
+        'repareret offhand-metadata skal overleve save');
+    } finally {
+      Math.random = random;
+      for (const k of keys) game[k] = saved[k];
+    }
+  });
+
+  test('Shield: registry, appended recipe, creative og metadata', () => {
+    const def = getItemDef(I.SHIELD);
+    assert(I.SHIELD === 405 && def.tool.kind === 'shield' && def.tool.durability === 336 &&
+      toolMaxDur(I.SHIELD) === 336 && def.repairItem === B.PLANKS && def.stack === 1,
+    'shield skal bruge ID 405, 336 durability og planks-reparation');
+    assert(RECIPES.length === 152 && RECIPES[148].result === B.BLUE_ICE && RECIPES[149].result === I.SHIELD,
+      'shield-opskriften skal appendes efter is-opskrifterne');
+    const P = id => ({ id, count: 1 });
+    const grid = [P(B.PLANKS), P(I.IRON_INGOT), P(B.PLANKS), P(B.PLANKS), P(B.PLANKS), P(B.PLANKS),
+      null, P(B.PLANKS), null];
+    assert(grid.filter(s => s && s.id === B.PLANKS).length === 6 && matchRecipe(grid, 3)?.result === I.SHIELD,
+      'vanilla Y-opskriften med 6 planks + iron ingot skal give shield');
+    assert(matchRecipe(grid.map((s, i) => i === 1 ? P(B.PLANKS) : s), 3)?.result !== I.SHIELD,
+      'iron ingot må ikke erstattes af planks');
+    assert(canEnchant(I.SHIELD, 'unbreaking') && canEnchant(I.SHIELD, 'mending') && !canEnchant(I.SHIELD, 'silkTouch'),
+      'shield skal understøtte Unbreaking/Mending men ikke Silk Touch');
+    const repair = anvilQuote({ id: I.SHIELD, count: 1, dur: 100 }, { id: B.PLANKS, count: 1 });
+    assert(repair.valid && repair.result.dur === 184, 'planks skal reparere shield i ambolten');
+    const stack = withEnchantment({ id: I.SHIELD, count: 1, dur: 300 }, 'unbreaking', 2);
+    const restored = stackFromSave(JSON.parse(JSON.stringify(stackToSave(stack))));
+    assert(restored.dur === 300 && restored.ench.unbreaking === 2, 'shield-metadata skal overleve save');
+    const ui = game.ui, tab = ui.ccTab, search = ui.ccSearch;
+    try {
+      ui.ccSearch = '';
+      ui.ccTab = 4; assert(ui.ccIds().includes(I.SHIELD), 'Værktøj skal forblive fane 4 og indeholde shield');
+      ui.ccTab = 14; assert(ui.ccIds().includes(B.BLUE_ICE), 'Ice skal forblive fane 14');
+    } finally { ui.ccTab = tab; ui.ccSearch = search; }
+  });
+
+  test('Shield: delay, frontal blocking, durability og break', () => {
+    const p = new Player(flatMobWorld(8150));
+    p.mode = 'survival'; p.health = 20; p.teleport(5.5, 40.02, 5.5); p.yaw = 0; p.pitch = 0;
+    const shield = { id: I.SHIELD, count: 1, dur: 336 };
+    const front = [5.5, 40, 4.5], rear = [5.5, 40, 6.5];
+    let hurtCalls = 0, durabilityUpdates = 0;
+    p.onHurt = () => { hurtCalls++; }; p.onShieldDurability = () => { durabilityUpdates++; };
+    p.updateBlocking(0.1, shield, true);
+    assert(p.blocking && !p.blockingActive, 'shield må ikke blokere før 0.25 sekunder');
+    p.updateBlocking(0.15, shield, true);
+    approx(p.blockingTime, SHIELD_BLOCK_DELAY, 1e-9, 'blocking-delay');
+    assert(p.blockingActive && p.damage(2, 'test', front) === 0 && p.health === 20 && shield.dur === 336 && p.lastDamageBlocked &&
+      hurtCalls === 0 && durabilityUpdates === 0,
+    'frontalt slag under 3 HP skal blokeres uden durability-tab eller hurt-sound');
+    p.hurtCooldown = 0;
+    assert(p.damage(3.2, 'test', front) === 0 && p.health === 20 && shield.dur === 332 && durabilityUpdates === 1 && hurtCalls === 0,
+      'blokeret slag på 3.2 HP skal koste fire durability og opdatere HUD');
+    p.hurtCooldown = 0;
+    p.damage(4, 'test', rear);
+    approx(p.health, 16, 1e-9, 'slag bagfra må ikke blokeres');
+    assert(shield.dur === 332 && !p.lastDamageBlocked, 'rear hit må ikke slide shield');
+    p.health = 20; p.hurtCooldown = 0;
+    p.damage(4, 'fald', front);
+    approx(p.health, 16, 1e-9, 'faldskade skal være unblockable');
+    p.health = 20; p.hurtCooldown = 0; shield.dur = 2;
+    let breaks = 0; p.onShieldBreak = () => { breaks++; };
+    assert(p.damage(3, 'test', front) === 0 && p.health === 20 && shield.dur === 0 && breaks === 1 && durabilityUpdates === 2 &&
+      !p.blocking && !p.blockingActive && p.blockingStack === null,
+    'shield skal break ved 0 durability uden at skade spilleren');
+    const mobPlayer = new Player(flatMobWorld(8153));
+    mobPlayer.mode = 'survival'; mobPlayer.teleport(5.5, 40.02, 5.5); mobPlayer.yaw = 0;
+    const mobShield = { id: I.SHIELD, count: 1, dur: 336 };
+    mobPlayer.updateBlocking(0.3, mobShield, true);
+    const mg = { world: mobPlayer.world, player: mobPlayer, sky: { day: 0.1 }, elapsed: 0, sfx: null, mobs: { mobs: [] } };
+    const zombie = new Mob('zombie', 5.5, 40.02, 4.3);
+    zombie.update(0.016, mg);
+    assert(mobPlayer.health === 20 && mobPlayer.vel.every(v => v === 0),
+      'blokeret zombie-angreb skal hverken skade eller give knockback');
+    mobPlayer.blockingActive = false; mobPlayer.hurtCooldown = 0; zombie.attackCd = 0;
+    zombie.update(0.016, mg);
+    assert(mobPlayer.health < 20 && Math.hypot(mobPlayer.vel[0], mobPlayer.vel[1], mobPlayer.vel[2]) > 0,
+      'samme angreb skal skade og give knockback når shield er sænket');
+  });
+
+  test('Shield: axe-disable, cooldown-save og langsommere movement', () => {
+    const w = flatMobWorld(8151), p = new Player(w);
+    p.mode = 'survival'; p.health = 20; p.teleport(5.5, 40.02, 5.5); p.yaw = 0;
+    const shield = { id: I.SHIELD, count: 1, dur: 336 }, front = [5.5, 40, 4.5];
+    p.updateBlocking(0.3, shield, true);
+    p.damage(5, 'test', front, { axe: true });
+    approx(p.health, 15, 1e-9, 'axe hit skal ikke blokeres');
+    approx(p.shieldCooldown, SHIELD_DISABLE_TIME, 1e-9, 'axe skal disable shield i fem sekunder');
+    assert(shield.dur === 331 && !p.lastDamageBlocked && !p.blockingActive, 'axe hit skal slide shield og sænke det');
+    p.updateBlocking(0.1, shield, true);
+    approx(p.shieldCooldown, 4.9, 1e-9, 'cooldown skal tælle ned');
+    assert(!p.blocking && !p.blockingActive, 'shield må ikke aktiveres under cooldown');
+    const saved = JSON.parse(JSON.stringify(p.serialize()));
+    approx(saved.shieldCooldown, 4.9, 1e-9, 'cooldown skal med i save');
+    const restored = new Player(w); restored.deserialize(saved);
+    approx(restored.shieldCooldown, 4.9, 1e-9, 'cooldown skal overleve load');
+    assert(!restored.blocking && !restored.blockingActive, 'blocking-tilstand må ikke loades som aktiv');
+    restored.updateBlocking(4.9, shield, true);
+    assert(restored.shieldCooldown === 0 && !restored.blockingActive, 'ny blocking skal starte med delay efter cooldown');
+    restored.updateBlocking(0.3, shield, true);
+    assert(restored.blockingActive, 'shield skal kunne aktiveres efter cooldown og delay');
+    const normal = new Player(w), blocked = new Player(w);
+    normal.mode = blocked.mode = 'survival'; blocked.blocking = true;
+    normal.update(0.1, { forward: true }); blocked.update(0.1, { forward: true });
+    assert(Math.abs(blocked.vel[2]) < Math.abs(normal.vel[2]), 'blocking skal sænke spillerens bevægelse');
+  });
+
+  test('Shield: Game update vælger hånd og blokerer angreb', () => {
+    const keys = ['player', 'inventory', 'mouseRight', 'state', 'ridingBoat', 'ui', 'sfx', 'elapsed',
+      'world', 'mobs', 'boats', 'renderer', 'pendingTasks'];
+    const saved = {}; for (const k of keys) saved[k] = game[k];
+    try {
+      const p = new Player(flatMobWorld(8152)), inv = new Inventory('survival');
+      p.mode = 'survival'; p.teleport(5.5, 40.02, 5.5); p.yaw = 0; inv.hotbar[0] = { id: I.STICK, count: 1 };
+      const offhand = { id: I.SHIELD, count: 1, dur: 336 }; inv.offhand = offhand;
+      game.player = p; game.inventory = inv; game.mouseRight = true; game.state = 'playing'; game.ridingBoat = null;
+      game.world = p.world; game.mobs = { mobs: [] }; game.boats = []; game.renderer = null; game.pendingTasks = [];
+      game.ui = { refreshHotbar() {}, toastMsg() {} }; game.sfx = { dig() {}, explosion() {} }; game.elapsed = 1;
+      game.updateShield(0.3);
+      assert(p.blockingActive && p.blockingStack === offhand, 'Game skal kunne aktivere offhand-shield');
+      const mob = { health: 10, lastPlayerHitTime: 0, damage(amount) { this.health -= amount; } };
+      game.attackMob(mob, [0, 0, -1]);
+      assert(mob.health === 10, 'angreb må ikke udføres mens shield er hævet');
+      p.blocking = false; game.attackMob(mob, [0, 0, -1]);
+      assert(mob.health < 10, 'angreb skal virke igen når shield sænkes');
+      const main = { id: I.SHIELD, count: 1, dur: 300 }; inv.hotbar[0] = main;
+      game.updateShield(0.1);
+      assert(p.blockingStack === main, 'main-hand shield skal have prioritet over offhand');
+      game.mouseRight = false; game.updateShield(0.1);
+      assert(!p.blocking && !p.blockingActive, 'mouse release skal sænke shield');
+      game.mouseRight = true; game.updateShield(0.3);
+      game.explode(5, 40, 4, 2);
+      const pd = Math.hypot(p.pos[0] - 5, p.pos[1] + 0.9 - 40, p.pos[2] - 4);
+      const k = (1 - pd / 3.2) * 0.25;
+      approx(p.vel[0], (p.pos[0] - 5) * k * 1.5, 1e-6, 'blokeret eksplosion X-knockback');
+      approx(p.vel[2], (p.pos[2] - 4) * k * 1.5, 1e-6, 'blokeret eksplosion Z-knockback');
+      assert(p.health === 20 && p.lastDamageBlocked && main.dur < 300,
+        'frontal eksplosion skal blokeres med durability-tab og reduceret knockback');
+    } finally { for (const k of keys) game[k] = saved[k]; }
+  });
+
+  test('Mob equipment: zombie rolls, våbenstats, render-dele og save', () => {
+    const seq = values => { let i = 0; return () => values[Math.min(i++, values.length - 1)]; };
+    assert(ZOMBIE_WEAPON_CHANCE === 0.15 && MOB_EQUIPMENT_DROP_CHANCE === 0.085, 'documenterede equipment-chances');
+    assert(rollZombieWeapon(seq([ZOMBIE_WEAPON_CHANCE])) === null, 'roll over spawn-chance skal give tom hånd');
+    const sword = rollZombieWeapon(seq([0, 0, 0]));
+    assert(sword.id === I.WOOD_SWORD && sword.count === 1 && sword.dur === 30, 'deterministisk wood sword og random durability');
+    const zombie = new Mob('zombie', 5.5, 40.02, 4.3);
+    equipZombie(zombie, seq([0, 0.21, 0]));
+    assert(zombie.weapon.id === I.WOOD_AXE && zombie.weapon.dur === 30, 'naturlig zombie skal kunne få en økse');
+    approx(mobAttackDamage(zombie, 3), 3 + getItemDef(I.WOOD_AXE).tool.damage, 1e-9, 'våben skal lægges til zombie-skade');
+    assert(mobWeaponOptions(zombie).axe, 'økse skal give axe-option til shield');
+    let parts = mobEquipmentParts(zombie);
+    assert(parts.length === 2 && parts.every(part => tileIndex[part.tile] !== undefined), 'økse skal have synlige atlas-dele');
+    zombie.weapon = sword;
+    assert(!mobWeaponOptions(zombie).axe && mobEquipmentParts(zombie).length === 2, 'sværd må ikke disable shield');
+    const restored = deserializeMob(JSON.parse(JSON.stringify(serializeMob(zombie))));
+    assert(restored.weapon.id === I.WOOD_SWORD && restored.weapon.dur === 30 && restored.weapon.count === 1,
+      'våben og durability skal overleve mob-save');
+    assert(weaponFromSave({ id: I.BOOK, dur: 10 }) === null && weaponFromSave({ id: I.WOOD_AXE, dur: 999 }).dur === 60,
+      'save skal afvise ikke-våben og clamppe durability');
+    zombie.weapon = { id: I.DIAMOND_AXE, count: 1, dur: 1 };
+    parts = mobEquipmentParts(zombie);
+    assert(parts.some(part => part.tile === 'diamond_ore'), 'diamond-våben skal have egen synlig materialetekstur');
+    assert(damageMobWeapon(zombie) === 0 && zombie.weapon === null && mobEquipmentParts(zombie).length === 0,
+      'våben skal breaks og fjernes ved 0 durability');
+    const pig = new Mob('pig', 0, 40, 0);
+    assert(equipZombie(pig, () => 0) === null && pig.weapon === null, 'kun zombier skal få dette naturlige udstyr');
+  });
+
+  test('Mob equipment: 8.5% drop, random durability og bonus-XP', () => {
+    const seq = values => { let i = 0; return () => values[Math.min(i++, values.length - 1)]; };
+    const zombie = new Mob('zombie', 0, 40, 0);
+    zombie.weapon = { id: I.WOOD_AXE, count: 1, dur: 1 };
+    assert(rollMobEquipmentDrop(zombie, seq([MOB_EQUIPMENT_DROP_CHANCE])) === null, '8.5% grænsen skal kunne fejle');
+    const drop = rollMobEquipmentDrop(zombie, seq([0.084, 0]));
+    assert(drop.id === I.WOOD_AXE && drop.dur === 30 && drop.dur !== zombie.weapon.dur,
+      'natural-equipment drop skal have ny random durability');
+    assert(mobEquipmentXp(zombie, () => 0) === 1 && mobEquipmentXp(zombie, () => 0.999) === 3,
+      'naturligt udstyr skal give 1–3 bonus-XP');
+    zombie.weapon = null;
+    assert(rollMobEquipmentDrop(zombie, () => 0) === null && mobEquipmentXp(zombie, () => 0) === 0,
+      'tom hånd skal hverken droppe udstyr eller give bonus-XP');
+  });
+
+  test('Mob equipment: reel zombie-økse disabler shield', () => {
+    const attack = (axe, seed) => {
+      const w = flatMobWorld(seed), p = new Player(w);
+      p.mode = 'survival'; p.health = 20; p.teleport(5.5, 40.02, 5.5); p.yaw = 0;
+      const shield = { id: I.SHIELD, count: 1, dur: 336 }; p.updateBlocking(0.3, shield, true);
+      const g = { world: w, player: p, sky: { day: 0.1 }, elapsed: 0, sfx: null, mobs: { mobs: [] } };
+      const zombie = new Mob('zombie', 5.5, 40.02, 4.3);
+      zombie.weapon = { id: axe ? I.WOOD_AXE : I.WOOD_SWORD, count: 1, dur: 60 };
+      const expected = mobAttackDamage(zombie, 3);
+      zombie.update(0.016, g);
+      return { p, shield, zombie, expected };
+    };
+    const axe = attack(true, 8160);
+    approx(axe.p.health, 20 - axe.expected, 1e-6, 'axe-angreb skal ramme spilleren');
+    assert(axe.p.shieldCooldown === SHIELD_DISABLE_TIME && !axe.p.lastDamageBlocked &&
+      axe.shield.dur === 336 - Math.ceil(axe.expected) && axe.zombie.weapon.dur === 59,
+    'zombie-økse skal disable shield og slide begge våben');
+    const sword = attack(false, 8161);
+    assert(sword.p.health === 20 && sword.p.shieldCooldown === 0 && sword.p.lastDamageBlocked &&
+      sword.shield.dur === 336 - Math.ceil(sword.expected) && sword.zombie.weapon.dur === 59,
+    'samme zombie med sværd skal blokeres uden disable');
+  });
+
+  test('Mob equipment: onMobDeath drop og bonus-XP integration', () => {
+    const keys = ['world', 'player', 'inventory', 'mobs', 'ui', 'sfx', 'renderer', 'xpOrbs', 'xpPickupTimer', 'elapsed'];
+    const saved = {}; for (const k of keys) saved[k] = game[k];
+    const seq = values => { let i = 0; return () => values[Math.min(i++, values.length - 1)]; };
+    try {
+      const w = flatMobWorld(8162), p = new Player(w), inv = new Inventory('survival');
+      p.mode = 'survival'; game.world = w; game.player = p; game.inventory = inv; game.mobs = { mobs: [] };
+      game.renderer = null; game.xpOrbs = []; game.xpPickupTimer = 0; game.elapsed = 10;
+      game.ui = { refreshHotbar() {}, toastMsg() {} };
+      game.sfx = { breakBlock() {}, mobSound() {}, pickup() {} };
+      const zombie = new Mob('zombie', 5.5, 40.5, 5.5);
+      zombie.weapon = { id: I.WOOD_AXE, count: 1, dur: 1 }; zombie.lastPlayerHitTime = 10;
+      game.onMobDeath(zombie, seq([0, 0, 0]));
+      const drop = inv.hotbar.concat(inv.storage).find(stack => stack && stack.id === I.WOOD_AXE);
+      const orbTotal = () => game.xpOrbs.reduce((sum, orb) => sum + orb.value * orb.count, 0);
+      assert(drop && drop.dur === 30 && orbTotal() === 6, 'player-kill skal droppe våben og give 5+1 XP');
+      game.xpOrbs = [];
+      const environmental = new Mob('zombie', 5.5, 40.5, 5.5);
+      environmental.weapon = { id: I.WOOD_AXE, count: 1, dur: 1 };
+      game.onMobDeath(environmental, () => { throw new Error('miljø-død må ikke rolle equipment-drop'); });
+      assert(inv.countItem(I.WOOD_AXE) === 1 && orbTotal() === 0, 'miljø-død skal ikke droppe natural equipment eller bonus-XP');
     } finally { for (const k of keys) game[k] = saved[k]; }
   });
 
@@ -1949,7 +4675,7 @@ export function runTests(game) {
     assert(w.getBlock(5, y, z) === B.DOOR_OPEN, 'ny stigende flanke skal åbne døren igen');
   });
 
-  test('Redstone: TNT antændes én gang og starter 3-sekunders fuse', () => {
+  test('Redstone: TNT antændes én gang og starter 4-sekunders fuse', () => {
     const w = flatMobWorld(8118), y = 40, z = 5;
     w.setBlockRaw(4, y, z, B.LEVER_OFF);
     w.setBlockRaw(5, y, z, B.TNT);
@@ -1970,7 +4696,7 @@ export function runTests(game) {
       game.sfx = { hiss() { hisses++; }, door() {} };
       game.explode = (...args) => { explosion = args; };
       game.applyRedstoneEvents();
-      assert(hisses === 1 && game.pendingTasks.length === 1 && game.pendingTasks[0].time === 3, 'TNT-event skal starte én 3-sekunders fuse');
+      assert(hisses === 1 && game.pendingTasks.length === 1 && game.pendingTasks[0].time === 4, 'TNT-event skal starte én 4-sekunders fuse');
       assert(w.redstoneEvents.length === 0, 'afviklede redstone-events skal tømmes');
       game.pendingTasks[0].fn();
       assert(explosion && explosion[0] === 5 && explosion[1] === y && explosion[2] === z && explosion[3] === 4 && explosion[5] === false, 'redstone-TNT skal eksplodere uden spiller-kredit');
@@ -2303,12 +5029,525 @@ export function runTests(game) {
     const P = id => ({ id, count: 1 }), G = P(B.GLASS);
     const recipe = [G, G, G, G, P(I.EYE_OF_ENDER), G, G, P(I.GHAST_TEAR), G];
     assert(matchRecipe(recipe, 3)?.result === B.END_CRYSTAL, 'end-crystal-opskrift');
-    assert(RECIPES.length === 104, 'structure-opskriftstæller');
+    assert(RECIPES.length === 152, 'structure-opskriftstæller');
     // Gamle saves gemmer unlocked som indekser. Den nye opskrift skal derfor
     // ligge sidst, så v4/v5-saves ikke pludselig låser andre opskrifter op.
     assert(RECIPES[76]?.result === B.DIORITE && RECIPES[77]?.result === B.ANDESITE &&
-      RECIPES[102]?.result === I.MAGMA_CREAM && RECIPES[103]?.result === B.END_CRYSTAL,
-      'end-crystal må ikke forskubbe gamle unlocked-indekser');
+      RECIPES[102]?.result === I.MAGMA_CREAM && RECIPES[103]?.result === B.END_CRYSTAL &&
+      RECIPES[115]?.result === I.DIAMOND_BOOTS && RECIPES[125]?.result === I.PUMPKIN_PIE && RECIPES[126]?.result === B.GLOWSTONE &&
+      RECIPES[127]?.result === I.FISHING_ROD && RECIPES[128]?.result === B.EMERALD_BLOCK && RECIPES[129]?.result === I.EMERALD &&
+      RECIPES[136]?.result === B.WAXED_OXIDIZED_COPPER,
+      'nye opskrifter må ikke forskubbe gamle unlocked-indekser');
+  });
+
+  test('Emerald: registry, teksturer, opskrifter, spawn-æg og XP', () => {
+    assert(B.EMERALD_ORE === 250 && B.EMERALD_BLOCK === 251 && I.EMERALD === 345, 'emerald-ID-er');
+    const eggIds = [I.SPAWN_EGG_VILLAGER, I.SPAWN_EGG_FOX, I.SPAWN_EGG_OCELOT, I.SPAWN_EGG_PANDA, I.SPAWN_EGG_TURTLE];
+    assert(eggIds.every((id, i) => id === 346 + i), 'nye spawn-æg skal bruge ID 346–350');
+    for (const id of [B.EMERALD_ORE, B.EMERALD_BLOCK, I.EMERALD, ...eggIds]) {
+      assert((BLOCKS[id] || ITEMS[id]) && !(BLOCKS[id] && ITEMS[id]), 'ID-kollision eller manglende registry: ' + id);
+    }
+    assert(atlas.count <= ATLAS_COLS * (ATLAS_SIZE / TILE), 'atlas må ikke overskride sin kapacitet: ' + atlas.count);
+    assert(atlas.canvas.width === ATLAS_SIZE && atlas.canvas.height === ATLAS_SIZE, 'atlas-dimensioner');
+    for (const id of [B.EMERALD_ORE, B.EMERALD_BLOCK]) {
+      for (const tile of Object.values(BLOCKS[id].tiles))
+        assert(tileIndex[tile] !== undefined, 'mangler emerald-tekstur: ' + tile);
+    }
+    assert(ITEMS[I.EMERALD].icon === 'emerald', 'emerald-ikon');
+    assert(BLOCKS[B.EMERALD_ORE].drop === I.EMERALD && BLOCKS[B.EMERALD_ORE].toolTier === 'iron' &&
+      BLOCKS[B.EMERALD_ORE].toolRequired === 'pickaxe', 'emerald-malms drop og værktøjskrav');
+    assert(oreExperience(B.EMERALD_ORE, () => 0) === 3 && oreExperience(B.EMERALD_ORE, () => 0.999999) === 7,
+      'emerald skal give 3–7 XP');
+    const mountainWorld = new World(42);
+    for (let cx = -31; cx <= -29; cx++) for (let cz = -8; cz <= -6; cz++) mountainWorld.ensureChunk(cx, cz);
+    let emeraldCount = 0;
+    for (const chunk of mountainWorld.chunks.values()) {
+      for (let y = 1; y < WORLD_H; y++) for (let z = 0; z < CHUNK; z++) for (let x = 0; x < CHUNK; x++) {
+        if (chunk.get(x, y, z) !== B.EMERALD_ORE) continue;
+        emeraldCount++;
+        assert(mountainWorld.gen.heightAt(chunk.cx * CHUNK + x, chunk.cz * CHUNK + z) >= 40,
+          'emerald må kun genereres hvor terrainhøjden er mindst 40');
+      }
+    }
+    assert(emeraldCount > 0, 'emerald skal genereres naturligt i bjergterræn');
+    const P = id => ({ id, count: 1 });
+    const blockRecipe = matchRecipe(Array.from({ length: 9 }, () => P(I.EMERALD)), 3);
+    const itemRecipe = matchRecipe([P(B.EMERALD_BLOCK)], 1);
+    assert(blockRecipe === RECIPES[128] && blockRecipe.result === B.EMERALD_BLOCK, 'ni emeralds skal craftes til blok');
+    assert(itemRecipe === RECIPES[129] && itemRecipe.result === I.EMERALD && itemRecipe.count === 9,
+      'emerald-blok skal pakkes op til ni items');
+  });
+
+  test('Villager: direkte handel, utilstrækkelige items og transaktionel rollback', () => {
+    const keys = ['player', 'inventory', 'ui', 'sfx'], saved = {};
+    for (const k of keys) saved[k] = game[k];
+    try {
+      const w = flatMobWorld(8128);
+      game.player = new Player(w);
+      game.player.mode = 'survival';
+      game.inventory = new Inventory('survival');
+      const messages = [];
+      game.ui = { toastMsg: msg => messages.push(msg), refreshHotbar() {}, refreshXp() {} };
+      game.sfx = { pickup() {} };
+      const mob = new Mob('villager', 1.5, 40, 1.5);
+      game.inventory.addItem(I.WHEAT, 2);
+      assert(game.tradeWithVillager(mob), 'første handel skal lykkes');
+      assert(game.inventory.countItem(I.WHEAT) === 0 && game.inventory.countItem(I.EMERALD) === 1 && mob.tradeIndex === 1,
+        'første handel skal bytte hvede til emerald og avancerer tilbud');
+      assert(game.player.xpTotal === 2, 'handel skal give 2 XP');
+      assert(game.tradeWithVillager(mob), 'anden handel skal lykkes');
+      assert(game.inventory.countItem(I.EMERALD) === 0 && game.inventory.countItem(I.BREAD) === 2 && mob.tradeIndex === 2,
+        'anden handel skal bytte emerald til brød');
+      assert(game.player.xpTotal === 4, 'to handler skal give 4 XP');
+      const beforeMissing = JSON.stringify(game.inventory.serialize());
+      assert(!game.tradeWithVillager(mob), 'tredje handel må fejle uden emerald');
+      assert(JSON.stringify(game.inventory.serialize()) === beforeMissing && mob.tradeIndex === 2 && game.player.xpTotal === 4,
+        'mislykket handel må ikke ændre inventory, tilbud eller XP');
+
+      const full = new Inventory('survival');
+      for (const arr of [full.hotbar, full.storage]) for (let i = 0; i < arr.length; i++) arr[i] = { id: B.STONE, count: 64 };
+      full.hotbar[0] = { id: I.EMERALD, count: 2 };
+      full.hotbar[1] = { id: I.BREAD, count: 63 };
+      game.inventory = full;
+      const fullMob = new Mob('villager', 2.5, 40, 2.5);
+      fullMob.tradeIndex = 1;
+      const beforeFull = JSON.stringify(full.serialize());
+      assert(!game.tradeWithVillager(fullMob), 'handel skal fejle når salgsvaren kun delvist kan tilføjes');
+      assert(JSON.stringify(full.serialize()) === beforeFull, 'rollback skal genskabe hele inventaret efter delvis tilføjelse');
+      assert(fullMob.tradeIndex === 1 && game.player.xpTotal === 4, 'rollback skal bevare tilbud og XP');
+      assert(messages[messages.length - 1] === 'Inventory fuld — handelen er annulleret', 'rollback-besked');
+    } finally {
+      for (const k of keys) game[k] = saved[k];
+    }
+  });
+
+  test('Copper: registry, opskrifter, smelting og naturlig generering', () => {
+    assert(B.COPPER_ORE === 357 && B.DEEPSLATE_COPPER_ORE === 358 && B.COPPER_BLOCK === 359 &&
+      B.WAXED_OXIDIZED_COPPER === 366 && I.RAW_COPPER === 367 && I.COPPER_INGOT === 368, 'copper-ID-er');
+    assert(COPPER_STAGES.length === 4 && WAXED_COPPER_STAGES.length === 4, 'fire oxidationstrin med voks-varianter');
+    for (let stage = 0; stage < 4; stage++) {
+      for (const id of [COPPER_STAGES[stage], WAXED_COPPER_STAGES[stage]]) {
+        assert(BLOCKS[id] && BLOCKS[id].toolRequired === 'pickaxe' && BLOCKS[id].toolTier === 'stone',
+          'kobberblok skal kræve stone pickaxe: ' + id);
+        assert(tileIndex[BLOCKS[id].tiles.top] !== undefined && CREATIVE_BLOCKS.includes(id),
+          'mangler kobber-tekstur/creative: ' + id);
+        assert(copperInfo(id).stage === stage, 'forkert oxidationstrin: ' + id);
+      }
+    }
+    for (const id of [B.COPPER_ORE, B.DEEPSLATE_COPPER_ORE]) {
+      assert(BLOCKS[id].drop === I.RAW_COPPER && BLOCKS[id].dropMin === 2 && BLOCKS[id].dropMax === 5,
+        'kobbermalm skal droppe 2–5 raw copper: ' + id);
+      assert(BLOCKS[id].toolTier === 'stone' && tileIndex[BLOCKS[id].tiles.top] !== undefined,
+        'mangler kobbermalm-registry/tekstur: ' + id);
+      assert(SMELTING[id].result === I.COPPER_INGOT, 'kobbermalm skal kunne smeltes: ' + id);
+    }
+    assert(BLOCKS[B.COPPER_ORE].hardness === 3 && BLOCKS[B.DEEPSLATE_COPPER_ORE].hardness === 4.5,
+      'kobbermalmens hardness');
+    assert(getItemDef(I.RAW_COPPER).icon === 'raw_metal' && getItemDef(I.COPPER_INGOT).icon === 'ingot',
+      'copper-itemikoner');
+    assert(SMELTING[I.RAW_COPPER].result === I.COPPER_INGOT, 'raw copper skal smeltes til ingot');
+    const P = id => ({ id, count: 1 });
+    const packed = matchRecipe(Array.from({ length: 9 }, () => P(I.COPPER_INGOT)), 3);
+    assert(packed === RECIPES[130] && packed.result === B.COPPER_BLOCK, 'ni kobberbarrer skal pakkes til blok');
+    for (const [index, id] of [[131, B.COPPER_BLOCK], [132, B.WAXED_COPPER_BLOCK]]) {
+      const recipe = matchRecipe([P(id)], 1);
+      assert(recipe === RECIPES[index] && recipe.result === I.COPPER_INGOT && recipe.count === 9,
+        'uoxideret kobberblok skal pakkes op: ' + id);
+    }
+    for (let stage = 1; stage < 4; stage++) {
+      assert(!matchRecipe([P(COPPER_STAGES[stage])], 1), 'oxideret kobber må ikke pakkes til ingots');
+      assert(!matchRecipe([P(WAXED_COPPER_STAGES[stage])], 1), 'vokset oxideret kobber må ikke pakkes til ingots');
+    }
+    for (let stage = 0; stage < 4; stage++) {
+      const recipe = matchRecipe([P(COPPER_STAGES[stage]), P(I.HONEYCOMB)], 2);
+      assert(recipe?.result === WAXED_COPPER_STAGES[stage], 'honeycomb-opskrift skal vokse matching trin: ' + stage);
+    }
+    const w = new World(42);
+    for (let cx = -2; cx <= 2; cx++) for (let cz = -2; cz <= 2; cz++) w.ensureChunk(cx, cz);
+    let copper = 0, deepslate = 0;
+    for (const chunk of w.chunks.values()) for (const id of chunk.blocks) {
+      if (id === B.COPPER_ORE) copper++;
+      else if (id === B.DEEPSLATE_COPPER_ORE) deepslate++;
+    }
+    assert(copper > 0 && deepslate > 0, 'begge kobbermalm-varianter skal genereres: ' + { copper, deepslate });
+  });
+
+  test('Copper: oxidation, voks, scraping og save-registry', () => {
+    for (let stage = 0; stage < 4; stage++) {
+      const id = COPPER_STAGES[stage], waxed = WAXED_COPPER_STAGES[stage];
+      assert(waxCopperBlock(id) === waxed && waxCopperBlock(waxed) === null, 'voksning skal bevare trin: ' + stage);
+      assert(scrapeCopperBlock(waxed) === id, 'første scraping skal fjerne voks: ' + stage);
+      assert(scrapeCopperBlock(id) === (stage > 0 ? COPPER_STAGES[stage - 1] : null),
+        'anden scraping skal fjerne ét oxidationstrin: ' + stage);
+    }
+    const w = flatMobWorld(2030);
+    w.setBlock(5, 40, 5, B.COPPER_BLOCK);
+    for (let stage = 1; stage < 4; stage++) {
+      assert(tickCopperOxidation(w, 5, 40, 5, () => 0), 'kobber skal kunne oxidere til trin ' + stage);
+      assert(w.getBlock(5, 40, 5) === COPPER_STAGES[stage], 'forkert oxidationstilstand: ' + stage);
+    }
+    assert(!tickCopperOxidation(w, 5, 40, 5, () => 0), 'fuldt oxideret kobber kan ikke oxidere videre');
+    assert(w.copper.get('5,40,5') === B.OXIDIZED_COPPER, 'oxidation skal opdatere world-registry');
+    w.setBlock(6, 40, 5, B.WAXED_COPPER_BLOCK);
+    assert(!tickCopperOxidation(w, 6, 40, 5, () => 0) && w.getBlock(6, 40, 5) === B.WAXED_COPPER_BLOCK,
+      'voks skal stoppe oxidation');
+    w.setBlock(7, 40, 5, B.COPPER_BLOCK);
+    w.setBlockRaw(7, 41, 5, B.WATER);
+    assert(tickCopperOxidation(w, 7, 40, 5, () => 0) && w.getBlock(7, 40, 5) === B.EXPOSED_COPPER,
+      'vand må ikke ændre oxidationsreglen');
+    w.setBlock(8, 40, 5, B.COPPER_BLOCK);
+    w.setBlockRaw(8, 41, 5, B.STONE);
+    assert(tickCopperOxidation(w, 8, 40, 5, () => 0) && w.getBlock(8, 40, 5) === B.EXPOSED_COPPER,
+      'overdækning må ikke stoppe oxidation');
+    w.setBlock(9, 40, 5, B.COPPER_BLOCK);
+    assert(!tickCopperOxidation(w, 9, 40, 5, () => COPPER_OXIDATION_CHANCE), 'rng over tærsklen må ikke oxidere');
+    assert(tickCopperOxidation(w, 9, 40, 5, () => COPPER_OXIDATION_CHANCE / 2), 'rng under tærsklen skal oxidere');
+    w.setBlock(10, 40, 5, B.WAXED_EXPOSED_COPPER);
+    const restored = new World(w.seed);
+    restored.tileIndex = tileIndex;
+    restored.loadEdits(JSON.parse(JSON.stringify(w.serializeEdits())));
+    restored.ensureChunk(0, 0);
+    assert(restored.getBlock(10, 40, 5) === B.WAXED_EXPOSED_COPPER &&
+      restored.copper.get('10,40,5') === B.WAXED_EXPOSED_COPPER, 'kobber-state og registry skal overleve save');
+  });
+
+  test('Copper: højreklik og timer bruger korrekt forbrug og durability', () => {
+    const keys = ['world', 'player', 'inventory', 'ui', 'sfx', 'renderer', 'target', 'targetMob', 'keys', 'copperTimer', 'farmingTimer'];
+    const saved = {}; for (const k of keys) saved[k] = game[k];
+    try {
+      const w = flatMobWorld(2031);
+      game.world = w;
+      game.player = new Player(w); game.player.mode = 'survival';
+      game.inventory = new Inventory('survival');
+      game.ui = { toastMsg() {}, refreshHotbar() {} };
+      game.sfx = { click() {} };
+      game.renderer = null; game.targetMob = null; game.keys = {}; game.copperTimer = 0; game.farmingTimer = 0;
+      w.setBlock(5, 40, 5, B.COPPER_BLOCK);
+      const hit = { x: 5, y: 40, z: 5, nx: 0, ny: 1, nz: 0, id: B.COPPER_BLOCK };
+      const honeycomb = { id: I.HONEYCOMB, count: 2 };
+      game.inventory.hotbar[0] = honeycomb;
+      game.target = hit;
+      game.onRightClick();
+      assert(w.getBlock(5, 40, 5) === B.WAXED_COPPER_BLOCK && honeycomb.count === 1,
+        'højreklik med honeycomb skal vokse og forbruge ét item');
+      assert(!game.tryCopperInteraction(hit, honeycomb, getItemDef(I.HONEYCOMB)) && honeycomb.count === 1,
+        'allerede vokset kobber skal ikke forbruge mere honeycomb');
+      const axe = { id: I.STONE_AXE, count: 1, dur: toolMaxDur(I.STONE_AXE) };
+      const maxDur = axe.dur;
+      game.inventory.hotbar[0] = axe;
+      hit.id = B.WAXED_COPPER_BLOCK;
+      game.onRightClick();
+      assert(w.getBlock(5, 40, 5) === B.COPPER_BLOCK && axe.dur === maxDur - 1,
+        'økse skal først fjerne voks og bruge durability');
+      w.setBlock(5, 40, 5, B.EXPOSED_COPPER);
+      hit.id = B.EXPOSED_COPPER;
+      game.onRightClick();
+      assert(w.getBlock(5, 40, 5) === B.COPPER_BLOCK && axe.dur === maxDur - 2,
+        'næste økse-klik skal skrabe ét oxidationstrin');
+      assert(!game.tryCopperInteraction(hit, axe, getItemDef(I.STONE_AXE)) && axe.dur === maxDur - 2,
+        'uoxideret uvokset kobber skal ikke bruge mere durability');
+      w.setBlock(6, 40, 5, B.COPPER_BLOCK);
+      w.setBlock(7, 40, 5, B.WAXED_COPPER_BLOCK);
+      game.tickFarming(0.5); game.tickCopper(0.5, () => 0);
+      game.tickFarming(0.5); game.tickCopper(0.5, () => 0);
+      assert(w.getBlock(6, 40, 5) === B.EXPOSED_COPPER && w.getBlock(7, 40, 5) === B.WAXED_COPPER_BLOCK,
+        'game-timeren skal oxidere uvokset men ikke vokset kobber');
+      w.setBlock(6, 40, 5, 0);
+      game.tickCopper(1, () => 0.99);
+      assert(!w.copper.has('6,40,5'), 'fjernet kobber skal slettes fra registry');
+    } finally {
+      for (const k of keys) game[k] = saved[k];
+    }
+  });
+
+  test('Splash potions: item-mapping og brewing i begge rækkefølger', () => {
+    assert(SPLASH_POTION_ITEMS.length === 13 && SPLASH_POTION_ITEMS.every((id, i) => id === 369 + i),
+      '13 splash-items skal bruge ID 369–381');
+    for (const [baseRaw, splash] of Object.entries(SPLASH_POTION_BY_BASE)) {
+      const base = Number(baseRaw), baseDef = getItemDef(base), splashDef = getItemDef(splash);
+      assert(splashDef.stack === 1 && splashDef.icon === 'splash_potion' && splashDef.basePotion === base,
+        'forkert splash-registry: ' + splash);
+      assert(!splashDef.potion && JSON.stringify(splashDef.splashPotion) === JSON.stringify(baseDef.potion),
+        'splash må ikke drikkes og skal bevare base-effekten: ' + splash);
+      assert(splashPotionInfo(splash).baseId === base && brewedPotion(I.GUNPOWDER, base) === splash,
+        'gunpowder skal brygge matching splash: ' + base);
+    }
+    for (const [ingredient, from, to] of [
+      [I.REDSTONE_DUST, I.SPLASH_POTION_SWIFTNESS, I.SPLASH_POTION_SWIFTNESS_EXTENDED],
+      [I.REDSTONE_DUST, I.SPLASH_POTION_FIRE_RESISTANCE, I.SPLASH_POTION_FIRE_RESISTANCE_EXTENDED],
+      [I.REDSTONE_DUST, I.SPLASH_POTION_POISON, I.SPLASH_POTION_POISON_EXTENDED],
+      [I.REDSTONE_DUST, I.SPLASH_POTION_REGENERATION, I.SPLASH_POTION_REGENERATION_EXTENDED],
+      [I.GLOWSTONE_DUST, I.SPLASH_POTION_HEALING, I.SPLASH_POTION_HEALING_ENHANCED],
+      [I.GLOWSTONE_DUST, I.SPLASH_POTION_SWIFTNESS, I.SPLASH_POTION_SWIFTNESS_ENHANCED],
+      [I.GLOWSTONE_DUST, I.SPLASH_POTION_POISON, I.SPLASH_POTION_POISON_ENHANCED],
+      [I.GLOWSTONE_DUST, I.SPLASH_POTION_REGENERATION, I.SPLASH_POTION_REGENERATION_ENHANCED],
+    ]) assert(brewedPotion(ingredient, from) === to, 'modifier skal også virke efter gunpowder: ' + from);
+    assert(brewedPotion(I.REDSTONE_DUST, I.SPLASH_POTION_SWIFTNESS_EXTENDED) === null &&
+      brewedPotion(I.GLOWSTONE_DUST, I.SPLASH_POTION_SWIFTNESS_ENHANCED) === null,
+      'splash-modifiers må ikke kædes');
+    const st = createBrewingState();
+    st.slots[BREWING_SLOTS.INGREDIENT] = { id: I.GUNPOWDER, count: 2 };
+    st.slots[BREWING_SLOTS.FUEL] = { id: I.BLAZE_POWDER, count: 1 };
+    st.slots[2] = { id: I.POTION_HEALING, count: 1 };
+    st.slots[3] = { id: I.POTION_SWIFTNESS, count: 1 };
+    st.slots[4] = { id: I.POTION_POISON, count: 1 };
+    const result = tickBrewing(st, BREW_TIME);
+    assert(result.completed && st.slots[2].id === I.SPLASH_POTION_HEALING &&
+      st.slots[3].id === I.SPLASH_POTION_SWIFTNESS && st.slots[4].id === I.SPLASH_POTION_POISON,
+      'én gunpowder skal brygge alle gyldige flasker');
+    assert(st.slots[BREWING_SLOTS.INGREDIENT].count === 1 && st.fuel === 19,
+      'splash-brygning skal forbruge ingredient og fuel én gang');
+  });
+
+  test('Splash potions: afstand, direkte hit og effekt-skalering', () => {
+    assert(splashEffectScale(0) === 1 && splashEffectScale(2) === 0.5 && splashEffectScale(4) === 0 &&
+      splashEffectScale(20, true) === 1, 'splash-scale og direkte hit');
+    const box = { min: [0, 0, 0], max: [1, 2, 1] };
+    assert(distanceToAABB([0.5, 1, 0.5], box) === 0, 'punkt inde i AABB skal have afstand 0');
+    approx(distanceToAABB([5, 1, 0.5], box), 4, 1e-12, 'afstand skal måles til nærmeste AABB-punkt');
+    const speed = scaledSplashEffect({ effect: 'speed', duration: 180, amplifier: 1 }, 2);
+    assert(speed.duration === 90 && speed.amplifier === 1 && speed.effect === 'speed',
+      'continuous effect skal halve varigheden men bevare niveau');
+    assert(scaledSplashEffect({ effect: 'poison', duration: 2, amplifier: 0 }, 2) === null,
+      'continuous effect på 1 sekund eller mindre skal droppes');
+    approx(scaledSplashEffect({ instantHeal: 8 }, 2).instantHeal, 4, 1e-12, 'instant effect skal skaleres lineært');
+    assert(scaledSplashEffect({ instantHeal: 8 }, 4) === null &&
+      scaledSplashEffect({ instantHeal: 8 }, 20, true).instantHeal === 8,
+      'instant effect skal stoppe ved 4 blocks undtagen ved direkte hit');
+    assert(isUndeadMob('zombie') && isUndeadMob('skeleton') && isUndeadMob('zombified_piglin') && !isUndeadMob('pig'),
+      'undead-klassifikation');
+  });
+
+  test('Mob-effekter: speed, gift, regenerering, fire-resistance og save', () => {
+    const pig = new Mob('pig', 0, 40, 0);
+    const baseSpeed = pig.def.speed;
+    pig.applyEffect('speed', 10, 1);
+    approx(pig.moveSpeed(), baseSpeed * 1.4, 1e-12, 'Swiftness II skal øge mob-hastighed');
+    pig.tickEffects(1);
+    approx(pig.effects.get('speed').time, 9, 1e-12, 'mob-effekt skal tælle ned');
+    pig.applyEffect('speed', 30, 0);
+    assert(pig.effects.get('speed').time === 9 && pig.effects.get('speed').amplifier === 1,
+      'lavere amplifier må ikke nedgradere en aktiv effekt');
+    pig.applyEffect('poison', 10, 0);
+    pig.tickEffects(2);
+    assert(pig.health === 9, 'gift skal skade mob periodisk');
+    pig.effects.delete('poison');
+    pig.applyEffect('regeneration', 10, 0);
+    pig.tickEffects(3);
+    assert(pig.health === 10, 'regenerering skal helbrede mob periodisk');
+    pig.applyEffect('fire_resistance', 10, 0);
+    const beforeFire = pig.health;
+    pig.damage(5, { sfx: null }, null, 'fireball');
+    assert(pig.health === beforeFire, 'fire-resistance skal blokere ildskade');
+    pig.damage(2, { sfx: null }, null, 'player');
+    assert(pig.health === beforeFire - 2, 'fire-resistance må ikke blokere almindelig skade');
+    const restored = deserializeMob(JSON.parse(JSON.stringify(serializeMob(pig))));
+    assert(restored.hasEffect('speed') && restored.hasEffect('fire_resistance') &&
+      restored.effects.get('speed').amplifier === 1, 'mob-effekter skal overleve serialize/deserialize');
+    approx(restored.moveSpeed(), baseSpeed * 1.4, 1e-12, 'genindlæst speed-effekt skal virke');
+  });
+
+  test('Splash potions: kast, area-impact, undead og projektil-kollision', () => {
+    const keys = ['world', 'player', 'inventory', 'ui', 'sfx', 'renderer', 'projectiles', 'mobs', 'splashCooldown', 'elapsed'];
+    const saved = {}; for (const k of keys) saved[k] = game[k];
+    try {
+      const w = flatMobWorld(2032);
+      game.world = w;
+      game.player = new Player(w); game.player.mode = 'survival';
+      game.player.teleport(5.5, 40, 5.5); game.player.health = 10;
+      game.inventory = new Inventory('survival');
+      game.ui = { toastMsg() {}, refreshHotbar() {}, refreshHearts() {}, refreshEffects() {} };
+      game.sfx = { splash() {} }; game.renderer = null;
+      game.projectiles = []; game.mobs = { mobs: [] }; game.splashCooldown = 0; game.elapsed = 10;
+      game.player.applyEffect('speed', 20, 1);
+      game.player.applyEffect('speed', 30, 0);
+      assert(game.player.effects.get('speed').time === 20 && game.player.effects.get('speed').amplifier === 1,
+        'spillerens stærkere effekt må heller ikke nedgraderes');
+      game.player.effects.clear();
+      const held = { id: I.SPLASH_POTION_HEALING, count: 1 };
+      game.inventory.hotbar[0] = held;
+      assert(game.throwSplashPotion(held, getItemDef(held.id)), 'splash potion skal kunne kastes');
+      assert(game.projectiles.length === 1 && game.projectiles[0].kind === 'splash_potion' &&
+        game.projectiles[0].potion.instantHeal === 4, 'kast skal oprette splash-projektil med potion-data');
+      assert(game.inventory.hotbar[0] === null && game.inventory.countItem(I.GLASS_BOTTLE) === 0 && game.splashCooldown > 0,
+        'flasken skal forbruges uden glass-retur og starte cooldown');
+      assert(!game.throwSplashPotion(held, getItemDef(held.id)) && game.projectiles.length === 1,
+        'cooldown skal forhindre øjeblikkeligt dobbeltkast');
+      const impact = game.projectiles[0];
+      impact.pos = [5.5, 40, 5.5];
+      const pig = new Mob('pig', 5.5, 40, 5.5); pig.health = 5;
+      const zombie = new Mob('zombie', 5.5, 40, 5.5); zombie.health = 20;
+      const far = new Mob('pig', 20.5, 40, 20.5); far.health = 5;
+      game.mobs.mobs.push(pig, zombie, far);
+      const affected = game.splashPotionImpact(impact);
+      assert(affected === 3 && game.player.health === 14 && pig.health === 9 && zombie.health === 16 && far.health === 5,
+        'area-healing skal ramme spiller/living og skade undead men ikke fjerne mobs');
+      game.splashPotionImpact({ pos: [0, 40, 0], fromPlayer: true, potion: { effect: 'speed', duration: 180, amplifier: 0 } }, far);
+      assert(far.hasEffect('speed') && far.effects.get('speed').time === 180 && !game.player.hasEffect('speed'),
+        'direkte entity-hit skal give fuld effekt uanset afstand');
+      game.splashPotionImpact({ pos: [5.5, 40, 5.5], fromPlayer: true, potion: { effect: 'poison', duration: 45, amplifier: 0 } }, zombie);
+      assert(!zombie.hasEffect('poison') && pig.hasEffect('poison'), 'undead skal være immune over for splash poison');
+      const collisionTarget = new Mob('pig', 8.5, 40, 5.5);
+      game.mobs.mobs = [collisionTarget];
+      game.projectiles = [{
+        kind: 'splash_potion', fromPlayer: true, pos: [7.85, 40.5, 5.5], vel: [0, 0, 0], life: 5, damage: 0,
+        potion: { effect: 'speed', duration: 180, amplifier: 0 },
+      }];
+      game.updateProjectiles(0.01);
+      assert(game.projectiles.length === 0 && collisionTarget.hasEffect('speed') &&
+        collisionTarget.effects.get('speed').time === 180, 'splash-kollision skal bruge udvidet entity-hitbox');
+      game.player.health = 10;
+      w.setBlock(5, 41, 5, B.STONE);
+      game.projectiles = [{
+        kind: 'splash_potion', fromPlayer: true, pos: [5.5, 41.5, 5.5], vel: [0, 0, 0], life: 5, damage: 0,
+        potion: { instantHeal: 4 },
+      }];
+      game.updateProjectiles(0.1);
+      assert(game.projectiles.length === 0 && game.player.health === 14,
+        'projektil mod blok skal splashe og fjerne sig selv');
+    } finally {
+      for (const k of keys) game[k] = saved[k];
+    }
+  });
+
+  test('Water: flow-registry, mesh og eksisterende vand-forbrugere', () => {
+    const ids = [B.WATER, B.FALLING_WATER];
+    for (let level = 1; level <= 7; level++) ids.push(B[`FLOWING_WATER_${level}`], B[`FALLING_WATER_${level}`]);
+    assert(B.FLOWING_WATER_1 === 410 && B.FALLING_WATER_7 === 424 && ids.length === 16,
+      'flow skal bruge appended shared ID 410–424');
+    for (const id of ids) {
+      assert(isWaterBlock(id) && BLOCKS[id].liquid && BLOCKS[id].hardness === Infinity &&
+        BLOCKS[id].drop === 0 && !BLOCKS[id].targetable && tileIndex[BLOCKS[id].tiles.top] !== undefined && !ITEMS[id],
+      'ugyldig flow-blokdefinition: ' + id);
+      if (id !== B.WATER) assert(!BLOCKS[id].placeable && !CREATIVE_BLOCKS.includes(id),
+        'flow-tilstande må ikke være separate creative-items: ' + id);
+    }
+    assert(isWaterSource(B.WATER) && !isWaterSource(B.FLOWING_WATER_1) &&
+      isFallingWater(B.FALLING_WATER) && !isFallingWater(B.FLOWING_WATER_1) &&
+      waterLevel(B.FLOWING_WATER_7) === 7 && waterBlockId(0) === B.WATER &&
+      waterBlockId(0, true) === B.FALLING_WATER && waterBlockId(7) === B.FLOWING_WATER_7,
+    'flow-hjælpere skal bevare niveau, source og faldtilstand');
+    approx(waterSurfaceHeight(B.WATER), 1, 1e-12, 'source-højde');
+    approx(waterSurfaceHeight(B.FLOWING_WATER_1), 0.875, 1e-12, 'niveau 1-højde');
+    approx(waterSurfaceHeight(B.FLOWING_WATER_7), 0.125, 1e-12, 'niveau 7-højde');
+    approx(waterSurfaceHeight(B.FALLING_WATER), 1, 1e-12, 'faldende vand skal være fuldt');
+    const w = flatMobWorld(8250);
+    w.setBlockRaw(5, 40, 5, B.WATER);
+    w.setBlockRaw(6, 40, 5, B.FLOWING_WATER_1);
+    const mesh = generateMeshData(w, w.getChunk(0, 0), tileIndex);
+    const heights = [];
+    for (let i = 1; i < mesh.water.verts.length; i += VERTEX_FLOATS) heights.push(mesh.water.verts[i]);
+    assert(heights.includes(41) && heights.includes(40.875) && heights.every(Number.isFinite),
+      'mesh skal vise source og lavere flowing water uden interne fulde kuber');
+    assert(canFishAt(w, 6, 40, 5) && hasWaterNearby(w, 5, 39, 5) && sugarCaneHasWater(w, 5, 40, 5),
+      'fiskeri, farmland og sukkerrør skal genkende flowing water');
+    assert(boatSurface(w, [6.5, 40.2, 5.5]).inWater && waterFreezeReplacement(w, 6, 40, 5, 'snow') === null,
+      'både skal flyde på flow, mens kun source water kan fryse post-generation');
+    const p = new Player(w);
+    const input = { forward: false, back: false, left: false, right: false, jump: false, sneak: false, sprint: false };
+    p.teleport(6.5, 40.02, 5.5);
+    p.update(0.016, input);
+    assert(p.inWater && !p.headInWater, 'spilleren skal registrere flowing water ved fødderne');
+    w.setBlockRaw(6, 41, 5, B.FLOWING_WATER_2);
+    p.update(0.016, input);
+    assert(p.headInWater, 'spilleren skal registrere flowing water ved hovedet');
+  });
+
+  test('Water: horisontal spredning, rækkevidde, obstruction, save og udtørring', () => {
+    const w = flatMobWorld(8251);
+    w.setBlockRaw(5, 40, 6, B.STONE);
+    w.setBlock(5, 40, 5, B.WATER);
+    assert(tickWaterFlow(w, [5.5, 5.5]) === 3, 'kilden skal sprede sig til tre åbne naboer');
+    assert(w.getBlock(6, 40, 5) === B.FLOWING_WATER_1 && w.getBlock(4, 40, 5) === B.FLOWING_WATER_1 &&
+      w.getBlock(5, 40, 4) === B.FLOWING_WATER_1 && w.getBlock(5, 40, 6) === B.STONE &&
+      w.getBlock(5, 40, 7) === 0, 'første tick skal respektere solide blokke');
+    for (let i = 0; i < 14; i++) tickWaterFlow(w, [5.5, 5.5]);
+    assert(w.getBlock(12, 40, 5) === B.FLOWING_WATER_7 && w.getBlock(13, 40, 5) === 0,
+      'Overworld-flow skal nå niveau 7 på syv blokke og ikke længere');
+    for (let x = 6; x <= 12; x++) assert(w.water.get(World.posKey(x, 40, 5)) === w.getBlock(x, 40, 5),
+      'water-registry skal matche hvert flow-niveau');
+    const w2 = new World(w.seed);
+    w2.tileIndex = tileIndex;
+    w2.loadEdits(JSON.parse(JSON.stringify(w.serializeEdits())));
+    w2.ensureChunk(0, 0);
+    assert(w2.getBlock(12, 40, 5) === B.FLOWING_WATER_7 && w2.water.has(World.posKey(12, 40, 5)),
+      'flow-niveau skal overleve edits/save-reload som Uint16');
+    w.setBlock(5, 40, 5, 0);
+    for (let i = 0; i < 40; i++) tickWaterFlow(w, [5.5, 5.5]);
+    assert([...w.water.keys()].every(key => Number(key.split(',')[1]) < 40),
+      'alt flow over platformen skal forsvinde når kilden fjernes');
+  });
+
+  test('Water: nedadgående fald og spredning ved bunden uden nye sources', () => {
+    const w = flatMobWorld(8252);
+    for (let x = 0; x < 16; x++) for (let z = 0; z < 16; z++) {
+      w.setBlockRaw(x, 39, z, 0);
+      w.setBlockRaw(x, 38, z, B.STONE);
+    }
+    w.setBlock(5, 40, 5, B.WATER);
+    tickWaterFlow(w, [5.5, 5.5]);
+    assert(w.getBlock(5, 39, 5) === B.FALLING_WATER && isFallingWater(w.getBlock(5, 39, 5)) &&
+      waterLevel(w.getBlock(5, 39, 5)) === 0 && w.getBlock(5, 40, 5) === B.WATER,
+    'første tick skal skabe faldende vand under kilden');
+    tickWaterFlow(w, [5.5, 5.5]);
+    assert(w.getBlock(6, 39, 5) === B.FLOWING_WATER_1 && w.getBlock(6, 40, 5) === B.FLOWING_WATER_1,
+      'vand skal sprede horisontalt når faldet rammer fast bund');
+    for (let i = 0; i < 12; i++) tickWaterFlow(w, [5.5, 5.5]);
+    assert(w.getBlock(12, 39, 5) === B.FALLING_WATER_7 && w.getBlock(13, 39, 5) === 0 &&
+      w.getBlock(5, 39, 5) === B.FALLING_WATER, 'faldet skal bevare styrke og give syv bloks rækkevidde ved bunden');
+    w.setBlock(5, 40, 5, 0);
+    for (let i = 0; i < 40; i++) tickWaterFlow(w, [5.5, 5.5]);
+    assert([...w.water.keys()].every(key => Number(key.split(',')[1]) < 39),
+      'fald og bundflow skal også udtørre efter kilden fjernes');
+  });
+
+  test('Water: unloaded chunks blokerer flow og genoptager det ved load', () => {
+    const w = new World(8253);
+    w.tileIndex = tileIndex;
+    w.ensureChunk(0, 0);
+    for (let x = 0; x < 16; x++) for (let z = 0; z < 16; z++) {
+      w.setBlockRaw(x, 39, z, B.STONE);
+      for (let y = 40; y < WORLD_H; y++) w.setBlockRaw(x, y, z, 0);
+    }
+    w.setBlock(15, 40, 5, B.WATER);
+    for (let i = 0; i < 3; i++) tickWaterFlow(w, [15.5, 5.5]);
+    assert(w.getBlock(16, 40, 5) === 0 && !w.edits.has(World.key(1, 0)),
+      'unloaded space må ikke fortolkes som luft og redigeres');
+    w.ensureChunk(1, 0);
+    for (let x = 16; x < 32; x++) for (let z = 0; z < 16; z++) {
+      w.setBlockRaw(x, 39, z, B.STONE);
+      for (let y = 40; y < WORLD_H; y++) w.setBlockRaw(x, y, z, 0);
+    }
+    for (let i = 0; i < 3; i++) tickWaterFlow(w, [15.5, 5.5]);
+    assert(w.getBlock(16, 40, 5) === B.FLOWING_WATER_1 && w.water.has(World.posKey(16, 40, 5)),
+      'kantvand skal schedules igen når nabochunken indlæses');
+  });
+
+  test('Water: Game-timeren kører flow på det faktiske update-interval', () => {
+    const keys = ['world', 'player', 'waterTimer'];
+    const saved = {}; for (const k of keys) saved[k] = game[k];
+    try {
+      const w = flatMobWorld(8254), p = new Player(w);
+      p.teleport(5.5, 40.02, 5.5);
+      game.world = w; game.player = p; game.waterTimer = 0;
+      w.setBlock(5, 40, 5, B.WATER);
+      assert(game.tickWater(WATER_TICK_INTERVAL / 2) === 0 && w.getBlock(6, 40, 5) === 0,
+        'flow må ikke køre før 0,25 sekunder');
+      assert(game.tickWater(WATER_TICK_INTERVAL / 2) > 0 && w.getBlock(6, 40, 5) === B.FLOWING_WATER_1,
+        'Game.tickWater skal sprede kilden på intervallet');
+    } finally { for (const k of keys) game[k] = saved[k]; }
+  });
+
+  test('Water: chunk-unload og reload bevarer flow-ID og registre', () => {
+    const w = flatMobWorld(8255), key = World.posKey(6, 40, 5);
+    w.setBlock(6, 40, 5, B.FLOWING_WATER_3);
+    assert(w.water.get(key) === B.FLOWING_WATER_3 && w.waterUpdates.has(key), 'flow skal registreres og schedules');
+    w.update(1000, 1000, 0, 0, 0.016);
+    assert(!w.chunks.has(World.key(0, 0)) && !w.water.has(key) && !w.waterUpdates.has(key),
+      'unload skal rydde både water-registry og aktiv kø');
+    w.ensureChunk(0, 0);
+    assert(w.getBlock(6, 40, 5) === B.FLOWING_WATER_3 && w.water.get(key) === B.FLOWING_WATER_3 &&
+      w.waterUpdates.has(key), 'reload skal genopbygge flow fra edits og genstarte dets tick');
   });
 
   return results;

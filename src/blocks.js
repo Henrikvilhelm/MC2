@@ -22,6 +22,11 @@ export const B = {
   PURPUR_BLOCK: 83, PRISMARINE: 84, SEA_LANTERN: 85, BOOKSHELF: 86,
   BONE_BLOCK: 87, HAY_BALE: 88, SLIME_BLOCK: 89, HONEY_BLOCK: 90,
   NOTE_BLOCK: 91, MAGMA_BLOCK: 92, BEE_NEST: 93, BEE_NEST_EMPTY: 94,
+  PODZOL: 147, MYCELIUM: 148,
+  JUNGLE_LOG: 149, JUNGLE_LEAVES: 150, SPRUCE_LOG: 151, SPRUCE_LEAVES: 152,
+  ACACIA_LOG: 153, ACACIA_LEAVES: 154, SWAMP_LOG: 155, SWAMP_LEAVES: 156,
+  ORANGE_TERRACOTTA: 157, RED_TERRACOTTA: 158, YELLOW_TERRACOTTA: 159,
+  MOSSY_COBBLE: 160, COARSE_DIRT: 161,
   // Fælles blok/item-namespace: publicerede items slutter ved 195.
   // Nye blokke starter derfor ved 196; getItemDef slår registry op før ID-interval.
   FARMLAND: 196, FARMLAND_WET: 197,
@@ -37,6 +42,28 @@ export const B = {
   COMPARATOR: 240, COMPARATOR_SUB: 241, OBSERVER: 242, OBSERVER_ON: 243,
   PISTON: 244, STICKY_PISTON: 245, PISTON_HEAD: 246,
   END_PORTAL_FRAME: 247, END_PORTAL_FRAME_FILLED: 248, END_CRYSTAL: 249,
+  BEETROOT_CROP_0: 293, BEETROOT_CROP_1: 294, BEETROOT_CROP_2: 295, BEETROOT_CROP_3: 296,
+  NETHER_WART_CROP_0: 297, NETHER_WART_CROP_1: 298, NETHER_WART_CROP_2: 299,
+  MELON_STEM_CROP_0: 300, MELON_STEM_CROP_1: 301, MELON_STEM_CROP_2: 302, MELON_STEM_CROP_3: 303,
+  MELON_STEM_CROP_4: 304, MELON_STEM_CROP_5: 305, MELON_STEM_CROP_6: 306, MELON_STEM_CROP_7: 307,
+  PUMPKIN_STEM_CROP_0: 308, PUMPKIN_STEM_CROP_1: 309, PUMPKIN_STEM_CROP_2: 310, PUMPKIN_STEM_CROP_3: 311,
+  PUMPKIN_STEM_CROP_4: 312, PUMPKIN_STEM_CROP_5: 313, PUMPKIN_STEM_CROP_6: 314, PUMPKIN_STEM_CROP_7: 315,
+  PUMPKIN: 316,
+  EMERALD_ORE: 250, EMERALD_BLOCK: 251,
+  FARMLAND_MOISTURE_1: 351, FARMLAND_MOISTURE_2: 352, FARMLAND_MOISTURE_3: 353,
+  FARMLAND_MOISTURE_4: 354, FARMLAND_MOISTURE_5: 355, FARMLAND_MOISTURE_6: 356,
+  COPPER_ORE: 357, DEEPSLATE_COPPER_ORE: 358, COPPER_BLOCK: 359,
+  EXPOSED_COPPER: 360, WEATHERED_COPPER: 361, OXIDIZED_COPPER: 362,
+  WAXED_COPPER_BLOCK: 363, WAXED_EXPOSED_COPPER: 364,
+  WAXED_WEATHERED_COPPER: 365, WAXED_OXIDIZED_COPPER: 366,
+  ANCIENT_DEBRIS: 387, NETHERITE_BLOCK: 390, SMITHING_TABLE: 391,
+  ICE: 402, PACKED_ICE: 403, BLUE_ICE: 404,
+  RAIL_X: 406, RAIL_Z: 407, FROSTED_ICE: 409,
+  FLOWING_WATER_1: 410, FLOWING_WATER_2: 411, FLOWING_WATER_3: 412,
+  FLOWING_WATER_4: 413, FLOWING_WATER_5: 414, FLOWING_WATER_6: 415,
+  FLOWING_WATER_7: 416, FALLING_WATER: 417, FALLING_WATER_1: 418,
+  FALLING_WATER_2: 419, FALLING_WATER_3: 420, FALLING_WATER_4: 421,
+  FALLING_WATER_5: 422, FALLING_WATER_6: 423, FALLING_WATER_7: 424,
 };
 
 // solid: kollision · opaque: culler nabo-flader & blokerer lys · liquid: væske-pass
@@ -71,11 +98,20 @@ def(B.STONE, 'Sten', { tiles: { top: 'stone' }, hardness: 2.2, drop: B.COBBLE, t
 def(B.COBBLE, 'Brosten', { tiles: { top: 'cobblestone' }, hardness: 2.2, toolKind: 'pickaxe', toolRequired: 'pickaxe' });
 def(B.SAND, 'Sand', { tiles: { top: 'sand' }, hardness: 0.5, toolKind: 'shovel' });
 def(B.LOG, 'Eg træstamme', { tiles: { top: 'log_top', side: 'log_side', bottom: 'log_top' }, hardness: 1.8, toolKind: 'axe' });
-def(B.LEAVES, 'Blade', { tiles: { top: 'leaves' }, hardness: 0.25, drop: 0, opaque: false, lightAtten: 2, dropAlt: { id: 134, chance: 0.08 }, dropAlts: [{ id: 137, chance: 0.12 }] });
-def(B.WATER, 'Vand', {
-  tiles: { top: 'water' }, solid: false, opaque: false, aoSolid: false, liquid: true, pass: 'water',
-  lightAtten: 3, hardness: Infinity, drop: 0, targetable: false,
-});
+def(B.LEAVES, 'Blade', { tiles: { top: 'leaves' }, hardness: 0.25, drop: 0, opaque: false, lightAtten: 2, leaves: true, dropAlt: { id: 134, chance: 0.08 }, dropAlts: [{ id: 137, chance: 0.12 }] });
+function defWater(id, name, level, falling = false, source = false) {
+  def(id, name, {
+    tiles: { top: 'water' }, solid: false, opaque: false, aoSolid: false, liquid: true, pass: 'water',
+    renderType: 'water', lightAtten: 3, hardness: Infinity, drop: 0, targetable: false, placeable: source,
+    water: true, waterLevel: level, waterFalling: falling, waterSource: source,
+  });
+}
+defWater(B.WATER, 'Vand', 0, false, true);
+for (let level = 1; level <= 7; level++) {
+  defWater(B[`FLOWING_WATER_${level}`], `Flydende vand (${level})`, level);
+  defWater(B[`FALLING_WATER_${level}`], `Faldende vand (${level})`, level, true);
+}
+defWater(B.FALLING_WATER, 'Faldende vand', 0, true);
 def(B.PLANKS, 'Planker', { tiles: { top: 'planks' }, hardness: 1.8, toolKind: 'axe' });
 def(B.COAL_ORE, 'Kulmalm', { tiles: { top: 'coal_ore' }, hardness: 3, drop: 101, toolKind: 'pickaxe', toolRequired: 'pickaxe' });
 def(B.IRON_ORE, 'Jernmalm', { tiles: { top: 'iron_ore' }, hardness: 3, drop: B.IRON_ORE, toolKind: 'pickaxe', toolRequired: 'pickaxe', toolTier: 'stone' });
@@ -89,7 +125,7 @@ def(B.GLASS, 'Glas', { tiles: { top: 'glass' }, hardness: 0.4, opaque: false, li
 def(B.BRICKS, 'Mursten', { tiles: { top: 'bricks' }, hardness: 2.5, toolKind: 'pickaxe', toolRequired: 'pickaxe' });
 def(B.SANDSTONE, 'Sandsten', { tiles: { top: 'sandstone_top', side: 'sandstone_side', bottom: 'sandstone_top' }, hardness: 2, toolKind: 'pickaxe', toolRequired: 'pickaxe' });
 def(B.GRAVEL, 'Grus', { tiles: { top: 'gravel' }, hardness: 0.6, toolKind: 'shovel', dropAlt: { id: 105, chance: 0.5 } });
-def(B.GLOWSTONE, 'Glowstone', { tiles: { top: 'glowstone' }, hardness: 0.5, emissive: true, lightEmit: 15, toolKind: 'pickaxe' });
+def(B.GLOWSTONE, 'Glowstone', { tiles: { top: 'glowstone' }, hardness: 0.5, emissive: true, lightEmit: 15, toolKind: 'pickaxe', drop: 326, dropCount: 4 });
 
 // ---- Crafting & items-blokke ----
 def(B.CRAFTING_TABLE, 'Crafting-bord', {
@@ -313,33 +349,108 @@ def(B.BEE_NEST_EMPTY, 'Bistade (tom)', {
   hardness: 0.6, toolKind: 'axe', interactive: 'bee_nest_empty', drop: B.BEE_NEST, placeable: false,
 });
 
-// ---- Landbrug (ID 196-221) ----
-// Farmland er en fuld kollisionsblok i MC2; våd/tør tilstand er separate ID'er,
+def(B.PODZOL, 'Podzol', { tiles: { top: 'podzol_top', side: 'podzol_side', bottom: 'dirt' }, hardness: 0.5, toolKind: 'shovel', drop: B.DIRT });
+def(B.MYCELIUM, 'Mycelium', { tiles: { top: 'mycelium_top', side: 'mycelium_side', bottom: 'dirt' }, hardness: 0.5, toolKind: 'shovel', drop: B.DIRT });
+def(B.COARSE_DIRT, 'Grov jord', { tiles: { top: 'coarse_dirt' }, hardness: 0.5, toolKind: 'shovel' });
+def(B.MOSSY_COBBLE, 'Mosset brosten', { tiles: { top: 'mossy_cobble' }, hardness: 2.2, toolKind: 'pickaxe', toolRequired: 'pickaxe' });
+for (const [key, name] of [['JUNGLE', 'Jungle'], ['SPRUCE', 'Gran'], ['ACACIA', 'Akacie'], ['SWAMP', 'Sumpe']]) {
+  const log = B[`${key}_LOG`], leaves = B[`${key}_LEAVES`], tile = key.toLowerCase();
+  def(log, `${name}-stamme`, {
+    tiles: { top: `${tile}_log_top`, side: `${tile}_log_side`, bottom: `${tile}_log_top` },
+    hardness: 1.8, toolKind: 'axe',
+  });
+  def(leaves, `${name}-blade`, {
+    tiles: { top: `${tile}_leaves` }, hardness: 0.25, drop: 0, opaque: false,
+    lightAtten: 2, leaves: true, dropAlt: { id: 100, chance: 0.02 },
+  });
+}
+for (const [key, name, tile] of [['ORANGE', 'Orange', 'orange_terracotta'], ['RED', 'Rød', 'red_terracotta'], ['YELLOW', 'Gul', 'yellow_terracotta']]) {
+  def(B[`${key}_TERRACOTTA`], `${name} terracotta`, {
+    tiles: { top: tile }, hardness: 2.5, toolKind: 'pickaxe', toolRequired: 'pickaxe',
+  });
+}
+export const BIOME_BLOCK_IDS = [
+  B.PODZOL, B.MYCELIUM, B.COARSE_DIRT, B.MOSSY_COBBLE,
+  B.JUNGLE_LOG, B.JUNGLE_LEAVES, B.SPRUCE_LOG, B.SPRUCE_LEAVES,
+  B.ACACIA_LOG, B.ACACIA_LEAVES, B.SWAMP_LOG, B.SWAMP_LEAVES,
+  B.ORANGE_TERRACOTTA, B.RED_TERRACOTTA, B.YELLOW_TERRACOTTA,
+];
+
+// ---- Landbrug (ID 196-221 samt fugtighed 351-356) ----
+// Farmland er en fuld kollisionsblok i MC2; fugtighed 0–7 er separate ID'er,
 // så både hydration og crop-stadier overlever almindelig save/load af edits.
 def(B.FARMLAND, 'Agerjord', {
   tiles: { top: 'farmland', side: 'dirt', bottom: 'dirt' },
-  hardness: 0.6, toolKind: 'shovel', drop: B.DIRT, farmland: true,
+  hardness: 0.6, toolKind: 'shovel', drop: B.DIRT, farmland: true, moisture: 0,
 });
 def(B.FARMLAND_WET, 'Agerjord (våd)', {
   tiles: { top: 'farmland_wet', side: 'dirt', bottom: 'dirt' },
-  hardness: 0.6, toolKind: 'shovel', drop: B.DIRT, farmland: true, placeable: false,
+  hardness: 0.6, toolKind: 'shovel', drop: B.DIRT, farmland: true, placeable: false, moisture: 7,
 });
+for (let level = 1; level <= 6; level++) {
+  def(B[`FARMLAND_MOISTURE_${level}`], `Agerjord (fugtighed ${level})`, {
+    tiles: { top: 'farmland', side: 'dirt', bottom: 'dirt' },
+    hardness: 0.6, toolKind: 'shovel', drop: B.DIRT, farmland: true, placeable: false, moisture: level,
+  });
+}
 
 const CROP_BLOCK_TYPES = [
-  ['WHEAT', 'wheat', 'Hvede'],
-  ['CARROT', 'carrot', 'Gulerod'],
-  ['POTATO', 'potato', 'Kartoffel'],
+  ['WHEAT', 'wheat', 'Hvede', 8],
+  ['CARROT', 'carrot', 'Gulerod', 8],
+  ['POTATO', 'potato', 'Kartoffel', 8],
+  ['BEETROOT', 'beetroot', 'Rødbede', 4],
+  ['MELON_STEM', 'melon_stem', 'Melonstængel', 8],
+  ['PUMPKIN_STEM', 'pumpkin_stem', 'Græskarstængel', 8],
 ];
-for (const [key, type, name] of CROP_BLOCK_TYPES) {
-  for (let stage = 0; stage < 8; stage++) {
+for (const [key, type, name, stages] of CROP_BLOCK_TYPES) {
+  for (let stage = 0; stage < stages; stage++) {
     const id = B[`${key}_CROP_${stage}`];
-    def(id, `${name} (${stage === 7 ? 'moden' : 'vækst ' + stage})`, {
+    def(id, `${name} (${stage === stages - 1 ? 'moden' : 'vækst ' + stage})`, {
       tiles: { top: `${type}_crop_${stage}` },
       solid: false, opaque: false, aoSolid: false, renderType: 'crop',
       hardness: 0.1, drop: 0, needsSupport: true, placeable: false,
-      cropType: type, cropStage: stage, cropHeight: 0.3 + stage * 0.1,
+      cropType: type, cropStage: stage, cropHeight: 0.3 + stage * (0.7 / (stages - 1)),
     });
   }
+}
+for (let stage = 0; stage < 3; stage++) {
+  def(B[`NETHER_WART_CROP_${stage}`], `Nether vorte (vækst ${stage})`, {
+    tiles: { top: `nether_wart_crop_${stage}` }, solid: false, opaque: false, aoSolid: false,
+    renderType: 'crop', hardness: 0.1, drop: 0, needsSupport: true, placeable: false,
+    cropType: 'nether_wart', cropStage: stage, cropHeight: 0.3 + stage * 0.3,
+  });
+}
+def(B.PUMPKIN, 'Græskar', {
+  tiles: { top: 'pumpkin_top', side: 'pumpkin_side', bottom: 'pumpkin_top' },
+  hardness: 1, toolKind: 'axe',
+});
+def(B.EMERALD_ORE, 'Smaragdmalm', {
+  tiles: { top: 'emerald_ore' }, hardness: 3, toolKind: 'pickaxe', toolRequired: 'pickaxe', toolTier: 'iron', drop: 345,
+});
+def(B.EMERALD_BLOCK, 'Smaragdblok', {
+  tiles: { top: 'emerald_block' }, hardness: 5, toolKind: 'pickaxe', toolRequired: 'pickaxe',
+});
+def(B.COPPER_ORE, 'Kobbermalm', {
+  tiles: { top: 'copper_ore' }, hardness: 3, toolKind: 'pickaxe', toolRequired: 'pickaxe', toolTier: 'stone',
+  drop: 367, dropMin: 2, dropMax: 5,
+});
+def(B.DEEPSLATE_COPPER_ORE, 'Dyb skifer-kobbermalm', {
+  tiles: { top: 'deepslate_copper_ore' }, hardness: 4.5, toolKind: 'pickaxe', toolRequired: 'pickaxe', toolTier: 'stone',
+  drop: 367, dropMin: 2, dropMax: 5,
+});
+for (const [id, name, tile] of [
+  [B.COPPER_BLOCK, 'Kobberblok', 'copper_block'],
+  [B.EXPOSED_COPPER, 'Eksponeret kobber', 'exposed_copper'],
+  [B.WEATHERED_COPPER, 'Forvitret kobber', 'weathered_copper'],
+  [B.OXIDIZED_COPPER, 'Oxideret kobber', 'oxidized_copper'],
+  [B.WAXED_COPPER_BLOCK, 'Vokset kobberblok', 'copper_block'],
+  [B.WAXED_EXPOSED_COPPER, 'Vokset eksponeret kobber', 'exposed_copper'],
+  [B.WAXED_WEATHERED_COPPER, 'Vokset forvitret kobber', 'weathered_copper'],
+  [B.WAXED_OXIDIZED_COPPER, 'Vokset oxideret kobber', 'oxidized_copper'],
+]) {
+  def(id, name, {
+    tiles: { top: tile }, hardness: 3, toolKind: 'pickaxe', toolRequired: 'pickaxe', toolTier: 'stone',
+  });
 }
 
 // ---- Brygning og ingredienser (ID 231-234) ----
@@ -355,10 +466,11 @@ def(B.MELON, 'Melon', {
   tiles: { top: 'melon_top', side: 'melon_side', bottom: 'melon_top' },
   hardness: 1, toolKind: 'axe', drop: 267, dropMin: 3, dropMax: 7, // melon slices
 });
-def(B.NETHER_WART, 'Nether vorte', {
+def(B.NETHER_WART, 'Nether vorte (moden)', {
   tiles: { top: 'nether_wart' }, solid: false, opaque: false, aoSolid: false,
-  renderType: 'cross', hardness: 0.1, needsSupport: true, placeable: false,
-  drop: 259, dropMin: 1, dropMax: 4, // nether wart item
+  renderType: 'crop', hardness: 0.1, needsSupport: true, placeable: false,
+  cropType: 'nether_wart', cropStage: 3, cropHeight: 1,
+  drop: 259, dropMin: 1, dropMax: 4,
 });
 
 // ---- Enchanting, anvil og lapis (ID 235-239) ----
@@ -438,10 +550,48 @@ export function observerId(on) { return on ? B.OBSERVER_ON : B.OBSERVER; }
 export const MAX_BLOCK_ID = BLOCKS.length - 1;
 
 // Alle blokke der kan ligge i kreativ-inventory
+def(B.ANCIENT_DEBRIS, 'Ancient debris', {
+  tiles: { top: 'ancient_debris' }, hardness: 30, toolKind: 'pickaxe', toolRequired: 'pickaxe',
+  toolTier: 'diamond', drop: B.ANCIENT_DEBRIS, blastResistance: 1200,
+});
+def(B.NETHERITE_BLOCK, 'Netherite-blok', {
+  tiles: { top: 'netherite_block' }, hardness: 50, toolKind: 'pickaxe', toolRequired: 'pickaxe',
+  toolTier: 'diamond', blastResistance: 1200,
+});
+def(B.SMITHING_TABLE, 'Smithing table', {
+  tiles: { top: 'smithing_table_top', side: 'smithing_table_side', bottom: 'planks' },
+  hardness: 2.5, toolKind: 'axe', interactive: 'smithing',
+});
+def(B.ICE, 'Is', {
+  tiles: { top: 'ice' }, hardness: 0.5, toolKind: 'pickaxe', blastResistance: 0.5,
+  opaque: false, aoSolid: false, transparent: true, pass: 'glass', lightAtten: 1,
+});
+def(B.PACKED_ICE, 'Packed is', {
+  tiles: { top: 'packed_ice' }, hardness: 0.5, toolKind: 'pickaxe', blastResistance: 0.5,
+});
+def(B.BLUE_ICE, 'Blå is', {
+  tiles: { top: 'blue_ice' }, hardness: 2.8, toolKind: 'pickaxe', blastResistance: 2.8,
+});
+def(B.FROSTED_ICE, 'Frosted ice', {
+  tiles: { top: 'frosted_ice' }, hardness: 0.5, blastResistance: 0.5, drop: 0, placeable: false,
+  opaque: false, aoSolid: false, transparent: true, pass: 'glass', lightAtten: 1,
+});
+def(B.RAIL_X, 'Skinne X', {
+  tiles: { top: 'iron_block' }, hardness: 0.7, toolKind: 'pickaxe', solid: false,
+  opaque: false, aoSolid: false, renderType: 'rail', needsSupport: true,
+});
+def(B.RAIL_Z, 'Skinne Z', {
+  tiles: { top: 'iron_block' }, hardness: 0.7, toolKind: 'pickaxe', solid: false,
+  opaque: false, aoSolid: false, renderType: 'rail', needsSupport: true,
+});
+
 export const CREATIVE_BLOCKS = [
   B.GRASS, B.DIRT, B.STONE, B.COBBLE, B.SAND, B.SANDSTONE, B.GRAVEL, B.LOG, B.PLANKS,
   B.LEAVES, B.GLASS, B.BRICKS, B.SNOW, B.SNOW_GRASS, B.CACTUS, B.GLOWSTONE,
-  B.COAL_ORE, B.IRON_ORE, B.GOLD_ORE, B.DIAMOND_ORE, B.REDSTONE_ORE, B.BEDROCK,
+  B.COAL_ORE, B.IRON_ORE, B.GOLD_ORE, B.DIAMOND_ORE, B.EMERALD_ORE, B.EMERALD_BLOCK,
+  B.COPPER_ORE, B.DEEPSLATE_COPPER_ORE, B.COPPER_BLOCK, B.EXPOSED_COPPER, B.WEATHERED_COPPER, B.OXIDIZED_COPPER,
+  B.WAXED_COPPER_BLOCK, B.WAXED_EXPOSED_COPPER, B.WAXED_WEATHERED_COPPER, B.WAXED_OXIDIZED_COPPER,
+  B.REDSTONE_ORE, B.BEDROCK,
   B.CRAFTING_TABLE, B.TORCH, B.REDSTONE_TORCH_ON, B.LEVER_OFF, B.BUTTON,
   B.REDSTONE_LAMP, B.REDSTONE_BLOCK, B.OBSIDIAN, B.NETHERRACK, B.SOUL_SAND,
   B.LAVA, B.WATER, B.END_STONE, B.DRAGON_EGG, B.FURNACE, B.DOOR_CLOSED, B.TNT,
@@ -451,10 +601,13 @@ export const CREATIVE_BLOCKS = [
   B.CLAY, B.TERRACOTTA, B.CONCRETE, B.QUARTZ_ORE, B.QUARTZ_BLOCK, B.NETHER_BRICKS,
   B.RED_NETHER_BRICKS, B.PURPUR_BLOCK, B.PRISMARINE, B.SEA_LANTERN, B.BOOKSHELF,
   B.BONE_BLOCK, B.HAY_BALE, B.SLIME_BLOCK, B.HONEY_BLOCK, B.NOTE_BLOCK, B.MAGMA_BLOCK, B.BEE_NEST,
-  B.FARMLAND, B.BREWING_STAND, B.SUGAR_CANE, B.MELON,
+  B.FARMLAND, B.BREWING_STAND, B.SUGAR_CANE, B.MELON, B.PUMPKIN,
   B.ENCHANTING_TABLE, B.ANVIL, B.LAPIS_ORE, B.LAPIS_BLOCK, B.IRON_BLOCK,
   B.COMPARATOR, B.OBSERVER, B.PISTON, B.STICKY_PISTON,
-  B.END_PORTAL_FRAME, B.END_CRYSTAL,
+  B.END_PORTAL_FRAME, B.END_CRYSTAL, ...BIOME_BLOCK_IDS,
+  B.ANCIENT_DEBRIS, B.NETHERITE_BLOCK, B.SMITHING_TABLE,
+  B.ICE, B.PACKED_ICE, B.BLUE_ICE,
+  B.RAIL_X, B.RAIL_Z,
 ];
 
 // Redstone-komponenter (registreres i world.redstoneComponents)
@@ -467,6 +620,19 @@ export const REDSTONE_IDS = new Set([
   B.CRAFTER, B.COMPARATOR, B.COMPARATOR_SUB, B.OBSERVER, B.OBSERVER_ON,
   B.PISTON, B.STICKY_PISTON, B.DOOR_CLOSED, B.DOOR_OPEN, B.TNT, B.TNT_LIT,
 ]);
+
+export function isWaterBlock(id) { return !!BLOCKS[id]?.water; }
+export function waterLevel(id) { return isWaterBlock(id) ? BLOCKS[id].waterLevel : -1; }
+export function isFallingWater(id) { return isWaterBlock(id) && BLOCKS[id].waterFalling; }
+export function isWaterSource(id) { return isWaterBlock(id) && BLOCKS[id].waterSource; }
+export function waterBlockId(level, falling = false) {
+  const value = Math.max(0, Math.min(7, Math.floor(Number.isFinite(level) ? level : 0)));
+  if (falling) return value === 0 ? B.FALLING_WATER : B[`FALLING_WATER_${value}`];
+  return value === 0 ? B.WATER : B[`FLOWING_WATER_${value}`];
+}
+export function waterSurfaceHeight(id) {
+  return isWaterBlock(id) && !isFallingWater(id) ? 1 - waterLevel(id) / 8 : isWaterBlock(id) ? 1 : 0;
+}
 
 export function isOpaque(id) { return id !== 0 && BLOCKS[id].opaque; }
 export function isSolid(id) { return id !== 0 && BLOCKS[id].solid; }

@@ -1,12 +1,12 @@
 // textures.js — alle teksturer genereres procedurelt på canvas (16x16 px, Minecraft-stil).
-// Ingen eksterne billedfiler. Bygger én atlas (256x256, 16x16 tiles) + separate tile-canvas
+// Ingen eksterne billedfiler. Bygger én atlas (512x512, 32x32 tiles) + separate tile-canvas
 // til inventory-ikoner.
 
 import { makeRNG } from './noise.js';
 
 export const TILE = 16;
-export const ATLAS_COLS = 16;
-export const ATLAS_SIZE = 256;
+export const ATLAS_COLS = 32;
+export const ATLAS_SIZE = 512;
 
 // Lille male-DSL på et 16x16 pixelbuffer
 class P {
@@ -420,6 +420,26 @@ const PAINTERS = {
       for (let y = 0; y < h; y++) p.set(x, y, [240 + Math.floor(p.rng() * 15), 246, 250, 255]);
     }
   },
+  ice: (p) => {
+    p.fill(C(160, 190, 255, 150)); p.vary(0.04);
+    p.rect(1, 3, 11, 3, C(205, 225, 255, 170)); p.rect(5, 9, 14, 10, C(125, 160, 235, 160));
+    p.rect(2, 12, 3, 14, C(225, 240, 255, 180)); p.speckle(null, 10, [C(190, 215, 255, 150)]);
+  },
+  frosted_ice: (p) => {
+    p.fill(C(155, 185, 245, 165)); p.vary(0.05);
+    p.rect(2, 2, 4, 5, C(215, 235, 255, 190)); p.rect(10, 7, 13, 11, C(195, 225, 255, 185));
+    p.rect(5, 12, 7, 14, C(125, 165, 230, 175)); p.speckle(null, 22, [C(225, 240, 255, 180), C(135, 175, 235, 170)]);
+  },
+  packed_ice: (p) => {
+    p.fill(C(145, 175, 235)); p.vary(0.06);
+    p.rect(0, 2, 15, 3, C(175, 200, 245)); p.rect(3, 7, 12, 8, C(115, 150, 215));
+    p.rect(7, 0, 8, 6, C(190, 215, 250)); p.speckle(null, 18, [C(160, 190, 240), C(125, 160, 220)]);
+  },
+  blue_ice: (p) => {
+    p.fill(C(105, 155, 225)); p.vary(0.07);
+    p.rect(1, 1, 13, 3, C(145, 190, 245)); p.rect(4, 6, 15, 7, C(75, 125, 205));
+    p.rect(0, 11, 9, 12, C(130, 175, 235)); p.speckle(null, 20, [C(120, 170, 235), C(85, 135, 210)]);
+  },
   cactus_side: (p) => {
     p.fill(C(46, 120, 46)); p.vary(0.08);
     p.rect(0, 0, 1, 15, C(30, 90, 30)); p.rect(14, 0, 15, 15, C(30, 90, 30));
@@ -455,6 +475,34 @@ const PAINTERS = {
     p.fill(C(240, 200, 110)); p.vary(0.1);
     p.speckle(null, 40, [C(255, 230, 150), C(214, 160, 70), C(255, 240, 190)]);
     p.blob(4, 4, 2, C(255, 240, 180)); p.blob(11, 10, 2.5, C(255, 236, 160));
+  },
+  splash_potion: (p) => {
+    p.fill(C(91, 48, 130)); p.vary(0.08);
+    p.speckle(null, 28, [C(216, 90, 255), C(125, 240, 160), C(240, 180, 255)]);
+    p.rect(2, 2, 13, 3, C(220, 210, 235)); p.rect(2, 12, 13, 13, C(160, 130, 190));
+  },
+  xp_orb: (p) => {
+    p.fill(C(110, 220, 80)); p.vary(0.08);
+    p.speckle(null, 30, [C(220, 255, 100), C(80, 180, 60), C(255, 240, 130)]);
+    p.blob(7, 7, 3, C(230, 255, 140));
+  },
+  ancient_debris: (p) => {
+    p.fill(C(74, 60, 52)); p.vary(0.12);
+    p.speckle(null, 24, [C(45, 38, 35), C(110, 91, 76), C(85, 70, 62)]);
+    p.rect(1, 3, 14, 3, C(125, 105, 88)); p.rect(4, 10, 11, 3, C(105, 85, 70));
+  },
+  netherite_block: (p) => {
+    p.fill(C(65, 52, 62)); p.vary(0.08);
+    p.speckle(null, 22, [C(42, 34, 43), C(95, 78, 90), C(120, 105, 115)]);
+    p.rect(0, 0, 16, 2, C(115, 98, 110)); p.rect(0, 14, 16, 2, C(40, 32, 40));
+  },
+  smithing_table_top: (p) => {
+    PAINTERS.planks(p); p.rect(2, 2, 12, 3, C(65, 52, 62));
+    p.rect(4, 7, 8, 2, C(130, 120, 115)); p.rect(7, 6, 2, 7, C(75, 65, 70));
+  },
+  smithing_table_side: (p) => {
+    PAINTERS.planks(p); p.rect(1, 2, 3, 12, C(65, 52, 62)); p.rect(12, 2, 3, 12, C(65, 52, 62));
+    p.rect(5, 4, 2, 8, C(160, 155, 150)); p.rect(9, 3, 2, 9, C(120, 115, 110));
   },
   // Crack-stadier til at vise ødelæggelses-fremskridt (gennemsigtig baggrund)
   crack0: (p) => crackStage(p, 0.25),
@@ -926,6 +974,22 @@ const PAINTERS = {
   lapis_ore: (p) => { PAINTERS.stone(p); oreBlobs(p, C(38, 78, 190), 7); oreBlobs(p, C(70, 120, 240), 3); },
   lapis_block: noiseTile([38, 72, 170], [[50, 90, 205], [28, 54, 135], [75, 120, 230]], 0.08, 32),
   iron_block: noiseTile([190, 190, 190], [[215, 215, 215], [160, 160, 165], [235, 235, 235]], 0.05, 20),
+  copper_ore: (p) => {
+    PAINTERS.stone(p); oreBlobs(p, C(190, 105, 66), 6); oreBlobs(p, C(230, 145, 95), 3);
+  },
+  deepslate_copper_ore: (p) => {
+    PAINTERS.deepslate(p); oreBlobs(p, C(190, 105, 66), 6); oreBlobs(p, C(230, 145, 95), 3);
+  },
+  copper_block: noiseTile([184, 104, 66], [[205, 125, 82], [155, 82, 52], [225, 145, 96]], 0.06, 34),
+  exposed_copper: (p) => {
+    PAINTERS.copper_block(p); p.speckle(null, 20, [C(77, 145, 125), C(96, 155, 132)]);
+  },
+  weathered_copper: (p) => {
+    p.fill(C(91, 145, 120)); p.vary(0.07); p.speckle(null, 24, [C(145, 100, 68), C(70, 125, 105), C(120, 165, 140)]);
+  },
+  oxidized_copper: noiseTile([70, 145, 135], [[85, 165, 150], [55, 120, 115], [110, 180, 160]], 0.07, 36),
+  emerald_ore: (p) => { PAINTERS.stone(p); oreBlobs(p, C(40, 190, 90), 6); oreBlobs(p, C(90, 240, 140), 3); },
+  emerald_block: noiseTile([38, 168, 82], [[50, 195, 105], [28, 135, 62], [75, 215, 125]], 0.07, 30),
   nether_wart: (p) => {
     p.fill(C(0, 0, 0, 0));
     for (const [x, y] of [[4, 5], [9, 3], [7, 9], [12, 8]]) {
@@ -935,6 +999,54 @@ const PAINTERS = {
     }
   },
 };
+
+Object.assign(PAINTERS, {
+  villager_body: noiseTile([142, 92, 58], [[112, 70, 44], [168, 112, 70]], 0.07, 24),
+  villager_head: noiseTile([190, 146, 108], [[172, 128, 92], [208, 164, 124]], 0.05, 18),
+  villager_nose: noiseTile([168, 118, 82], [[142, 96, 66], [190, 138, 96]], 0.05, 14),
+  villager_legs: noiseTile([74, 58, 48], [[56, 44, 38], [96, 74, 58]], 0.06, 18),
+  villager_face: (p) => {
+    PAINTERS.villager_head(p);
+    p.rect(3, 5, 5, 7, C(240, 240, 230)); p.rect(10, 5, 12, 7, C(240, 240, 230));
+    p.rect(4, 6, 5, 7, C(70, 50, 40)); p.rect(10, 6, 11, 7, C(70, 50, 40));
+    p.rect(6, 10, 9, 11, C(130, 82, 58));
+  },
+  fox: noiseTile([206, 102, 42], [[176, 78, 32], [230, 132, 62]], 0.08, 26),
+  fox_tail: (p) => {
+    PAINTERS.fox(p); p.rect(0, 10, 15, 15, C(238, 226, 208)); p.speckle(null, 12, [C(206, 102, 42)]);
+  },
+  fox_face: (p) => {
+    PAINTERS.fox(p);
+    p.rect(0, 8, 5, 15, C(238, 226, 208)); p.rect(10, 8, 15, 15, C(238, 226, 208));
+    p.rect(3, 4, 5, 6, C(35, 28, 24)); p.rect(10, 4, 12, 6, C(35, 28, 24)); p.rect(7, 10, 8, 12, C(40, 28, 24));
+  },
+  ocelot: (p) => {
+    p.fill(C(214, 178, 74)); p.vary(0.07);
+    for (const [x, y] of [[2, 3], [7, 2], [12, 4], [4, 9], [10, 10], [13, 13], [1, 13]]) p.blob(x, y, 1.2, C(48, 38, 28));
+  },
+  ocelot_face: (p) => {
+    PAINTERS.ocelot(p);
+    p.rect(3, 5, 5, 7, C(40, 32, 24)); p.rect(10, 5, 12, 7, C(40, 32, 24)); p.rect(7, 10, 8, 11, C(90, 54, 44));
+  },
+  panda_body: noiseTile([232, 232, 226], [[212, 212, 206], [248, 248, 242]], 0.04, 18),
+  panda_head: (p) => {
+    PAINTERS.panda_body(p);
+    p.blob(3, 3, 2.2, C(32, 32, 30)); p.blob(12, 3, 2.2, C(32, 32, 30));
+    p.blob(4, 7, 2, C(32, 32, 30)); p.blob(11, 7, 2, C(32, 32, 30));
+    p.rect(7, 10, 8, 11, C(32, 32, 30));
+  },
+  panda_leg: noiseTile([38, 38, 36], [[24, 24, 24], [58, 58, 54]], 0.05, 16),
+  turtle_shell: (p) => {
+    p.fill(C(74, 112, 58)); p.vary(0.08);
+    for (const [x, y] of [[4, 4], [11, 4], [7, 10], [13, 12], [1, 12]]) {
+      p.blob(x, y, 2.4, C(112, 138, 68)); p.blob(x, y, 1.2, C(74, 92, 48));
+    }
+  },
+  turtle_head: (p) => {
+    p.fill(C(100, 138, 70)); p.vary(0.06);
+    p.rect(3, 5, 5, 7, C(24, 32, 22)); p.rect(10, 5, 12, 7, C(24, 32, 22)); p.rect(6, 11, 9, 12, C(64, 92, 48));
+  },
+});
 
 // Crops deler en procedurel painter pr. type/stadium. Geometrien skaleres også
 // af cropHeight, mens modne planter får aks, rødder hhv. blomster her i teksturen.
@@ -986,6 +1098,48 @@ function makeCropPainter(type, stage) {
 for (const type of ['wheat', 'carrot', 'potato'])
   for (let stage = 0; stage < 8; stage++) PAINTERS[`${type}_crop_${stage}`] = makeCropPainter(type, stage);
 
+for (let stage = 0; stage < 4; stage++) PAINTERS[`beetroot_crop_${stage}`] = (p) => {
+  p.fill(C(0, 0, 0, 0));
+  for (const x of [4, 8, 12]) {
+    const top = 13 - stage * 3;
+    p.rect(x, top, x + 1, 15, C(54, 132, 46));
+    p.blob(x - 1, top + 2, 1 + stage * 0.25, C(72, 158, 54));
+    p.blob(x + 2, top + 4, 1 + stage * 0.2, C(86, 172, 62));
+    if (stage >= 2) p.rect(x - stage + 1, 13, x + stage - 1, 15, C(166, 48, 82));
+  }
+};
+for (const type of ['melon_stem', 'pumpkin_stem']) for (let stage = 0; stage < 8; stage++) {
+  PAINTERS[`${type}_crop_${stage}`] = (p) => {
+    p.fill(C(0, 0, 0, 0));
+    for (const x of [3, 8, 13]) {
+      const top = Math.max(1, 13 - stage * 2);
+      p.rect(x, top, x + 1, 15, C(62, 126, 46));
+      p.blob(x - 1, top + 3, 1 + stage * 0.12, C(78, 148, 54));
+      p.blob(x + 2, top + 5, 1 + stage * 0.1, C(92, 164, 60));
+      if (stage === 7) p.rect(x - 1, top - 1, x + 2, top + 1, type === 'melon_stem' ? C(224, 214, 112) : C(230, 132, 42));
+    }
+  };
+}
+for (let stage = 0; stage < 3; stage++) PAINTERS[`nether_wart_crop_${stage}`] = (p) => {
+  p.fill(C(0, 0, 0, 0));
+  const spots = [[4, 5], [9, 3], [7, 9], [12, 8]];
+  for (let i = 0; i <= stage; i++) {
+    const [x, y] = spots[i];
+    p.rect(x, y, x + 1, Math.min(15, y + 4 + stage * 2), C(112, 38, 56));
+    p.rect(x - 1, y - 1, x + 2, y + 1, C(184, 58, 76));
+  }
+};
+PAINTERS.pumpkin_top = (p) => {
+  p.fill(C(222, 126, 42)); p.vary(0.06);
+  for (let x = 1; x < 16; x += 4) p.rect(x, 0, x + 1, 15, C(174, 82, 30));
+  p.rect(7, 6, 9, 10, C(104, 112, 44));
+};
+PAINTERS.pumpkin_side = (p) => {
+  PAINTERS.pumpkin_top(p);
+  p.rect(0, 0, 15, 1, C(156, 74, 28)); p.rect(0, 14, 15, 15, C(156, 74, 28));
+  p.rect(7, 0, 9, 3, C(94, 104, 40));
+};
+
 function oreBlobs(p, color, count) {
   for (let i = 0; i < count; i++) {
     const cx = 2 + Math.floor(p.rng() * 12), cy = 2 + Math.floor(p.rng() * 12);
@@ -1004,6 +1158,75 @@ function crackStage(p, level) {
       x += Math.floor(p.rng() * 3) - 1; y += Math.floor(p.rng() * 3) - 1;
     }
   }
+}
+
+const barkPainter = (base, dark, light) => (p) => {
+  p.fill(C(...base)); p.vary(0.08);
+  for (let x = 0; x < TILE; x += 2 + Math.floor(p.rng() * 3)) {
+    const w = 1 + Math.floor(p.rng() * 2);
+    p.rect(x, 0, Math.min(TILE - 1, x + w), TILE - 1, C(...dark));
+  }
+  p.speckle(null, 18, [C(...light)]);
+};
+const ringPainter = (base, ring, center) => (p) => {
+  p.fill(C(...base)); p.vary(0.05);
+  for (let r = 6; r > 0; r -= 2) {
+    for (let a = 0; a < 64; a++) {
+      const angle = a / 64 * Math.PI * 2;
+      p.set(Math.round(8 + Math.cos(angle) * r), Math.round(8 + Math.sin(angle) * r), C(...ring));
+    }
+  }
+  p.rect(7, 7, 8, 8, C(...center));
+};
+const leafPainter = (base, spread) => (p) => {
+  p.fill(C(0, 0, 0, 0));
+  for (let y = 0; y < TILE; y++) for (let x = 0; x < TILE; x++) {
+    if (p.rng() >= 0.84) continue;
+    const delta = Math.floor(p.rng() * spread) - Math.floor(spread / 2);
+    p.set(x, y, C(
+      Math.max(0, base[0] + delta), Math.max(0, base[1] + delta), Math.max(0, base[2] + delta), 255));
+  }
+};
+const terracottaPainter = (base, dark, light) => (p) => {
+  p.fill(C(...base)); p.vary(0.06);
+  for (let y = 2; y < TILE; y += 4) p.rect(0, y, TILE - 1, y, C(...dark));
+  p.speckle(null, 16, [C(...light)]);
+};
+Object.assign(PAINTERS, {
+  podzol_top: noiseTile([102, 72, 40], [[82, 56, 32], [126, 88, 48], [70, 48, 28]], 0.1, 34),
+  mycelium_top: noiseTile([112, 100, 126], [[88, 78, 104], [138, 124, 150]], 0.08, 30),
+  coarse_dirt: noiseTile([128, 88, 60], [[102, 68, 44], [152, 108, 72], [86, 58, 38]], 0.14, 40),
+  orange_terracotta: terracottaPainter([178, 104, 64], [150, 82, 50], [198, 126, 80]),
+  red_terracotta: terracottaPainter([142, 62, 46], [116, 46, 36], [166, 82, 60]),
+  yellow_terracotta: terracottaPainter([186, 138, 74], [156, 112, 58], [208, 162, 94]),
+  mossy_cobble: (p) => {
+    PAINTERS.cobblestone(p);
+    p.speckle(null, 55, [C(70, 112, 54), C(86, 130, 64), C(54, 92, 44)]);
+  },
+  podzol_side: (p) => {
+    PAINTERS.dirt(p);
+    for (let x = 0; x < TILE; x++) {
+      const h = 3 + Math.floor(p.rng() * 3);
+      p.rect(x, 0, x, h - 1, C(102, 72, 40));
+    }
+  },
+  mycelium_side: (p) => {
+    PAINTERS.dirt(p);
+    for (let x = 0; x < TILE; x++) {
+      const h = 2 + Math.floor(p.rng() * 4);
+      p.rect(x, 0, x, h - 1, C(112, 100, 126));
+    }
+  },
+});
+for (const [name, base, dark, light, ring, center, leaves, spread] of [
+  ['jungle', [92, 64, 38], [64, 42, 26], [126, 88, 52], [154, 116, 74], [92, 64, 38], [34, 120, 44], 42],
+  ['spruce', [74, 52, 34], [48, 34, 24], [104, 76, 48], [132, 100, 66], [74, 52, 34], [38, 82, 58], 32],
+  ['acacia', [142, 96, 52], [104, 66, 36], [172, 122, 68], [184, 140, 86], [142, 96, 52], [70, 124, 42], 38],
+  ['swamp', [86, 70, 48], [58, 48, 34], [116, 96, 64], [142, 116, 78], [86, 70, 48], [54, 90, 62], 30],
+]) {
+  PAINTERS[`${name}_log_side`] = barkPainter(base, dark, light);
+  PAINTERS[`${name}_log_top`] = ringPainter(ring, dark, center);
+  PAINTERS[`${name}_leaves`] = leafPainter(leaves, spread);
 }
 
 // ---- Byg atlas ----

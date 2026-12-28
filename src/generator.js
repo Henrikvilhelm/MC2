@@ -5,7 +5,9 @@
 import { Perlin, makeRNG, hash3 } from './noise.js';
 import { B, BLOCKS } from './blocks.js';
 import { CHUNK, WORLD_H, SEA_LEVEL } from './chunk.js';
-import { decorateStructures, decorateEndCrystals, getVillageCenter, getStrongholdCenter } from './structures.js';
+import {
+  decorateStructures, decorateEndCrystals, decorateNetherStructures, getVillageCenter, getStrongholdCenter,
+} from './structures.js';
 
 export class Generator {
   constructor(seed, dim = 'overworld') {
@@ -32,9 +34,17 @@ export class Generator {
   biomeAt(wx, wz) {
     const t = this.temp.fbm2(wx * 0.004, wz * 0.004, 3);
     const h = this.humid.fbm2(wx * 0.004 + 100, wz * 0.004 + 100, 3);
-    if (t < -0.32) return 'snow';
-    if (t > 0.28 && h < 0.05) return 'desert';
-    if (h > 0.22) return 'forest';
+    const c = this.continent.fbm2(wx * 0.006, wz * 0.006, 4);
+    if (t < -0.18) return h > 0.08 ? 'snowy_taiga' : 'snow';
+    if (t > 0.18) {
+      if (h < -0.12) return 'badlands';
+      if (h < 0) return 'desert';
+      if (h > 0.16) return 'jungle';
+      return 'savanna';
+    }
+    if (h > 0.20) return t < -0.04 ? 'taiga' : 'jungle';
+    if (h > 0.04 && c < 0.02 && t > -0.04) return 'swamp';
+    if (h > 0.06) return t < -0.04 ? 'taiga' : 'forest';
     return 'plains';
   }
 
@@ -47,6 +57,10 @@ export class Generator {
     let height;
     if (biome === 'desert') {
       height = 30 + c * 4 + h * 2 + r * Math.max(0, mMask) * 5;
+    } else if (biome === 'badlands') {
+      height = 32 + c * 5 + h * 3 + r * Math.max(0, mMask) * 10;
+    } else if (biome === 'swamp') {
+      height = 29 + c * 3 + h * 1.5;
     } else {
       height = 30 + c * 9 + h * 4;
       const m = Math.max(0, mMask);
@@ -69,15 +83,17 @@ export class Generator {
 
   topBlock(biome, h) {
     if (biome === 'desert') return B.SAND;
-    if (biome === 'snow') return B.SNOW_GRASS;
+    if (biome === 'snow' || biome === 'snowy_taiga') return B.SNOW_GRASS;
+    if (h <= SEA_LEVEL + 1) return B.SAND;
+    if (biome === 'badlands') return B.ORANGE_TERRACOTTA;
     if (h > 52) return B.SNOW;
     if (h > 46) return B.STONE;
-    if (h <= SEA_LEVEL + 1) return B.SAND;
     return B.GRASS;
   }
 
   subBlock(biome, top) {
     if (top === B.SAND) return B.SAND;
+    if (biome === 'badlands') return B.RED_TERRACOTTA;
     if (top === B.SNOW || top === B.STONE) return B.STONE;
     return B.DIRT;
   }
@@ -92,6 +108,8 @@ export class Generator {
         const h = this.heightAt(wx, wz, biome);
         const top = this.topBlock(biome, h);
         const sub = this.subBlock(biome, top);
+        const frozen = biome === 'snow' || biome === 'snowy_taiga';
+        const iceberg = frozen && this.cave2.fbm2(wx * 0.09 + 400, wz * 0.09 + 400, 2) > 0.52;
         for (let y = 0; y < WORLD_H; y++) {
           let id = 0;
           if (y === 0) id = B.BEDROCK;
@@ -100,6 +118,10 @@ export class Generator {
           else if (y < h) {
             id = B.STONE;
             if (y > h - 4) id = sub;
+            if (biome === 'badlands' && y > h - 8) {
+              const bands = [B.YELLOW_TERRACOTTA, B.ORANGE_TERRACOTTA, B.RED_TERRACOTTA];
+              id = bands[Math.abs(y + wx + wz) % bands.length];
+            }
             if (this.isCave(wx, y, wz, h) && id === B.STONE) id = 0;
           } else if (y === h) {
             id = top;
@@ -107,7 +129,9 @@ export class Generator {
             if (shore && h < SEA_LEVEL && hash3(wx, y, wz, this.seed + 102) < 0.12) id = B.PRISMARINE;
             else if (shore && h <= SEA_LEVEL + 1 && hash3(wx, y, wz, this.seed + 101) < 0.18) id = B.CLAY;
           } else if (y <= SEA_LEVEL) {
-            id = B.WATER;
+            if (frozen && iceberg) id = y < SEA_LEVEL - 2 ? B.BLUE_ICE : B.PACKED_ICE;
+            else if (frozen && y === SEA_LEVEL) id = B.ICE;
+            else id = B.WATER;
           }
           if (id) chunk.set(lx, y, lz, id);
         }
@@ -123,7 +147,16 @@ export class Generator {
     const rng = makeRNG((Math.imul(chunk.cx, 341873128) + Math.imul(chunk.cz, 132897987) + this.seed) >>> 0);
     const trySet = (lx, y, lz, id) => {
       if (lx < 0 || lx >= CHUNK || lz < 0 || lz >= CHUNK || y < 1 || y >= WORLD_H) return;
-      if (chunk.get(lx, y, lz) === B.STONE) chunk.set(lx, y, lz, id);
+      if (id === B.EMERALD_ORE) {
+        const wx = chunk.cx * CHUNK + lx, wz = chunk.cz * CHUNK + lz;
+        if (this.heightAt(wx, wz) < 40) return;
+      }
+      const current = chunk.get(lx, y, lz);
+      const copper = id === B.COPPER_ORE;
+      const replaces = current === B.STONE || (copper &&
+        [B.ANDESITE, B.DIORITE, B.GRANITE, B.TUFF, B.DEEPSLATE].includes(current));
+      if (!replaces) return;
+      chunk.set(lx, y, lz, copper && current === B.DEEPSLATE ? B.DEEPSLATE_COPPER_ORE : id);
     };
     const vein = (id, count, minY, maxY, size) => {
       for (let i = 0; i < count; i++) {
@@ -141,6 +174,7 @@ export class Generator {
     vein(B.IRON_ORE, 9, 4, 40, 6);
     vein(B.GOLD_ORE, 3, 2, 20, 5);
     vein(B.DIAMOND_ORE, 2, 2, 13, 4);
+    vein(B.EMERALD_ORE, 3, 4, 32, 3);
     vein(B.REDSTONE_ORE, 6, 2, 16, 5);
     vein(B.LAPIS_ORE, 4, 2, 30, 6);
     vein(B.OBSIDIAN, 2, 2, 14, 3);
@@ -152,6 +186,18 @@ export class Generator {
     vein(B.TUFF, 8, 20, 52, 8);
     vein(B.CALCITE, 5, 28, 54, 6);
     vein(B.CLAY, 5, 20, 32, 5);
+    vein(B.COPPER_ORE, 16, 1, 60, 12);
+  }
+
+  decorationForBiome(biome) {
+    const decorations = {
+      forest: [10, 0.75, 'oak'], plains: [4, 0.3, 'oak'],
+      snow: [5, 0.4, 'spruce'], snowy_taiga: [9, 0.7, 'spruce'], taiga: [11, 0.78, 'spruce'],
+      desert: [5, 0.5, 'cactus'], badlands: [3, 0.25, 'cactus'],
+      jungle: [16, 0.9, 'jungle'], savanna: [5, 0.45, 'acacia'], swamp: [8, 0.65, 'swamp'],
+    };
+    const value = decorations[biome] || [0, 0, 'oak'];
+    return { attempts: value[0], chance: value[1], type: value[2] };
   }
 
   decorate(chunk) {
@@ -161,16 +207,13 @@ export class Generator {
         const ncx = cx + ox, ncz = cz + oz;
         const rng = makeRNG((Math.imul(ncx, 374761393) + Math.imul(ncz, 668265263) + this.seed * 31) >>> 0);
         const centerBiome = this.biomeAt(ncx * CHUNK + 8, ncz * CHUNK + 8);
-        let attempts = 0, chance = 0, type = 'tree';
-        if (centerBiome === 'forest') { attempts = 10; chance = 0.75; }
-        else if (centerBiome === 'plains') { attempts = 4; chance = 0.3; }
-        else if (centerBiome === 'snow') { attempts = 5; chance = 0.4; }
-        else if (centerBiome === 'desert') { attempts = 5; chance = 0.5; type = 'cactus'; }
-        for (let i = 0; i < attempts; i++) {
+        const center = this.decorationForBiome(centerBiome);
+        for (let i = 0; i < center.attempts; i++) {
           const lx = Math.floor(rng() * CHUNK), lz = Math.floor(rng() * CHUNK);
-          if (rng() > chance) continue;
+          if (rng() > center.chance) continue;
           const wx = ncx * CHUNK + lx, wz = ncz * CHUNK + lz;
           const biome = this.biomeAt(wx, wz);
+          const type = this.decorationForBiome(biome).type;
           const h = this.heightAt(wx, wz, biome);
           if (h <= SEA_LEVEL) continue;
           const top = this.topBlock(biome, h);
@@ -179,7 +222,7 @@ export class Generator {
             this.placeCactus(chunk, wx, h + 1, wz, rng);
           } else {
             if (top !== B.GRASS && top !== B.SNOW_GRASS) continue;
-            this.placeTree(chunk, wx, h + 1, wz, rng);
+            this.placeTree(chunk, wx, h + 1, wz, rng, type);
           }
         }
       }
@@ -201,7 +244,7 @@ export class Generator {
         const nBiome = this.biomeAt(wx + dx, wz + dz);
         return this.heightAt(wx + dx, wz + dz, nBiome) < h;
       });
-      if (nearWater && (actualTop === B.GRASS || actualTop === B.DIRT || actualTop === B.SAND) &&
+      if (nearWater && (actualTop === B.GRASS || actualTop === B.DIRT || actualTop === B.SAND || actualTop === B.PODZOL || actualTop === B.COARSE_DIRT) &&
           h + 1 < WORLD_H && chunk.get(lx, h + 1, lz) === 0 && rng() < 0.65) {
         const height = 1 + Math.floor(rng() * 3);
         // Plant kun en sammenhængende stak. Stop ved vand/træ/andet i stedet
@@ -213,8 +256,19 @@ export class Generator {
         continue;
       }
       if (h > SEA_LEVEL + 1 && actualTop === B.GRASS &&
-          (biome === 'plains' || biome === 'forest') && rng() < 0.025) {
+          ['plains', 'forest', 'jungle', 'savanna'].includes(biome) && rng() < 0.025) {
         this.putInChunk(chunk, wx, h + 1, wz, B.MELON);
+      }
+      if (h > SEA_LEVEL + 1 && (actualTop === B.GRASS || actualTop === B.SNOW_GRASS) &&
+          ['plains', 'forest', 'taiga', 'snowy_taiga'].includes(biome) && rng() < 0.015) {
+        this.putInChunk(chunk, wx, h + 1, wz, B.PUMPKIN);
+      }
+      if ((biome === 'taiga' || biome === 'snowy_taiga') &&
+          (actualTop === B.GRASS || actualTop === B.SNOW_GRASS) && rng() < 0.12) {
+        chunk.set(lx, h, lz, rng() < 0.65 ? B.PODZOL : B.COARSE_DIRT);
+      }
+      if (biome === 'taiga' && actualTop === B.GRASS && rng() < 0.035) {
+        this.putInChunk(chunk, wx, h + 1, wz, B.MOSSY_COBBLE);
       }
     }
   }
@@ -226,22 +280,48 @@ export class Generator {
     chunk.set(lx, y, lz, id);
   }
 
-  placeTree(chunk, wx, baseY, wz, rng) {
-    const trunkH = 4 + Math.floor(rng() * 3);
-    for (let i = 0; i < trunkH; i++) this.putInChunk(chunk, wx, baseY + i, wz, B.LOG, true);
+  placeTree(chunk, wx, baseY, wz, rng, variant = 'oak') {
+    const variants = {
+      oak: { min: 4, extra: 3, log: B.LOG, leaves: B.LEAVES },
+      jungle: { min: 7, extra: 4, log: B.JUNGLE_LOG, leaves: B.JUNGLE_LEAVES },
+      spruce: { min: 6, extra: 4, log: B.SPRUCE_LOG, leaves: B.SPRUCE_LEAVES },
+      acacia: { min: 4, extra: 3, log: B.ACACIA_LOG, leaves: B.ACACIA_LEAVES },
+      swamp: { min: 5, extra: 3, log: B.SWAMP_LOG, leaves: B.SWAMP_LEAVES },
+    };
+    const tree = variants[variant] || variants.oak;
+    const trunkH = tree.min + Math.floor(rng() * tree.extra);
+    for (let i = 0; i < trunkH; i++) this.putInChunk(chunk, wx, baseY + i, wz, tree.log, true);
     const topY = baseY + trunkH;
-    for (let dy = -2; dy <= 1; dy++) {
-      const r = dy <= -1 ? 2 : 1;
-      for (let dx = -r; dx <= r; dx++) {
-        for (let dz = -r; dz <= r; dz++) {
+    if (variant === 'spruce') {
+      for (let dy = -4; dy <= 1; dy++) {
+        const r = Math.max(0, 3 - Math.floor((dy + 5) / 2));
+        for (let dx = -r; dx <= r; dx++) for (let dz = -r; dz <= r; dz++) {
+          if (Math.abs(dx) === r && Math.abs(dz) === r && rng() < 0.55) continue;
+          if (dx === 0 && dz === 0 && dy < 1) continue;
+          this.putInChunk(chunk, wx + dx, topY + dy, wz + dz, tree.leaves);
+        }
+      }
+    } else if (variant === 'acacia') {
+      for (let dy = -1; dy <= 1; dy++) {
+        const r = dy === 0 ? 3 : 2;
+        for (let dx = -r; dx <= r; dx++) for (let dz = -r; dz <= r; dz++) {
+          if (Math.abs(dx) === r && Math.abs(dz) === r && rng() < 0.45) continue;
+          if (dx === 0 && dz === 0 && dy < 1) continue;
+          this.putInChunk(chunk, wx + dx, topY + dy, wz + dz, tree.leaves);
+        }
+      }
+    } else {
+      const radius = variant === 'jungle' ? 3 : 2;
+      for (let dy = -2; dy <= 1; dy++) {
+        const r = dy <= -1 ? radius : 1;
+        for (let dx = -r; dx <= r; dx++) for (let dz = -r; dz <= r; dz++) {
           if (Math.abs(dx) === r && Math.abs(dz) === r && rng() < 0.6) continue;
           if (dx === 0 && dz === 0 && dy < 1) continue;
-          this.putInChunk(chunk, wx + dx, topY + dy, wz + dz, B.LEAVES);
+          this.putInChunk(chunk, wx + dx, topY + dy, wz + dz, tree.leaves);
         }
       }
     }
-    // Nogle træer har et bistade i kronen; saks høster honeycomb fra det.
-    if (rng() < 0.16) {
+    if (variant === 'oak' && rng() < 0.16) {
       const side = Math.floor(rng() * 4);
       const dx = side === 0 ? 1 : side === 1 ? -1 : 0;
       const dz = side === 2 ? 1 : side === 3 ? -1 : 0;
@@ -327,6 +407,27 @@ export class Generator {
     };
     netherVein(B.QUARTZ_ORE, 14, 5);
     netherVein(B.MAGMA_BLOCK, 8, 4);
+    const debrisCluster = (minY, maxY, size) => {
+      let x = Math.floor(rng() * CHUNK), z = Math.floor(rng() * CHUNK);
+      let y = minY + Math.floor(rng() * (maxY - minY + 1));
+      for (let i = 0; i < size; i++) {
+        if (x >= 0 && x < CHUNK && z >= 0 && z < CHUNK && y >= 1 && y < WORLD_H - 3 &&
+            chunk.get(x, y, z) === B.NETHERRACK) {
+          let exposed = false;
+          for (const [dx, dy, dz] of [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]]) {
+            const nx = x + dx, ny = y + dy, nz = z + dz;
+            if (nx < 0 || nx >= CHUNK || ny < 0 || ny >= WORLD_H || nz < 0 || nz >= CHUNK) continue;
+            if (chunk.get(nx, ny, nz) === 0) { exposed = true; break; }
+          }
+          if (!exposed) chunk.set(x, y, z, B.ANCIENT_DEBRIS);
+        }
+        x += Math.floor(rng() * 3) - 1;
+        y = Math.max(minY, Math.min(maxY, y + Math.floor(rng() * 3) - 1));
+        z += Math.floor(rng() * 3) - 1;
+      }
+    };
+    if (rng() < 0.55) debrisCluster(8, 24, 1 + Math.floor(rng() * 3));
+    if (rng() < 0.45) debrisCluster(8, 119, 1 + Math.floor(rng() * 2));
     // Nether wart vokser på eksponerede soul sand-blocks nær lava-niveau.
     for (let i = 0; i < 40; i++) {
       const x = Math.floor(rng() * CHUNK), z = Math.floor(rng() * CHUNK);
@@ -336,6 +437,7 @@ export class Generator {
         chunk.set(x, y + 1, z, B.NETHER_WART);
       }
     }
+    decorateNetherStructures(this, chunk);
   }
 
   // ================= END =================

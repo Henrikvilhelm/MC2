@@ -29,9 +29,51 @@ export function xpProgress(total) {
 
 export const ENCHANTMENTS = {
   sharpness: { name: 'Skarphed', maxLevel: 5, anvilCost: 1 },
+  knockback: { name: 'Knockback', maxLevel: 2, anvilCost: 2 },
+  looting: { name: 'Looting', maxLevel: 3, anvilCost: 2 },
   efficiency: { name: 'Effektivitet', maxLevel: 5, anvilCost: 1 },
   unbreaking: { name: 'Ubrydelighed', maxLevel: 3, anvilCost: 2 },
   protection: { name: 'Beskyttelse', maxLevel: 4, anvilCost: 1 },
+  blastProtection: { name: 'Eksplosionsbeskyttelse', maxLevel: 4, anvilCost: 4 },
+  fireProtection: { name: 'Brandbeskyttelse', maxLevel: 4, anvilCost: 2 },
+  projectileProtection: { name: 'Projektilbeskyttelse', maxLevel: 4, anvilCost: 2 },
+  featherFalling: { name: 'Fjerfald', maxLevel: 4, anvilCost: 2 },
+  depthStrider: { name: 'Depth Strider', maxLevel: 3, anvilCost: 4 },
+  aquaAffinity: { name: 'Aqua Affinity', maxLevel: 1, anvilCost: 4 },
+  infinity: { name: 'Infinity', maxLevel: 1, anvilCost: 8 },
+  frostWalker: { name: 'Frost Walker', maxLevel: 2, anvilCost: 4, treasure: true },
+  soulSpeed: { name: 'Soul Speed', maxLevel: 3, anvilCost: 8, treasure: true },
+  silkTouch: { name: 'Silk Touch', maxLevel: 1, anvilCost: 4, treasure: true },
+  mending: { name: 'Mending', maxLevel: 1, anvilCost: 4, treasure: true },
+};
+
+export const PROTECTION_EPF = {
+  protection: 1,
+  blastProtection: 2,
+  fireProtection: 2,
+  projectileProtection: 2,
+  featherFalling: 3,
+};
+
+export const GENERAL_PROTECTION_ENCHANTMENTS = [
+  'protection', 'blastProtection', 'fireProtection', 'projectileProtection',
+];
+
+export const BOOTS_EXCLUSIVE_ENCHANTMENTS = ['frostWalker', 'depthStrider', 'soulSpeed'];
+export const BOW_EXCLUSIVE_ENCHANTMENTS = ['infinity', 'mending'];
+
+export const PROTECTION_CAUSES = {
+  eksplosion: ['blastProtection'],
+  explosion: ['blastProtection'],
+  arrow: ['projectileProtection'],
+  fireball: ['projectileProtection'],
+  small_fireball: ['projectileProtection', 'fireProtection'],
+  lava: ['fireProtection'],
+  magma_block: ['fireProtection'],
+  fire: ['fireProtection'],
+  campfire: ['fireProtection'],
+  fald: ['featherFalling'],
+  fall: ['featherFalling'],
 };
 
 export function cloneStack(stack) {
@@ -43,6 +85,24 @@ export function enchLevel(stack, id) {
   return stack && stack.ench && Number.isFinite(stack.ench[id]) ? stack.ench[id] : 0;
 }
 
+export function applyMending(stacks, points, random = Math.random) {
+  const xp = Math.max(0, Math.floor(Number.isFinite(points) ? points : 0));
+  if (!xp) return { xp: 0, used: 0, repaired: 0, stack: null };
+  const candidates = (stacks || []).filter(stack => {
+    if (!stack || enchLevel(stack, 'mending') <= 0 || !Number.isFinite(stack.dur)) return false;
+    const maxDur = toolMaxDur(stack.id);
+    return maxDur > 0 && stack.dur < maxDur;
+  });
+  if (!candidates.length) return { xp, used: 0, repaired: 0, stack: null };
+  const index = Math.max(0, Math.min(candidates.length - 1, Math.floor(random() * candidates.length)));
+  const stack = candidates[index];
+  const missing = toolMaxDur(stack.id) - stack.dur;
+  const used = Math.min(xp, Math.ceil(missing / 2));
+  const repaired = Math.min(missing, used * 2);
+  stack.dur += repaired;
+  return { xp: xp - used, used, repaired, stack };
+}
+
 export function canEnchant(itemId, enchId) {
   const enchant = ENCHANTMENTS[enchId];
   const def = getItemDef(itemId);
@@ -51,14 +111,21 @@ export function canEnchant(itemId, enchId) {
   if (itemId === I.ENCHANTED_BOOK) return false;
   const kind = def.tool && def.tool.kind;
   if (enchId === 'sharpness') return kind === 'sword' || kind === 'axe';
+  if (enchId === 'knockback' || enchId === 'looting') return kind === 'sword';
   if (enchId === 'efficiency') return ['pickaxe', 'axe', 'shovel'].includes(kind);
   if (enchId === 'unbreaking') return !!def.armor || toolMaxDur(itemId) > 0;
-  if (enchId === 'protection') return !!def.armor;
+  if (['protection', 'blastProtection', 'fireProtection', 'projectileProtection'].includes(enchId)) return !!def.armor;
+  if (enchId === 'aquaAffinity') return def.armor && def.armor.slot === 'helmet';
+  if (enchId === 'infinity') return kind === 'bow';
+  if (['featherFalling', 'frostWalker', 'depthStrider', 'soulSpeed'].includes(enchId)) return def.armor && def.armor.slot === 'boots';
+  if (enchId === 'silkTouch') return ['pickaxe', 'axe', 'shovel', 'hoe', 'shears'].includes(kind);
+  if (enchId === 'mending') return toolMaxDur(itemId) > 0;
   return false;
 }
 
-export function compatibleEnchantments(itemId) {
-  return Object.keys(ENCHANTMENTS).filter(id => canEnchant(itemId, id));
+export function compatibleEnchantments(itemId, includeTreasure = false) {
+  return Object.keys(ENCHANTMENTS).filter(id =>
+    (includeTreasure || !ENCHANTMENTS[id].treasure) && canEnchant(itemId, id));
 }
 
 export function withEnchantment(stack, id, level) {
@@ -80,7 +147,7 @@ export function getEnchantOffers(stack, bookshelves) {
   return [0.5, 0.75, 1].map((factor, i) => {
     const power = Math.max(1, Math.floor(base * factor));
     // Bøger roterer tilbuddene, så også Protection kan opnås i survival.
-    const offset = stack.id === I.BOOK ? Math.floor(books / 3) : 0;
+    const offset = stack.id === I.BOOK ? Math.floor(books * compatible.length / (MAX_BOOKSHELVES + 1)) : 0;
     const ench = compatible[(i + offset) % compatible.length];
     const max = ENCHANTMENTS[ench].maxLevel;
     const level = Math.max(1, Math.min(max, 1 + Math.floor(power / 6)));
@@ -108,9 +175,37 @@ export function sharpnessBonus(stack) {
   return level > 0 ? 0.5 * level + 0.5 : 0;
 }
 
+export function knockbackMultipliers(level) {
+  const value = Math.max(0, Number.isFinite(level) ? level : 0);
+  return {
+    horizontal: (1.552 + 2.586 * value) / 1.552,
+    vertical: value > 0 ? 1 / 0.8125 : 1,
+  };
+}
+
 export function efficiencyMultiplier(stack) {
   const level = enchLevel(stack, 'efficiency');
   return level > 0 ? level * level + 1 : 1;
+}
+
+export function depthStriderMultiplier(level) {
+  const efficiency = Math.min(1, Math.max(0, (Number.isFinite(level) ? level : 0) / 3));
+  return 0.6 + 0.4 * efficiency;
+}
+
+export function submergedMiningTimeMultiplier(level) {
+  const value = Math.max(0, Number.isFinite(level) ? level : 0);
+  return 5 / (1 + 4 * value);
+}
+
+export function soulSandSpeedMultiplier(level) {
+  const value = Number.isFinite(level) ? level : 0;
+  return value > 0 ? 1.3 + 0.105 * value : 0.5809;
+}
+
+export function soulSpeedDurabilityChance(stack) {
+  const unbreaking = Math.max(0, enchLevel(stack, 'unbreaking'));
+  return 0.04 * (0.6 + 0.4 / (unbreaking + 1));
 }
 
 // Return true hvis durability skal bruges. Unbreaking III giver 75% chance
@@ -122,23 +217,54 @@ export function rollDurability(stack, random = Math.random) {
 }
 
 export function armorStats(armor) {
-  let points = 0, protection = 0;
+  let points = 0, protection = 0, toughness = 0, knockbackResistance = 0;
+  const specialProtectionEpf = {
+    blastProtection: 0, fireProtection: 0, projectileProtection: 0, featherFalling: 0,
+  };
+  let blastProtectionLevels = 0;
   for (const stack of Object.values(armor || {})) {
     if (!stack) continue;
     const def = getItemDef(stack.id);
-    if (def.armor) points += def.armor.points || 0;
+    if (def.armor) {
+      points += def.armor.points || 0;
+      toughness += def.armor.toughness || 0;
+      knockbackResistance += def.armor.knockbackResistance || 0;
+    }
     protection += enchLevel(stack, 'protection');
+    for (const id of Object.keys(specialProtectionEpf)) {
+      const level = enchLevel(stack, id);
+      specialProtectionEpf[id] += level * PROTECTION_EPF[id];
+      if (id === 'blastProtection') blastProtectionLevels += level;
+    }
   }
   return {
-    points, protection,
+    points, protection, toughness, specialProtectionEpf,
+    knockbackResistance: Math.min(1, knockbackResistance),
+    explosionKnockbackResistance: Math.min(1, blastProtectionLevels * 0.15),
     armorMultiplier: 1 - Math.min(0.8, points * 0.04),
     protectionMultiplier: 1 - Math.min(0.8, protection * 0.04),
   };
 }
 
-export function reduceIncomingDamage(amount, armor) {
+export function armorDamageMultiplier(amount, stats) {
+  const damage = Math.max(0, Number.isFinite(amount) ? amount : 0);
+  const points = Math.min(30, Math.max(0, stats.points || 0));
+  const toughness = Math.min(20, Math.max(0, stats.toughness || 0));
+  const defense = Math.min(20, Math.max(points / 5, points - 4 * damage / (toughness + 8)));
+  return 1 - defense / 25;
+}
+
+export function protectionMultiplierForCause(stats, cause = '') {
+  let epf = stats.protection || 0;
+  for (const id of PROTECTION_CAUSES[cause] || []) {
+    epf += (stats.specialProtectionEpf && stats.specialProtectionEpf[id]) || 0;
+  }
+  return 1 - Math.min(20, Math.max(0, epf)) / 25;
+}
+
+export function reduceIncomingDamage(amount, armor, cause = '') {
   const stats = armorStats(armor);
-  return amount * stats.armorMultiplier * stats.protectionMultiplier;
+  return amount * armorDamageMultiplier(amount, stats) * protectionMultiplierForCause(stats, cause);
 }
 
 export function mobExperience(type) {
@@ -146,12 +272,13 @@ export function mobExperience(type) {
     pig: 1, sheep: 1, cow: 1, chicken: 1, rabbit: 1, bat: 1, wolf: 1,
     zombie: 5, skeleton: 5, spider: 5, creeper: 5, slime: 2, enderman: 5,
     magma: 4, blaze: 10, ghast: 5, zombified_piglin: 5, dragon: 500,
+    villager: 0, fox: 1, ocelot: 1, panda: 1, turtle: 1,
   };
-  return rewards[type] || 3;
+  return rewards[type] ?? 3;
 }
 
 export function oreExperience(id, random = Math.random) {
-  const ranges = { [B.COAL_ORE]: [0, 2], [B.DIAMOND_ORE]: [3, 7], [B.REDSTONE_ORE]: [4, 5], [B.LAPIS_ORE]: [2, 5], [B.QUARTZ_ORE]: [2, 5] };
+  const ranges = { [B.COAL_ORE]: [0, 2], [B.DIAMOND_ORE]: [3, 7], [B.EMERALD_ORE]: [3, 7], [B.REDSTONE_ORE]: [4, 5], [B.LAPIS_ORE]: [2, 5], [B.QUARTZ_ORE]: [2, 5] };
   const range = ranges[id];
   if (!range) return 0;
   return range[0] + Math.floor(random() * (range[1] - range[0] + 1));
@@ -165,6 +292,14 @@ function mergeEnchants(target, sacrifice) {
     const level = Math.floor(rawLevel);
     if (!def || level <= 0) continue;
     if (target.id !== I.ENCHANTED_BOOK && !canEnchant(target.id, id)) continue;
+    const exclusiveGroup = GENERAL_PROTECTION_ENCHANTMENTS.includes(id) ? GENERAL_PROTECTION_ENCHANTMENTS :
+      (BOOTS_EXCLUSIVE_ENCHANTMENTS.includes(id) ? BOOTS_EXCLUSIVE_ENCHANTMENTS :
+        (BOW_EXCLUSIVE_ENCHANTMENTS.includes(id) ? BOW_EXCLUSIVE_ENCHANTMENTS : null));
+    if (exclusiveGroup) {
+      for (const existing of exclusiveGroup) {
+        if (existing !== id) delete ench[existing];
+      }
+    }
     const old = ench[id] || 0;
     const merged = old === level ? Math.min(def.maxLevel, old + 1) : Math.max(old, level);
     if (merged !== old) {

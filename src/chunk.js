@@ -1,6 +1,6 @@
 // chunk.js — chunk-data + mesh-generering (ren data, ingen WebGL — kan testes headless)
 
-import { BLOCKS, B } from './blocks.js';
+import { BLOCKS, B, isWaterBlock, waterSurfaceHeight } from './blocks.js';
 import { tileUV } from './textures.js';
 
 export const CHUNK = 16;
@@ -10,7 +10,7 @@ export const SEA_LEVEL = 28;
 export class Chunk {
   constructor(cx, cz) {
     this.cx = cx; this.cz = cz;
-    this.blocks = new Uint8Array(CHUNK * CHUNK * WORLD_H);
+    this.blocks = new Uint16Array(CHUNK * CHUNK * WORLD_H);
     this.light = new Uint8Array(CHUNK * CHUNK * WORLD_H);      // skylight (kolonne)
     this.blockLight = new Uint8Array(CHUNK * CHUNK * WORLD_H); // blok-lys (BFS fra lyskilder)
     this.generated = false;
@@ -145,6 +145,29 @@ export function generateMeshData(world, chunk, tileIndex) {
         const buf = bufs[def.pass] || bufs.opaque;
         const em = def.emissive ? 1 : 0;
 
+        if (def.renderType === 'water') {
+          const height = waterSurfaceHeight(id);
+          for (let fi = 0; fi < 6; fi++) {
+            const f = FACES[fi];
+            const nx = x + f.n[0], ny = y + f.n[1], nz = z + f.n[2];
+            const nid = getB(nx, ny, nz);
+            const ndef = BLOCKS[nid];
+            if (ndef?.opaque || (f.n[1] !== 0 && isWaterBlock(nid))) continue;
+            let bottom = 0;
+            if (f.n[1] === 0) {
+              const neighborHeight = isWaterBlock(nid) ? waterSurfaceHeight(nid) : 0;
+              if (neighborHeight >= height) continue;
+              bottom = neighborHeight;
+            }
+            const corners = f.corners.map(c => [x + c[0], y + (c[1] ? height : bottom), z + c[2]]);
+            const sky = getL(nx, ny, nz) / 15;
+            const block = getBL(nx, ny, nz) / 15;
+            const light = [f.shade, f.shade, f.shade, f.shade];
+            pushQuad(buf, corners, f.uvs, tileUV(bt[f.tile]), light, sky, block, em, null);
+          }
+          continue;
+        }
+
         if (def.renderType === 'post') {
           // Tynd centreret søjle (fakkel m.m.) — 6 sider, ingen AO
           const uv = tileUV(bt.side);
@@ -179,6 +202,30 @@ export function generateMeshData(world, chunk, tileIndex) {
           pushQuad(buf, [q1[0], q1[3], q1[2], q1[1]], uvs, uv, light, sky, block, em, null); // bagside
           pushQuad(buf, q2, uvs, uv, light, sky, block, em, null);
           pushQuad(buf, [q2[0], q2[3], q2[2], q2[1]], uvs, uv, light, sky, block, em, null);
+          continue;
+        }
+
+        if (def.renderType === 'rail') {
+          const sky = getL(x, y, z) / 15;
+          const block = getBL(x, y, z) / 15;
+          const light = [1, 1, 1, 1];
+          const uvs = [[0, 0], [1, 0], [1, 1], [0, 1]];
+          const metalUV = tileUV(bt.side), woodUV = tileUV(tiles[B.PLANKS].side);
+          const quad = (x0, z0, x1, z1, yy, uv) => {
+            const q = [[x + x0, yy, z + z0], [x + x1, yy, z + z0], [x + x1, yy, z + z1], [x + x0, yy, z + z1]];
+            pushQuad(buf, q, uvs, uv, light, sky, block, em, null);
+          };
+          for (const offset of [0.125, 0.4375, 0.75]) {
+            if (id === B.RAIL_X) quad(offset, 0.125, offset + 0.125, 0.875, y + 0.0625, woodUV);
+            else quad(0.125, offset, 0.875, offset + 0.125, y + 0.0625, woodUV);
+          }
+          if (id === B.RAIL_X) {
+            quad(0, 0.375, 1, 0.475, y + 0.125, metalUV);
+            quad(0, 0.525, 1, 0.625, y + 0.125, metalUV);
+          } else {
+            quad(0.375, 0, 0.475, 1, y + 0.125, metalUV);
+            quad(0.525, 0, 0.625, 1, y + 0.125, metalUV);
+          }
           continue;
         }
 

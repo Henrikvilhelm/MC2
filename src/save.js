@@ -1,6 +1,11 @@
 // save.js — gem/load af verden(er) + spiller i localStorage.
 // Format v5 udvides bagudkompatibelt med bl.a. containere, mobs, opskrifter og vejr.
 
+import { serializeXpOrb } from './xp.js';
+import { serializeBoat } from './boats.js';
+import { serializeMob } from './mobs.js';
+import { serializeMinecart } from './minecarts.js';
+
 const KEY = 'mc2-save-v2';
 
 // Fælles stack-format til transient UI-data (cursor og crafting-grids).
@@ -40,20 +45,34 @@ export function saveGame(game) {
     const furnaces = {};
     const containers = {};
     const redstoneStates = {};
+    const frostedIce = {};
     for (const [dim, w] of Object.entries(game.worlds)) {
       edits[dim] = w.serializeEdits();
       furnaces[dim] = w.serializeFurnaces();
       containers[dim] = w.serializeContainers();
       redstoneStates[dim] = w.serializeRedstoneStates();
+      frostedIce[dim] = w.serializeFrostedIce();
     }
     const mobs = {};
     if (game.mobsByDim) {
       for (const [dim, mm] of Object.entries(game.mobsByDim)) {
-        mobs[dim] = mm.mobs.filter(m => !m.dead).map(m => ({
-          type: m.type,
-          pos: [m.pos[0], m.pos[1], m.pos[2]],
-          health: m.health,
-        }));
+        mobs[dim] = mm.mobs.filter(m => !m.dead).map(serializeMob);
+      }
+    }
+    const xpOrbs = {};
+    if (game.xpOrbsByDim) {
+      for (const [dim, list] of Object.entries(game.xpOrbsByDim)) xpOrbs[dim] = list.map(serializeXpOrb);
+    }
+    const boats = {};
+    if (game.boatsByDim) {
+      for (const [dim, list] of Object.entries(game.boatsByDim)) {
+        boats[dim] = list.filter(boat => !boat.dead).map(serializeBoat);
+      }
+    }
+    const minecarts = {};
+    if (game.minecartsByDim) {
+      for (const [dim, list] of Object.entries(game.minecartsByDim)) {
+        minecarts[dim] = list.filter(cart => !cart.dead).map(serializeMinecart);
       }
     }
     const data = {
@@ -83,8 +102,14 @@ export function saveGame(game) {
       furnaces,
       containers,
       redstoneStates,
+      frostedIce,
       unlocked: [...(game.unlocked || [])],
       mobs,
+      xpOrbs,
+      boats,
+      minecarts,
+      ridingBoatId: game.ridingBoat ? game.ridingBoat.id : null,
+      ridingMinecartId: game.ridingMinecart ? game.ridingMinecart.id : null,
       savedAt: Date.now(),
     };
     localStorage.setItem(KEY, JSON.stringify(data));

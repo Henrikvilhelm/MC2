@@ -1,19 +1,26 @@
 // player.js — spiller-fysik: AABB-kollision mod voxels, gang/flyvning, faldskade
 
 import { vec3 } from './math.js';
-import { isSolid, B } from './blocks.js';
+import { isSolid, B, isWaterBlock } from './blocks.js';
 import { WORLD_H } from './chunk.js';
 import {
   EFFECT_DEFS, createEffect, speedMultiplier, serializeEffects, deserializeEffects,
 } from './effects.js';
 import { stackToSave, stackFromSave } from './save.js';
-import { xpForLevel, xpProgress, reduceIncomingDamage, rollDurability } from './enchanting.js';
+import { xpForLevel, xpProgress, reduceIncomingDamage, rollDurability, armorStats, enchLevel, depthStriderMultiplier, soulSandSpeedMultiplier, soulSpeedDurabilityChance } from './enchanting.js';
 import { getItemDef } from './items.js';
+import { iceSlipperiness, slideMomentum } from './ice.js';
 
 const GRAVITY = 28;
 const JUMP_VEL = 8.6;
 const MAX_FALL = 55;
 const EPS = 0.0001;
+export const SHIELD_BLOCK_DELAY = 0.25;
+export const SHIELD_DISABLE_TIME = 5;
+const SHIELD_BLOCKABLE = new Set([
+  'spider', 'wolf', 'enderman', 'slime', 'magma', 'zombie', 'skeleton', 'creeper', 'blaze', 'ghast',
+  'zombified_piglin', 'dragon', 'arrow', 'fireball', 'small_fireball', 'eksplosion', 'player', 'mob', 'test',
+]);
 
 export class Player {
   constructor(world) {
@@ -45,13 +52,21 @@ export class Player {
     this.inLava = false;
     this.onHoney = false;
     this.onSlime = false;
+    this.onIce = false;
     this.didBounce = false;
+    this.blocking = false;
+    this.blockingActive = false;
+    this.blockingTime = 0;
+    this.blockingStack = null;
+    this.shieldCooldown = 0;
+    this.lastDamageBlocked = false;
     this.effects = new Map();           // type -> { type, time, duration, amplifier, timer }
     this.xpTotal = 0;
     this.xpLevel = 0;
     this.xpProgress = 0;
     this.xpNext = 7;
     this.armor = { helmet: null, chestplate: null, leggings: null, boots: null };
+    this.soulSpeedBlock = null;
   }
 
   recomputeXp() {
@@ -170,6 +185,7 @@ export class Player {
     this.onGround = false;
     this.onHoney = false;
     this.onSlime = false;
+    this.onIce = false;
     this.didBounce = false;
     if (this.hurtCooldown > 0) this.hurtCooldown -= dt;
     if (this.swing > 0) this.swing = Math.max(0, this.swing - dt * 3.2);
@@ -190,9 +206,14 @@ export class Player {
     else if (input.sneak) speed = 1.6;
     else if (sprint) speed = 7.0;
     else speed = 4.6;
-    if ((this.inWater || this.inLava) && !this.flying) speed *= 0.6;
     const effectX = Math.floor(this.pos[0]), effectZ = Math.floor(this.pos[2]);
     const belowBlock = this.world.getBlock(effectX, Math.floor(this.pos[1] - 0.2), effectZ);
+    if (!this.flying && this.inWater) speed *= depthStriderMultiplier(enchLevel(this.armor.boots, 'depthStrider'));
+    else if (!this.flying && this.inLava) speed *= 0.6;
+    if (!this.flying && belowBlock === B.SOUL_SAND) {
+      speed *= soulSandSpeedMultiplier(enchLevel(this.armor.boots, 'soulSpeed'));
+    }
+    if (this.blocking) speed = Math.min(speed, 1.6);
     const feetHoney = this.world.getBlock(effectX, Math.floor(this.pos[1] + 0.4), effectZ);
     this.onHoney = !this.flying && (belowBlock === B.HONEY_BLOCK || feetHoney === B.HONEY_BLOCK);
     const speedEffect = this.effects.get('speed');
@@ -206,8 +227,15 @@ export class Player {
     } else {
       // Lidt glidende acceleration for bedre følelse
       const accel = this.onGround || wasGround ? 14 : 4;
-      this.vel[0] += (wx * speed - this.vel[0]) * Math.min(1, accel * dt);
-      this.vel[2] += (wz * speed - this.vel[2]) * Math.min(1, accel * dt);
+      const slipperiness = iceSlipperiness(belowBlock);
+      if (wasGround && slipperiness !== null) {
+        const response = wl > 0 ? accel * 0.35 : 0;
+        this.vel[0] = slideMomentum(this.vel[0], wx * speed, dt, slipperiness, response);
+        this.vel[2] = slideMomentum(this.vel[2], wz * speed, dt, slipperiness, response);
+      } else {
+        this.vel[0] += (wx * speed - this.vel[0]) * Math.min(1, accel * dt);
+        this.vel[2] += (wz * speed - this.vel[2]) * Math.min(1, accel * dt);
+      }
       this.vel[1] -= GRAVITY * dt;
       if (this.vel[1] < -MAX_FALL) this.vel[1] = -MAX_FALL;
       if (this.onLadder && !this.flying) {
@@ -231,14 +259,16 @@ export class Player {
     // Vand/lava-tjek
     const feetBlock = this.world.getBlock(Math.floor(this.pos[0]), Math.floor(this.pos[1] + 0.4), Math.floor(this.pos[2]));
     const headBlock = this.world.getBlock(Math.floor(this.pos[0]), Math.floor(this.pos[1] + this.eyeHeight), Math.floor(this.pos[2]));
-    this.inWater = feetBlock === 8;
+    this.inWater = isWaterBlock(feetBlock);
     const bodyBlock = this.world.getBlock(Math.floor(this.pos[0]), Math.floor(this.pos[1] + 0.9), Math.floor(this.pos[2]));
     this.onLadder = !this.flying && (feetBlock === B.LADDER || bodyBlock === B.LADDER);
-    this.headInWater = headBlock === 8;
+    this.headInWater = isWaterBlock(headBlock);
     this.inLava = feetBlock === 41 || headBlock === 41;
     const groundBlock = this.world.getBlock(Math.floor(this.pos[0]), Math.floor(this.pos[1] - 0.2), Math.floor(this.pos[2]));
+    this.onIce = !this.flying && this.onGround && iceSlipperiness(groundBlock) !== null;
     this.onHoney = !this.flying && (groundBlock === B.HONEY_BLOCK || feetBlock === B.HONEY_BLOCK || bodyBlock === B.HONEY_BLOCK);
     this.onSlime = this.onSlime || groundBlock === B.SLIME_BLOCK || feetBlock === B.SLIME_BLOCK;
+    this.tickSoulSpeed();
 
     // Faldskade
     if (this.flying || this.onLadder) {
@@ -246,6 +276,7 @@ export class Player {
     } else if (!this.onGround) {
       if (this.pos[1] > this.fallPeak) this.fallPeak = this.pos[1];
     } else {
+      if (!wasGround && this.onLanded) this.onLanded(Math.max(0, this.fallPeak - this.pos[1]), !!input.sneak);
       if (!wasGround && this.fallPeak - this.pos[1] > 3.5 && this.mode === 'survival' && !this.onHoney && !this.onSlime) {
         const dmg = Math.floor(this.fallPeak - this.pos[1] - 3);
         if (dmg > 0) this.damage(dmg, 'fald');
@@ -268,12 +299,107 @@ export class Player {
     if (this.pos[1] > WORLD_H + 32) { this.pos[1] = WORLD_H + 32; this.vel[1] = Math.min(0, this.vel[1]); }
   }
 
-  damage(amount, cause = '') {
-    if (this.mode !== 'survival' || this.hurtCooldown > 0) return;
+  tickSoulSpeed(rng = Math.random) {
+    const x = Math.floor(this.pos[0]), y = Math.floor(this.pos[1] - 0.2), z = Math.floor(this.pos[2]);
+    const active = !this.flying && this.onGround && this.world.getBlock(x, y, z) === B.SOUL_SAND;
+    const key = active ? x + ',' + y + ',' + z : null;
+    const changed = key !== this.soulSpeedBlock;
+    this.soulSpeedBlock = key;
+    const boots = this.armor.boots;
+    if (!active || !changed || this.mode !== 'survival' || !boots || enchLevel(boots, 'soulSpeed') <= 0 ||
+      !Number.isFinite(boots.dur) || boots.dur <= 0 || rng() >= soulSpeedDurabilityChance(boots)) return false;
+    boots.dur--;
+    if (this.onArmorDurability) this.onArmorDurability(boots);
+    if (boots.dur <= 0) {
+      this.armor.boots = null;
+      if (this.onArmorBreak) this.onArmorBreak(getItemDef(boots.id).name);
+    }
+    return true;
+  }
+
+  updateBlocking(dt, stack, wantsBlocking) {
+    const step = Math.max(0, Number.isFinite(dt) ? dt : 0);
+    const cooldown = this.shieldCooldown;
+    this.shieldCooldown = Math.max(0, cooldown - step);
+    const blockingStep = cooldown > 0 ? Math.max(0, step - cooldown) : step;
+    const kind = stack ? getItemDef(stack.id).tool?.kind : null;
+    const valid = wantsBlocking && kind === 'shield' && stack.dur !== 0 && this.shieldCooldown <= 0;
+    if (!valid) {
+      this.blocking = false;
+      this.blockingActive = false;
+      this.blockingTime = 0;
+      this.blockingStack = stack || null;
+      return;
+    }
+    if (this.blockingStack !== stack) this.blockingTime = 0;
+    this.blockingTime += blockingStep;
+    this.blockingStack = stack;
+    this.blocking = true;
+    this.blockingActive = this.blockingTime >= SHIELD_BLOCK_DELAY;
+  }
+
+  isFrontal(sourcePos) {
+    if (!sourcePos || sourcePos.length < 3) return false;
+    const sx = Number(sourcePos[0]), sz = Number(sourcePos[2]);
+    if (!Number.isFinite(sx) || !Number.isFinite(sz)) return false;
+    const dx = sx - this.pos[0], dz = sz - this.pos[2];
+    const distance = Math.hypot(dx, dz);
+    if (distance <= 0.0001) return true;
+    const look = this.getLookDir();
+    const lookLength = Math.hypot(look[0], look[2]);
+    if (lookLength <= 0.0001) return false;
+    return (look[0] * dx + look[2] * dz) / (lookLength * distance) >= 0;
+  }
+
+  damageShield(amount) {
+    const stack = this.blockingStack;
+    if (!stack || amount <= 0 || stack.dur == null || stack.dur === Infinity || !rollDurability(stack)) return;
+    stack.dur = Math.max(0, stack.dur - Math.ceil(amount));
+    if (this.onShieldDurability) this.onShieldDurability(stack);
+    if (stack.dur > 0) return;
+    if (this.onShieldBreak) this.onShieldBreak(stack);
+    this.blocking = false;
+    this.blockingActive = false;
+    this.blockingTime = 0;
+    this.blockingStack = null;
+  }
+
+  tryBlockDamage(amount, cause, sourcePos, options = {}) {
+    if (!this.blockingActive || this.shieldCooldown > 0 || !SHIELD_BLOCKABLE.has(cause) || !this.isFrontal(sourcePos)) return false;
+    if (options.axe) {
+      this.shieldCooldown = SHIELD_DISABLE_TIME;
+      this.blocking = false;
+      this.blockingActive = false;
+      this.blockingTime = 0;
+      this.damageShield(Math.max(1, Math.ceil(amount)));
+      return false;
+    }
+    this.damageShield(amount >= 3 ? Math.ceil(amount) : 0);
+    this.lastDamageBlocked = true;
+    return true;
+  }
+
+  knockback(dx, dz, force, vertical = 0) {
+    const length = Math.hypot(dx, dz);
+    if (length <= 0.0001 || !Number.isFinite(force)) return;
+    const scale = 1 - armorStats(this.armor).knockbackResistance;
+    this.vel[0] += dx / length * force * scale;
+    this.vel[2] += dz / length * force * scale;
+    if (vertical > 0) this.vel[1] = Math.max(this.vel[1], vertical * scale);
+  }
+
+  damage(amount, cause = '', sourcePos = null, options = {}) {
+    this.lastDamageBlocked = false;
+    if (this.mode !== 'survival' || this.hurtCooldown > 0) return 0;
+    if (enchLevel(this.armor.boots, 'frostWalker') > 0 && (cause === 'magma_block' || cause === 'campfire')) return 0;
+    if (this.tryBlockDamage(amount, cause, sourcePos, options)) {
+      this.hurtCooldown = 0.6;
+      return 0;
+    }
     let finalAmount = amount;
     const bypassArmor = ['void', 'sult', 'starve', 'poison'].includes(cause);
     if (!bypassArmor && amount > 0) {
-      finalAmount = reduceIncomingDamage(amount, this.armor);
+      finalAmount = reduceIncomingDamage(amount, this.armor, cause);
       // Armor slides kun når skaden rammer; Unbreaking kan springe tab over.
       for (const slot of Object.keys(this.armor)) {
         const stack = this.armor[slot];
@@ -289,6 +415,7 @@ export class Player {
     this.hurtCooldown = 0.6;
     if (this.onHurt) this.onHurt(finalAmount, cause);
     if (this.health <= 0 && this.onDeath) this.onDeath(cause);
+    return finalAmount;
   }
 
   respawn() {
@@ -340,6 +467,8 @@ export class Player {
   applyEffect(type, duration, amplifier = 0) {
     const effect = createEffect(type, duration, amplifier);
     if (!effect) return null;
+    const existing = this.effects.get(type);
+    if (existing && existing.time > 0 && existing.amplifier > effect.amplifier) return existing;
     this.effects.set(type, effect);
     return effect;
   }
@@ -360,8 +489,9 @@ export class Player {
       const def = EFFECT_DEFS[type];
       if (!def || !def.interval) continue;
       effect.timer = (effect.timer || 0) + dt;
-      if (effect.timer < def.interval) continue;
-      effect.timer -= def.interval;
+      const interval = def.interval / (effect.amplifier + 1);
+      if (effect.timer < interval) continue;
+      effect.timer -= interval;
       if (type === 'poison' && this.health > def.minHealth) {
         this.damage(def.damage, 'poison');
         changed = true;
@@ -378,6 +508,7 @@ export class Player {
       pos: [this.pos[0], this.pos[1], this.pos[2]],
       yaw: this.yaw, pitch: this.pitch,
       mode: this.mode, flying: this.flying, health: this.health, hunger: this.hunger,
+      shieldCooldown: this.shieldCooldown,
       effects: serializeEffects(this.effects),
       xpTotal: this.xpTotal, xpLevel: this.xpLevel, xpProgress: this.xpProgress,
       armor: Object.fromEntries(Object.entries(this.armor).map(([slot, stack]) => [slot, stackToSave(stack)])),
@@ -392,6 +523,11 @@ export class Player {
     this.flying = !!o.flying;
     this.health = o.health ?? this.maxHealth;
     this.hunger = o.hunger ?? this.maxHunger;
+    this.shieldCooldown = Number.isFinite(o.shieldCooldown) ? Math.max(0, o.shieldCooldown) : 0;
+    this.blocking = false;
+    this.blockingActive = false;
+    this.blockingTime = 0;
+    this.blockingStack = null;
     this.effects = deserializeEffects(o.effects);
     this.xpTotal = Number.isFinite(o.xpTotal) ? Math.max(0, o.xpTotal) : 0;
     this.recomputeXp();

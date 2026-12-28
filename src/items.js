@@ -28,6 +28,34 @@ export const I = {
   SUGAR: 266, MELON_SLICE: 267, GLISTERING_MELON: 268, SPIDER_EYE: 269,
   LAPIS_LAZULI: 270, ENCHANTED_BOOK: 271,
   LEATHER_HELMET: 272, LEATHER_CHESTPLATE: 273, LEATHER_LEGGINGS: 274, LEATHER_BOOTS: 275,
+  GUNPOWDER: 276,
+  IRON_HELMET: 277, IRON_CHESTPLATE: 278, IRON_LEGGINGS: 279, IRON_BOOTS: 280,
+  GOLD_HELMET: 281, GOLD_CHESTPLATE: 282, GOLD_LEGGINGS: 283, GOLD_BOOTS: 284,
+  DIAMOND_HELMET: 285, DIAMOND_CHESTPLATE: 286, DIAMOND_LEGGINGS: 287, DIAMOND_BOOTS: 288,
+  CHAINMAIL_HELMET: 289, CHAINMAIL_CHESTPLATE: 290, CHAINMAIL_LEGGINGS: 291, CHAINMAIL_BOOTS: 292,
+  BEETROOT_SEEDS: 317, BEETROOT: 318, BEETROOT_SOUP: 319,
+  MELON_SEEDS: 320, PUMPKIN_SEEDS: 321, PUMPKIN_PIE: 322,
+  POISONOUS_POTATO: 323, BOWL: 324, EGG: 325, GLOWSTONE_DUST: 326,
+  POTION_SWIFTNESS_EXTENDED: 327, POTION_FIRE_RESISTANCE_EXTENDED: 328,
+  POTION_POISON_EXTENDED: 329, POTION_REGENERATION_EXTENDED: 330,
+  POTION_HEALING_ENHANCED: 331, POTION_SWIFTNESS_ENHANCED: 332,
+  POTION_POISON_ENHANCED: 333, POTION_REGENERATION_ENHANCED: 334,
+  FISHING_ROD: 335, RAW_COD: 336, COOKED_COD: 337, RAW_SALMON: 338, COOKED_SALMON: 339,
+  TROPICAL_FISH: 340, PUFFERFISH: 341, INK_SAC: 342, SADDLE: 343, NAME_TAG: 344, EMERALD: 345,
+  RAW_COPPER: 367, COPPER_INGOT: 368,
+  SPLASH_POTION_HEALING: 369, SPLASH_POTION_SWIFTNESS: 370,
+  SPLASH_POTION_FIRE_RESISTANCE: 371, SPLASH_POTION_POISON: 372, SPLASH_POTION_REGENERATION: 373,
+  SPLASH_POTION_SWIFTNESS_EXTENDED: 374, SPLASH_POTION_FIRE_RESISTANCE_EXTENDED: 375,
+  SPLASH_POTION_POISON_EXTENDED: 376, SPLASH_POTION_REGENERATION_EXTENDED: 377,
+  SPLASH_POTION_HEALING_ENHANCED: 378, SPLASH_POTION_SWIFTNESS_ENHANCED: 379,
+  SPLASH_POTION_POISON_ENHANCED: 380, SPLASH_POTION_REGENERATION_ENHANCED: 381,
+  OAK_BOAT: 382, JUNGLE_BOAT: 383, SPRUCE_BOAT: 384, ACACIA_BOAT: 385, SWAMP_BOAT: 386,
+  NETHERITE_SCRAP: 388, NETHERITE_INGOT: 389, NETHERITE_UPGRADE: 392,
+  NETHERITE_PICKAXE: 393, NETHERITE_AXE: 394, NETHERITE_SHOVEL: 395,
+  NETHERITE_SWORD: 396, NETHERITE_HOE: 397,
+  NETHERITE_HELMET: 398, NETHERITE_CHESTPLATE: 399,
+  NETHERITE_LEGGINGS: 400, NETHERITE_BOOTS: 401,
+  SHIELD: 405, MINECART: 408,
 };
 
 export const TIERS = {
@@ -35,8 +63,9 @@ export const TIERS = {
   stone: { speed: 4, damage: 3, durability: 132, color: '#8a8a8a', name: 'Sten' },
   iron: { speed: 6, damage: 4, durability: 250, color: '#d8d8d8', name: 'Jern' },
   diamond: { speed: 8, damage: 5, durability: 1561, color: '#5de0d0', name: 'Diamant' },
+  netherite: { speed: 9, damage: 6, durability: 2031, color: '#4a3b45', name: 'Netherite' },
 };
-export const TIER_ORDER = { wood: 0, stone: 1, iron: 2, diamond: 3 };
+export const TIER_ORDER = { wood: 0, stone: 1, iron: 2, diamond: 3, netherite: 4 };
 
 export const ITEMS = {};
 function def(id, name, o) {
@@ -45,14 +74,22 @@ function def(id, name, o) {
 
 def(I.STICK, 'Pind', { icon: 'stick' });
 def(I.COAL, 'Kul', { icon: 'coal' });
+def(I.GUNPOWDER, 'Krudt', { icon: 'gunpowder' });
 def(I.IRON_INGOT, 'Jernbarre', { icon: 'ingot', color: '#d8d8d8' });
 def(I.GOLD_INGOT, 'Guldbarre', { icon: 'ingot', color: '#f5d040' });
+def(I.RAW_COPPER, 'Rå kobber', { icon: 'raw_metal', color: '#d87a4a' });
+def(I.COPPER_INGOT, 'Kobberbarre', { icon: 'ingot', color: '#d87a4a' });
+def(I.NETHERITE_SCRAP, 'Netherite scrap', { icon: 'netherite_scrap', color: '#6f5b50' });
+def(I.NETHERITE_INGOT, 'Netherite-barre', { icon: 'ingot', color: '#4a3b45' });
+def(I.NETHERITE_UPGRADE, 'Netherite Upgrade-skabelon', { icon: 'smithing_template', color: '#4a3b45' });
 def(I.DIAMOND, 'Diamant', { icon: 'diamond' });
+def(I.EMERALD, 'Smaragd', { icon: 'emerald' });
 def(I.FLINT, 'Flint', { icon: 'flint' });
 def(I.ENDER_PEARL, 'Ender-perle', { icon: 'pearl' });
 def(I.EYE_OF_ENDER, 'Eye of Ender', { icon: 'eye' });
 def(I.FLINT_STEEL, 'Flint & stål', { icon: 'flintsteel', stack: 1, repairItem: I.IRON_INGOT });
 def(I.REDSTONE_DUST, 'Redstone-støv', { icon: 'dust' });
+def(I.GLOWSTONE_DUST, 'Glowstone-støv', { icon: 'glowstone_dust' });
 
 // ---- Mad (food.hunger = hvor meget sult der genoprettes, 0-20) ----
 def(I.RAW_BEEF, 'Rå oksekød', { icon: 'meat', color: '#d96a6a', food: { hunger: 3 } });
@@ -78,6 +115,8 @@ def(I.SNOWBALL, 'Snebold', { icon: 'snowball', stack: 16 });
 def(I.CLOCK, 'Ur', { icon: 'clock' });
 def(I.COMPASS, 'Kompas', { icon: 'compass' });
 def(I.SHEARS, 'Saks', { icon: 'shears', stack: 1, repairItem: I.IRON_INGOT, tool: { kind: 'shears', durability: 238 } });
+def(I.SHIELD, 'Skjold', { icon: 'shield', stack: 1, repairItem: B.PLANKS, tool: { kind: 'shield', durability: 336 } });
+def(I.MINECART, 'Minecart', { icon: 'minecart', stack: 1, minecart: true });
 def(I.BONE, 'Ben', { icon: 'bone' });
 def(I.SLIMEBALL, 'Slimeball', { icon: 'slimeball' });
 // ---- Nether-materialer ----
@@ -101,6 +140,25 @@ def(I.BREAD, 'Brød', { icon: 'bread', food: { hunger: 5 } });
 def(I.CARROT, 'Gulerod', { icon: 'carrot', food: { hunger: 3 }, crop: 'carrot' });
 def(I.POTATO, 'Kartoffel', { icon: 'potato', food: { hunger: 1 }, crop: 'potato' });
 def(I.BAKED_POTATO, 'Bagt kartoffel', { icon: 'baked_potato', food: { hunger: 5 } });
+def(I.BEETROOT_SEEDS, 'Rødbedefrø', { icon: 'seeds', crop: 'beetroot' });
+def(I.BEETROOT, 'Rødbede', { icon: 'beetroot', food: { hunger: 1 } });
+def(I.BEETROOT_SOUP, 'Rødbedesuppe', { icon: 'soup', stack: 1, food: { hunger: 6, containerItem: I.BOWL } });
+def(I.MELON_SEEDS, 'Melonfrø', { icon: 'seeds', crop: 'melon' });
+def(I.PUMPKIN_SEEDS, 'Græskarfrø', { icon: 'seeds', crop: 'pumpkin' });
+def(I.PUMPKIN_PIE, 'Græskartærte', { icon: 'pie', food: { hunger: 8 } });
+def(I.POISONOUS_POTATO, 'Giftig kartoffel', { icon: 'poisonous_potato', food: { hunger: 2, poisonChance: 0.6 } });
+def(I.BOWL, 'Skål', { icon: 'bowl' });
+def(I.EGG, 'Æg', { icon: 'egg', stack: 16 });
+def(I.FISHING_ROD, 'Fiskestang', { icon: 'fishing_rod', stack: 1, repairItem: I.STICK, tool: { kind: 'fishing_rod', durability: 64 } });
+def(I.RAW_COD, 'Rå torsk', { icon: 'fish', color: '#c8a86a', food: { hunger: 2 } });
+def(I.COOKED_COD, 'Stegt torsk', { icon: 'fish', color: '#e8d8b0', food: { hunger: 5 } });
+def(I.RAW_SALMON, 'Rå laks', { icon: 'fish', color: '#d87a6a', food: { hunger: 2 } });
+def(I.COOKED_SALMON, 'Stegt laks', { icon: 'fish', color: '#e8a080', food: { hunger: 6 } });
+def(I.TROPICAL_FISH, 'Tropisk fisk', { icon: 'tropical_fish', food: { hunger: 1 } });
+def(I.PUFFERFISH, 'Kuglefisk', { icon: 'pufferfish', food: { hunger: 1, poisonChance: 1, poisonDuration: 240 } });
+def(I.INK_SAC, 'Blæksæk', { icon: 'ink_sac' });
+def(I.SADDLE, 'Sadel', { icon: 'saddle', stack: 1 });
+def(I.NAME_TAG, 'Navneskilt', { icon: 'name_tag', stack: 1 });
 // ---- Brygning ----
 def(I.GLASS_BOTTLE, 'Glasflaske', { icon: 'glass_bottle' });
 def(I.WATER_BOTTLE, 'Vandflaske', { icon: 'potion', color: '#3a6fd8', stack: 1 });
@@ -122,6 +180,55 @@ def(I.POTION_POISON, 'Bryg af gift', {
 def(I.POTION_REGENERATION, 'Bryg af regenerering', {
   icon: 'potion', color: '#ff6a8a', stack: 1, potion: { effect: 'regeneration', duration: 45, amplifier: 0 },
 });
+def(I.POTION_SWIFTNESS_EXTENDED, 'Forlænget bryg af hurtighed', {
+  icon: 'potion', color: '#7df0e4', stack: 1, potion: { effect: 'speed', duration: 480, amplifier: 0 },
+});
+def(I.POTION_FIRE_RESISTANCE_EXTENDED, 'Forlænget bryg af brandmodstand', {
+  icon: 'potion', color: '#ffb040', stack: 1, potion: { effect: 'fire_resistance', duration: 480, amplifier: 0 },
+});
+def(I.POTION_POISON_EXTENDED, 'Forlænget bryg af gift', {
+  icon: 'potion', color: '#a45ad8', stack: 1, potion: { effect: 'poison', duration: 90, amplifier: 0 },
+});
+def(I.POTION_REGENERATION_EXTENDED, 'Forlænget bryg af regenerering', {
+  icon: 'potion', color: '#ff6a8a', stack: 1, potion: { effect: 'regeneration', duration: 90, amplifier: 0 },
+});
+def(I.POTION_HEALING_ENHANCED, 'Bryg af helbredelse II', {
+  icon: 'potion', color: '#ff5a7a', stack: 1, potion: { instantHeal: 8 },
+});
+def(I.POTION_SWIFTNESS_ENHANCED, 'Bryg af hurtighed II', {
+  icon: 'potion', color: '#7df0e4', stack: 1, potion: { effect: 'speed', duration: 90, amplifier: 1 },
+});
+def(I.POTION_POISON_ENHANCED, 'Bryg af gift II', {
+  icon: 'potion', color: '#a45ad8', stack: 1, potion: { effect: 'poison', duration: 22.5, amplifier: 1 },
+});
+def(I.POTION_REGENERATION_ENHANCED, 'Bryg af regenerering II', {
+  icon: 'potion', color: '#ff6a8a', stack: 1, potion: { effect: 'regeneration', duration: 22.5, amplifier: 1 },
+});
+export const SPLASH_POTION_BY_BASE = {};
+export const SPLASH_POTION_ITEMS = [];
+for (const [splashId, baseId] of [
+  [I.SPLASH_POTION_HEALING, I.POTION_HEALING],
+  [I.SPLASH_POTION_SWIFTNESS, I.POTION_SWIFTNESS],
+  [I.SPLASH_POTION_FIRE_RESISTANCE, I.POTION_FIRE_RESISTANCE],
+  [I.SPLASH_POTION_POISON, I.POTION_POISON],
+  [I.SPLASH_POTION_REGENERATION, I.POTION_REGENERATION],
+  [I.SPLASH_POTION_SWIFTNESS_EXTENDED, I.POTION_SWIFTNESS_EXTENDED],
+  [I.SPLASH_POTION_FIRE_RESISTANCE_EXTENDED, I.POTION_FIRE_RESISTANCE_EXTENDED],
+  [I.SPLASH_POTION_POISON_EXTENDED, I.POTION_POISON_EXTENDED],
+  [I.SPLASH_POTION_REGENERATION_EXTENDED, I.POTION_REGENERATION_EXTENDED],
+  [I.SPLASH_POTION_HEALING_ENHANCED, I.POTION_HEALING_ENHANCED],
+  [I.SPLASH_POTION_SWIFTNESS_ENHANCED, I.POTION_SWIFTNESS_ENHANCED],
+  [I.SPLASH_POTION_POISON_ENHANCED, I.POTION_POISON_ENHANCED],
+  [I.SPLASH_POTION_REGENERATION_ENHANCED, I.POTION_REGENERATION_ENHANCED],
+]) {
+  const base = ITEMS[baseId];
+  def(splashId, base.name.replace(/bryg/i, 'Splash-bryg'), {
+    icon: 'splash_potion', color: base.color, stack: 1,
+    splashPotion: { ...base.potion }, basePotion: baseId,
+  });
+  SPLASH_POTION_BY_BASE[baseId] = splashId;
+  SPLASH_POTION_ITEMS.push(splashId);
+}
 def(I.SUGAR, 'Sukker', { icon: 'sugar' });
 def(I.MELON_SLICE, 'Melonskive', { icon: 'melon_slice', food: { hunger: 2 } });
 def(I.GLISTERING_MELON, 'Glimrende melon', { icon: 'glistering_melon' });
@@ -129,18 +236,39 @@ def(I.SPIDER_EYE, 'Edderkoppeøje', { icon: 'spider_eye' });
 // ---- Enchanting og armor ----
 def(I.LAPIS_LAZULI, 'Lapis lazuli', { icon: 'lapis' });
 def(I.ENCHANTED_BOOK, 'Fortryllet bog', { icon: 'book', stack: 1 });
-const LEATHER_ARMOR = [
-  [I.LEATHER_HELMET, 'Læderhue', 'helmet', 1, 55],
-  [I.LEATHER_CHESTPLATE, 'Læderrustning', 'chestplate', 3, 80],
-  [I.LEATHER_LEGGINGS, 'Læderbukser', 'leggings', 2, 75],
-  [I.LEATHER_BOOTS, 'Læderstøvler', 'boots', 1, 65],
+const ARMOR_ITEMS = [
+  [I.LEATHER_HELMET, 'Læderhue', 'helmet', 1, 55, I.LEATHER, '#a86a3a'],
+  [I.LEATHER_CHESTPLATE, 'Læderrustning', 'chestplate', 3, 80, I.LEATHER, '#a86a3a'],
+  [I.LEATHER_LEGGINGS, 'Læderbukser', 'leggings', 2, 75, I.LEATHER, '#a86a3a'],
+  [I.LEATHER_BOOTS, 'Læderstøvler', 'boots', 1, 65, I.LEATHER, '#a86a3a'],
+  [I.GOLD_HELMET, 'Guldhjelm', 'helmet', 2, 77, I.GOLD_INGOT, '#f5d040'],
+  [I.GOLD_CHESTPLATE, 'Guldrustning', 'chestplate', 5, 112, I.GOLD_INGOT, '#f5d040'],
+  [I.GOLD_LEGGINGS, 'Guldbukser', 'leggings', 3, 105, I.GOLD_INGOT, '#f5d040'],
+  [I.GOLD_BOOTS, 'Guldstøvler', 'boots', 1, 91, I.GOLD_INGOT, '#f5d040'],
+  [I.CHAINMAIL_HELMET, 'Ringbrynjehjelm', 'helmet', 2, 165, I.IRON_INGOT, '#8a8a8a'],
+  [I.CHAINMAIL_CHESTPLATE, 'Ringbrynje', 'chestplate', 5, 240, I.IRON_INGOT, '#8a8a8a'],
+  [I.CHAINMAIL_LEGGINGS, 'Ringbrynjebukser', 'leggings', 4, 225, I.IRON_INGOT, '#8a8a8a'],
+  [I.CHAINMAIL_BOOTS, 'Ringbrynjestøvler', 'boots', 1, 195, I.IRON_INGOT, '#8a8a8a'],
+  [I.IRON_HELMET, 'Jernhjelm', 'helmet', 2, 165, I.IRON_INGOT, '#d8d8d8'],
+  [I.IRON_CHESTPLATE, 'Jernrustning', 'chestplate', 6, 240, I.IRON_INGOT, '#d8d8d8'],
+  [I.IRON_LEGGINGS, 'Jernbukser', 'leggings', 5, 225, I.IRON_INGOT, '#d8d8d8'],
+  [I.IRON_BOOTS, 'Jernstøvler', 'boots', 2, 195, I.IRON_INGOT, '#d8d8d8'],
+  [I.DIAMOND_HELMET, 'Diamanthjelm', 'helmet', 3, 363, I.DIAMOND, '#5de0d0', 2, 0],
+  [I.DIAMOND_CHESTPLATE, 'Diantrustning', 'chestplate', 8, 528, I.DIAMOND, '#5de0d0', 2, 0],
+  [I.DIAMOND_LEGGINGS, 'Diamantbukser', 'leggings', 6, 495, I.DIAMOND, '#5de0d0', 2, 0],
+  [I.DIAMOND_BOOTS, 'Diamantstøvler', 'boots', 3, 429, I.DIAMOND, '#5de0d0', 2, 0],
+  [I.NETHERITE_HELMET, 'Netherite-hjelm', 'helmet', 3, 407, I.NETHERITE_INGOT, '#4a3b45', 3, 0.1],
+  [I.NETHERITE_CHESTPLATE, 'Netherite-rustning', 'chestplate', 8, 592, I.NETHERITE_INGOT, '#4a3b45', 3, 0.1],
+  [I.NETHERITE_LEGGINGS, 'Netherite-bukser', 'leggings', 6, 555, I.NETHERITE_INGOT, '#4a3b45', 3, 0.1],
+  [I.NETHERITE_BOOTS, 'Netherite-støvler', 'boots', 3, 481, I.NETHERITE_INGOT, '#4a3b45', 3, 0.1],
 ];
-for (const [id, name, slot, points, durability] of LEATHER_ARMOR) {
+for (const [id, name, slot, points, durability, repairItem, color, toughness = 0, knockbackResistance = 0] of ARMOR_ITEMS) {
   def(id, name, {
-    icon: 'armor', color: '#a86a3a', stack: 1, repairItem: I.LEATHER,
-    armor: { slot, points, durability },
+    icon: 'armor', color, stack: 1, repairItem,
+    armor: { slot, points, durability, toughness, knockbackResistance },
   });
 }
+export const ARMOR_ITEM_IDS = ARMOR_ITEMS.map(item => item[0]);
 
 // Maks-holdbarhed for et værktøjs- eller armor-item (0 hvis ingen holdbarhed)
 export function toolMaxDur(id) {
@@ -164,10 +292,18 @@ for (const [tier, t] of Object.entries(TIERS)) {
         durability: t.durability,
       },
       color: t.color, stack: 1,
-      repairItem: { wood: B.PLANKS, stone: B.COBBLE, iron: I.IRON_INGOT, diamond: I.DIAMOND }[tier],
+      repairItem: { wood: B.PLANKS, stone: B.COBBLE, iron: I.IRON_INGOT, diamond: I.DIAMOND, netherite: I.NETHERITE_INGOT }[tier],
     });
   }
 }
+
+export const NETHERITE_TOOL_IDS = [
+  I.NETHERITE_PICKAXE, I.NETHERITE_AXE, I.NETHERITE_SHOVEL, I.NETHERITE_SWORD, I.NETHERITE_HOE,
+];
+export const NETHERITE_ARMOR_IDS = [
+  I.NETHERITE_HELMET, I.NETHERITE_CHESTPLATE, I.NETHERITE_LEGGINGS, I.NETHERITE_BOOTS,
+];
+export const NETHERITE_GEAR_IDS = [...NETHERITE_TOOL_IDS, ...NETHERITE_ARMOR_IDS];
 
 // Samlet opslag: blokke og items i ét interface. ITEMS har prioritet, men nye
 // blok-ID'er må også være >=100 så længe de ikke kolliderer med et item-ID.
@@ -188,8 +324,8 @@ export function isPlaceableBlock(id) {
 
 // Alle items til kreativ-paletten
 export const CREATIVE_ITEMS = [
-  I.STICK, I.COAL, I.IRON_INGOT, I.GOLD_INGOT, I.DIAMOND, I.FLINT,
-  I.FLINT_STEEL, I.ENDER_PEARL, I.EYE_OF_ENDER, I.REDSTONE_DUST,
+  I.STICK, I.COAL, I.GUNPOWDER, I.IRON_INGOT, I.GOLD_INGOT, I.RAW_COPPER, I.COPPER_INGOT, I.DIAMOND, I.EMERALD, I.FLINT,
+  I.FLINT_STEEL, I.ENDER_PEARL, I.EYE_OF_ENDER, I.REDSTONE_DUST, I.GLOWSTONE_DUST,
   I.WOOD_PICKAXE, I.STONE_PICKAXE, I.IRON_PICKAXE, I.DIAMOND_PICKAXE,
   I.WOOD_AXE, I.STONE_AXE, I.IRON_AXE, I.DIAMOND_AXE,
   I.WOOD_SHOVEL, I.STONE_SHOVEL, I.IRON_SHOVEL, I.DIAMOND_SHOVEL,
@@ -198,16 +334,25 @@ export const CREATIVE_ITEMS = [
   I.RAW_CHICKEN, I.COOKED_CHICKEN, I.RAW_MUTTON, I.COOKED_MUTTON,
   I.APPLE, I.ROTTEN_FLESH, I.MAGMA_CREAM,
   I.STRING, I.FEATHER, I.LEATHER, I.ARROW, I.BOW, I.GOLDEN_APPLE,
-  I.SNOWBALL, I.CLOCK, I.COMPASS, I.SHEARS,
+  I.SNOWBALL, I.CLOCK, I.COMPASS, I.SHEARS, I.SHIELD,
   I.BONE, I.SLIMEBALL,
   I.BLAZE_ROD, I.GHAST_TEAR, I.GOLD_NUGGET, I.WHEAT,
   I.QUARTZ, I.CLAY_BALL, I.BRICK, I.NETHER_BRICK, I.HONEYCOMB,
   I.PRISMARINE_SHARD, I.PRISMARINE_CRYSTAL, I.PAPER, I.BOOK,
   I.WHEAT_SEEDS, I.WOOD_HOE, I.STONE_HOE, I.IRON_HOE, I.DIAMOND_HOE,
   I.BREAD, I.CARROT, I.POTATO, I.BAKED_POTATO,
+  I.BEETROOT_SEEDS, I.BEETROOT, I.BEETROOT_SOUP, I.MELON_SEEDS, I.PUMPKIN_SEEDS,
+  I.PUMPKIN_PIE, I.POISONOUS_POTATO, I.BOWL, I.EGG,
+  I.FISHING_ROD, I.RAW_COD, I.COOKED_COD, I.RAW_SALMON, I.COOKED_SALMON,
+  I.TROPICAL_FISH, I.PUFFERFISH, I.INK_SAC, I.SADDLE, I.NAME_TAG,
   I.GLASS_BOTTLE, I.WATER_BOTTLE, I.BLAZE_POWDER, I.NETHER_WART,
   I.AWKWARD_POTION, I.POTION_HEALING, I.POTION_SWIFTNESS, I.POTION_FIRE_RESISTANCE,
-  I.POTION_POISON, I.POTION_REGENERATION, I.SUGAR, I.MELON_SLICE, I.GLISTERING_MELON, I.SPIDER_EYE,
+  I.POTION_POISON, I.POTION_REGENERATION,
+  I.POTION_SWIFTNESS_EXTENDED, I.POTION_FIRE_RESISTANCE_EXTENDED, I.POTION_POISON_EXTENDED, I.POTION_REGENERATION_EXTENDED,
+  I.POTION_HEALING_ENHANCED, I.POTION_SWIFTNESS_ENHANCED, I.POTION_POISON_ENHANCED, I.POTION_REGENERATION_ENHANCED,
+  ...SPLASH_POTION_ITEMS,
+  I.SUGAR, I.MELON_SLICE, I.GLISTERING_MELON, I.SPIDER_EYE,
+  ...ARMOR_ITEM_IDS,
 ];
 
 // ---- Spawn-æg (creative): højreklik spawner mobben ----
@@ -237,6 +382,35 @@ for (const [key, type, name, col, spot] of EGG_TYPES) {
   def(id, 'Spawn-æg: ' + name, { icon: 'egg', color: col, spot, spawnMob: type });
   CREATIVE_ITEMS.push(id);
 }
+let nextExtraEggId = 346;
+for (const [key, type, name, col, spot] of [
+  ['VILLAGER', 'villager', 'Landsbyboer', '#a86a3a', '#e0b088'],
+  ['FOX', 'fox', 'Ræv', '#d86a2a', '#f0e0d0'],
+  ['OCELOT', 'ocelot', 'Ozelot', '#d8b84a', '#3a2a1a'],
+  ['PANDA', 'panda', 'Panda', '#e8e8e8', '#2a2a2a'],
+  ['TURTLE', 'turtle', 'Havskildpadde', '#4a8a4a', '#d8c86a'],
+]) {
+  const id = nextExtraEggId++;
+  I['SPAWN_EGG_' + key] = id;
+  def(id, 'Spawn-æg: ' + name, { icon: 'egg', color: col, spot, spawnMob: type });
+  CREATIVE_ITEMS.push(id);
+}
+
+export const BOAT_TYPES = [
+  { key: 'oak', item: I.OAK_BOAT, ingredient: B.PLANKS, tile: 'planks', name: 'Eg båd', color: '#b58a50' },
+  { key: 'jungle', item: I.JUNGLE_BOAT, ingredient: B.JUNGLE_LOG, tile: 'jungle_log_side', name: 'Jungle-båd', color: '#9a6a3a' },
+  { key: 'spruce', item: I.SPRUCE_BOAT, ingredient: B.SPRUCE_LOG, tile: 'spruce_log_side', name: 'Gran-båd', color: '#6f4f32' },
+  { key: 'acacia', item: I.ACACIA_BOAT, ingredient: B.ACACIA_LOG, tile: 'acacia_log_side', name: 'Akacie-båd', color: '#c46f38' },
+  { key: 'swamp', item: I.SWAMP_BOAT, ingredient: B.SWAMP_LOG, tile: 'swamp_log_side', name: 'Sumpe-båd', color: '#657044' },
+];
+export const BOAT_ITEMS = BOAT_TYPES.map(type => type.item);
+export const BOAT_BY_ITEM = Object.fromEntries(BOAT_TYPES.map(type => [type.item, type]));
+for (const type of BOAT_TYPES) {
+  def(type.item, type.name, { icon: 'boat', stack: 1, boat: type.key, tile: type.tile, color: type.color });
+  CREATIVE_ITEMS.push(type.item);
+}
+CREATIVE_ITEMS.push(I.NETHERITE_SCRAP, I.NETHERITE_INGOT, I.NETHERITE_UPGRADE, ...NETHERITE_GEAR_IDS);
+CREATIVE_ITEMS.push(I.MINECART);
 
 // ---- Ikon-tegning (48x48 canvas, pixel-art stil) ----
 export function drawItemIcon(canvas, itemDef) {
@@ -256,6 +430,12 @@ export function drawItemIcon(canvas, itemDef) {
     case 'coal':
       R(5, 5, 6, 6, '#1c1c1c'); R(4, 7, 8, 3, '#1c1c1c'); R(6, 4, 3, 2, '#3a3a3a'); R(7, 6, 2, 2, '#4a4a4a');
       break;
+    case 'raw_metal': {
+      const col = d.color || '#d87a4a';
+      R(4, 5, 7, 7, col); R(3, 7, 9, 4, col); R(6, 3, 4, 3, shade(col, 20));
+      R(5, 6, 2, 2, shade(col, 35)); R(9, 9, 2, 2, shade(col, -30)); R(4, 11, 6, 2, shade(col, -20));
+      break;
+    }
     case 'ingot':
       R(3, 6, 10, 5, d.color || '#ccc'); R(4, 5, 8, 1, '#ffffff55'); R(3, 10, 10, 1, '#00000055');
       R(5, 7, 2, 2, '#ffffff66');
@@ -263,6 +443,10 @@ export function drawItemIcon(canvas, itemDef) {
     case 'diamond':
       R(6, 3, 4, 2, '#7df0e4'); R(4, 5, 8, 3, '#5de0d0'); R(5, 8, 6, 3, '#3fc8bc');
       R(6, 11, 4, 2, '#2aa89e'); R(6, 5, 2, 2, '#c8fff8');
+      break;
+    case 'emerald':
+      R(6, 3, 4, 2, '#7df0a0'); R(4, 5, 8, 3, '#3fc86a'); R(5, 8, 6, 3, '#2aa84e');
+      R(6, 11, 4, 2, '#18783a'); R(6, 5, 2, 2, '#c8ffd8');
       break;
     case 'flint':
       R(5, 4, 6, 8, '#4a4a52'); R(4, 6, 8, 4, '#3a3a42'); R(6, 5, 2, 3, '#6a6a72');
@@ -283,6 +467,14 @@ export function drawItemIcon(canvas, itemDef) {
     case 'dust':
       R(4, 9, 8, 3, '#c82020'); R(5, 7, 6, 2, '#e03030'); R(6, 5, 4, 2, '#ff5050');
       R(6, 8, 1, 1, '#ff8080'); R(9, 10, 1, 1, '#901010');
+      break;
+    case 'gunpowder':
+      R(4, 9, 8, 3, '#555560'); R(5, 7, 6, 2, '#777782'); R(6, 5, 4, 2, '#9a9aa4');
+      R(6, 8, 1, 1, '#c8c8d0'); R(9, 10, 1, 1, '#30303a'); R(11, 7, 1, 1, '#b0b0b8');
+      break;
+    case 'glowstone_dust':
+      R(4, 9, 8, 3, '#c89038'); R(5, 7, 6, 2, '#e8b84a'); R(6, 5, 4, 2, '#ffe080');
+      R(6, 8, 1, 1, '#fff0b0'); R(9, 10, 1, 1, '#a86a28'); R(11, 7, 1, 1, '#ffe8a0');
       break;
     case 'meat': {
       const col = d.color || '#d96a6a';
@@ -472,23 +664,73 @@ export function drawItemIcon(canvas, itemDef) {
       R(7, 7, 2, 1, '#ffb050');
       break;
     case 'potato':
-    case 'baked_potato': {
-      const col = d.icon === 'baked_potato' ? '#a86a32' : '#c8a45a';
+    case 'baked_potato':
+    case 'poisonous_potato': {
+      const col = d.icon === 'baked_potato' ? '#a86a32' : d.icon === 'poisonous_potato' ? '#7a9a4a' : '#c8a45a';
       R(5, 4, 7, 9, col); R(4, 6, 9, 5, col); R(6, 3, 5, 1, shade(col, 20));
       R(6, 6, 2, 2, shade(col, -35)); R(10, 9, 2, 2, shade(col, -35)); R(7, 11, 1, 1, shade(col, 35));
       break;
     }
+    case 'beetroot':
+      R(5, 7, 6, 6, '#a83a5a'); R(6, 6, 4, 2, '#d85a7a'); R(7, 12, 2, 2, '#7a2a42');
+      R(5, 2, 2, 5, '#4a9a3a'); R(9, 1, 2, 6, '#5ab84a'); R(7, 3, 2, 4, '#3a7a2a');
+      break;
+    case 'soup':
+    case 'bowl': {
+      R(3, 7, 10, 5, '#b88a52'); R(4, 12, 8, 2, '#8a5a32'); R(2, 6, 12, 2, '#d8b87a');
+      if (d.icon === 'soup') { R(4, 5, 8, 2, '#a83a4a'); R(6, 4, 2, 1, '#d85a6a'); R(10, 4, 1, 1, '#e8a0a0'); }
+      else R(5, 6, 6, 1, '#6a4428');
+      break;
+    }
+    case 'pie':
+      R(3, 6, 10, 7, '#d8a84e'); R(4, 5, 8, 2, '#f0c86a'); R(5, 8, 6, 3, '#e88a30');
+      for (let x = 4; x < 13; x += 3) R(x, 6, 1, 6, '#f0d080');
+      break;
+    case 'egg':
+      R(6, 3, 4, 2, '#f0f0e8'); R(4, 5, 8, 7, '#f8f8f0'); R(5, 12, 6, 2, '#d8d8d0'); R(6, 5, 2, 3, '#ffffff');
+      break;
+    case 'fishing_rod':
+      for (let i = 0; i < 10; i++) R(3 + i * 0.9, 13 - i, 1.4, 1.4, '#8a6236');
+      R(12, 2, 1, 8, '#d8d8d0'); R(12, 9, 2, 2, '#c83a3a'); R(13, 11, 1, 2, '#e8e8e8');
+      break;
+    case 'fish': {
+      const col = d.color || '#c8a86a';
+      R(3, 6, 9, 5, col); R(11, 4, 3, 3, shade(col, -20)); R(11, 10, 3, 3, shade(col, -20));
+      R(2, 8, 2, 2, shade(col, 25)); R(5, 7, 1, 1, '#202020'); R(6, 10, 5, 1, shade(col, -30));
+      break;
+    }
+    case 'tropical_fish':
+      R(3, 5, 9, 7, '#e8c84a'); R(11, 3, 3, 4, '#e86a3a'); R(11, 10, 3, 4, '#3a8ad8');
+      R(5, 4, 2, 9, '#f0f0e8'); R(8, 5, 2, 7, '#e85a7a'); R(5, 7, 1, 1, '#202020');
+      break;
+    case 'pufferfish':
+      R(5, 4, 6, 9, '#c8b85a'); R(3, 6, 10, 5, '#d8c86a'); R(6, 2, 2, 2, '#8a7a3a'); R(10, 2, 2, 2, '#8a7a3a');
+      R(3, 4, 2, 2, '#8a7a3a'); R(12, 11, 2, 2, '#8a7a3a'); R(6, 6, 1, 1, '#202020'); R(10, 6, 1, 1, '#202020');
+      break;
+    case 'ink_sac':
+      R(5, 4, 6, 9, '#282838'); R(4, 6, 8, 5, '#383848'); R(6, 3, 4, 2, '#505060'); R(7, 12, 2, 2, '#181820');
+      break;
+    case 'saddle':
+      R(4, 4, 8, 4, '#8a4a2a'); R(3, 7, 3, 6, '#6a341e'); R(10, 7, 3, 6, '#6a341e'); R(6, 7, 4, 3, '#b86a3a'); R(5, 12, 2, 2, '#d8d8d0'); R(10, 12, 2, 2, '#d8d8d0');
+      break;
+    case 'name_tag':
+      R(3, 5, 10, 7, '#e8e0c8'); R(4, 6, 8, 1, '#f8f8f0'); R(5, 8, 6, 1, '#8a8a8a'); R(5, 10, 4, 1, '#8a8a8a'); R(11, 3, 2, 3, '#c8c8c8');
+      break;
     case 'glass_bottle':
       R(6, 2, 4, 2, '#c8c8c8'); R(5, 4, 6, 2, '#e8f4ff');
       R(4, 6, 8, 7, '#e8f4ff55'); R(4, 6, 1, 7, '#f4f8ff'); R(11, 6, 1, 7, '#f4f8ff');
       R(5, 13, 6, 1, '#f4f8ff'); R(6, 5, 1, 6, '#ffffff');
       break;
+    case 'splash_potion':
     case 'potion': {
       const col = d.color || '#8a5aa8';
       R(6, 1, 4, 2, '#8a6236'); R(5, 3, 6, 2, '#e8f4ff'); R(4, 5, 8, 8, '#e8f4ff55');
       R(5, 7, 6, 5, col); R(4, 9, 8, 3, col); R(4, 5, 1, 8, '#f4f8ff');
       R(11, 5, 1, 8, '#f4f8ff'); R(5, 13, 6, 1, '#f4f8ff'); R(6, 4, 1, 7, '#ffffff');
       R(6, 8, 2, 1, shade(col, 45));
+      if (d.icon === 'splash_potion') {
+        R(2, 3, 3, 3, '#d85aff'); R(11, 2, 3, 3, '#7df0a0'); R(2, 11, 2, 2, '#d85aff');
+      }
       break;
     }
     case 'blaze_powder':
@@ -515,6 +757,37 @@ export function drawItemIcon(canvas, itemDef) {
       R(5, 4, 6, 8, '#c83a3a'); R(4, 6, 8, 4, '#c83a3a'); R(6, 3, 4, 1, '#e86a5a');
       R(7, 6, 3, 3, '#3a1a1a'); R(6, 5, 1, 1, '#ffb0a0');
       break;
+    case 'netherite_scrap': {
+      const col = d.color || '#6f5b50';
+      R(4, 4, 8, 8, shade(col, -25)); R(5, 5, 6, 6, col); R(6, 6, 4, 4, shade(col, 30));
+      R(3, 7, 2, 3, shade(col, 15)); R(11, 6, 2, 4, shade(col, -10));
+      break;
+    }
+    case 'smithing_template': {
+      const col = d.color || '#4a3b45';
+      R(3, 2, 10, 12, shade(col, -20)); R(4, 3, 8, 10, '#d8d0c0');
+      R(5, 5, 6, 2, col); R(5, 9, 6, 2, col); R(7, 4, 2, 8, shade(col, 25));
+      break;
+    }
+    case 'shield': {
+      R(3, 2, 10, 3, '#8a5a32'); R(2, 4, 12, 6, '#b98a52'); R(3, 10, 10, 3, '#a8783f');
+      R(5, 13, 6, 2, '#8a5a32'); R(7, 14, 2, 2, '#6f451f');
+      R(7, 4, 2, 9, '#d8d8d8'); R(4, 7, 8, 2, '#d8d8d8'); R(6, 6, 4, 4, '#f0f0f0');
+      break;
+    }
+    case 'minecart': {
+      R(3, 5, 10, 3, '#d8d8d8'); R(2, 3, 2, 6, '#a8a8a8'); R(12, 3, 2, 6, '#a8a8a8');
+      R(4, 8, 8, 2, '#777'); R(3, 11, 3, 3, '#333'); R(10, 11, 3, 3, '#333');
+      R(5, 4, 6, 2, '#f0f0f0');
+      break;
+    }
+    case 'boat': {
+      const col = d.color || '#b58a50', dark = shade(col, -35);
+      R(2, 7, 12, 3, dark); R(3, 10, 10, 2, col); R(4, 12, 8, 1, dark);
+      R(3, 5, 2, 3, col); R(11, 5, 2, 3, col); R(7, 3, 2, 5, shade(col, 25));
+      R(4, 8, 8, 1, shade(col, 35));
+      break;
+    }
     default:
       R(5, 5, 6, 6, '#999');
   }

@@ -8,6 +8,9 @@ import { BLOCKS } from './blocks.js';
 import { getItemDef, drawItemIcon } from './items.js';
 import { tileUV, ATLAS_COLS } from './textures.js';
 import { makeRNG } from './noise.js';
+import { boatRenderParts } from './boats.js';
+import { mobEquipmentParts } from './mob_equipment.js';
+import { minecartRenderParts } from './minecarts.js';
 
 // ---- Vibrant Visuals: post-processing shaders ----
 const QUAD_VS = `#version 300 es
@@ -1015,9 +1018,12 @@ export class Renderer {
         mat4.translate(base, base, mob.pos[0], mob.pos[1], mob.pos[2]);
         mat4.rotateY(base, base, mob.yaw);
         if (mob.scale && mob.scale !== 1) mat4.scale(base, base, mob.scale, mob.scale, mob.scale);
-        for (let pi = 0; pi < mob.def.parts.length; pi++) {
-          const part = mob.def.parts[pi];
-          const mesh = this.getMobMesh(mob.type, pi, part);
+        const parts = mob.def.parts.concat(mobEquipmentParts(mob));
+        for (let pi = 0; pi < parts.length; pi++) {
+          const part = parts[pi];
+          const equipmentIndex = pi - mob.def.parts.length;
+          const meshType = equipmentIndex >= 0 ? mob.type + '_weapon_' + mob.weapon.id : mob.type;
+          const mesh = this.getMobMesh(meshType, equipmentIndex >= 0 ? equipmentIndex : pi, part);
           const m = mat4.create();
           mat4.copy(m, base);
           if (part.leg !== undefined || part.arm) {
@@ -1042,7 +1048,93 @@ export class Renderer {
       gl.uniform1f(cup.uniforms.uFogEnabled, 0);
     }
 
-    // --- Projektiler (pile og ildkugler) ---
+    if (game.boats && game.boats.length) {
+      const cup = this.cubeProg;
+      gl.useProgram(cup.prog);
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, this.atlasTex);
+      gl.uniform1i(cup.uniforms.uAtlas, 0);
+      gl.uniformMatrix4fv(cup.uniforms.uViewProj, false, this.viewProj);
+      gl.uniform1f(cup.uniforms.uFogEnabled, 1);
+      gl.uniform3fv(cup.uniforms.uFogColor, fogColor);
+      gl.uniform1f(cup.uniforms.uFogNear, fogNear);
+      gl.uniform1f(cup.uniforms.uFogFar, fogFar);
+      gl.uniform3fv(cup.uniforms.uCamPos, camPos);
+      gl.uniform1f(cup.uniforms.uAlpha, 1);
+      gl.disable(gl.BLEND);
+      gl.depthMask(true);
+      for (const boat of game.boats) {
+        if (boat.dead) continue;
+        const lx = Math.floor(boat.pos[0]), ly = Math.floor(boat.pos[1] + 0.3), lz = Math.floor(boat.pos[2]);
+        const sky = world.getLight(lx, ly, lz) / 15;
+        const blockLight = world.getBlockLight(lx, ly, lz) / 15;
+        const brightness = Math.max(0.10, Math.max(sky * (0.20 + 0.80 * day), blockLight) + 0.04);
+        gl.uniform1f(cup.uniforms.uBrightness, brightness);
+        gl.uniform1f(cup.uniforms.uHurt, boat.damage > 0 ? 0.25 : 0);
+        const base = mat4.create();
+        mat4.translate(base, base, boat.pos[0], boat.pos[1], boat.pos[2]);
+        mat4.rotateY(base, base, boat.yaw);
+        const parts = boatRenderParts(boat);
+        for (let i = 0; i < parts.length; i++) {
+          const part = parts[i];
+          const mesh = this.getMobMesh('boat_' + boat.type, i, part);
+          const m = mat4.create();
+          mat4.copy(m, base);
+          mat4.translate(m, m, part.off[0], part.off[1], part.off[2]);
+          mat4.scale(m, m, part.size[0], part.size[1], part.size[2]);
+          gl.uniformMatrix4fv(cup.uniforms.uModel, false, m);
+          gl.bindVertexArray(mesh.vao);
+          gl.drawElements(gl.TRIANGLES, mesh.count, gl.UNSIGNED_SHORT, 0);
+        }
+      }
+      gl.uniform1f(cup.uniforms.uHurt, 0);
+      gl.uniform1f(cup.uniforms.uFogEnabled, 0);
+    }
+
+    if (game.minecarts && game.minecarts.length) {
+      const cup = this.cubeProg;
+      gl.useProgram(cup.prog);
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, this.atlasTex);
+      gl.uniform1i(cup.uniforms.uAtlas, 0);
+      gl.uniformMatrix4fv(cup.uniforms.uViewProj, false, this.viewProj);
+      gl.uniform1f(cup.uniforms.uFogEnabled, 1);
+      gl.uniform3fv(cup.uniforms.uFogColor, fogColor);
+      gl.uniform1f(cup.uniforms.uFogNear, fogNear);
+      gl.uniform1f(cup.uniforms.uFogFar, fogFar);
+      gl.uniform3fv(cup.uniforms.uCamPos, camPos);
+      gl.uniform1f(cup.uniforms.uAlpha, 1);
+      gl.disable(gl.BLEND);
+      gl.depthMask(true);
+      const parts = minecartRenderParts();
+      for (const cart of game.minecarts) {
+        if (cart.dead) continue;
+        const lx = Math.floor(cart.pos[0]), ly = Math.floor(cart.pos[1] + 0.4), lz = Math.floor(cart.pos[2]);
+        const sky = world.getLight(lx, ly, lz) / 15;
+        const blockLight = world.getBlockLight(lx, ly, lz) / 15;
+        const brightness = Math.max(0.10, Math.max(sky * (0.20 + 0.80 * day), blockLight) + 0.04);
+        gl.uniform1f(cup.uniforms.uBrightness, brightness);
+        gl.uniform1f(cup.uniforms.uHurt, cart.damage > 0 ? 0.25 : 0);
+        const base = mat4.create();
+        mat4.translate(base, base, cart.pos[0], cart.pos[1], cart.pos[2]);
+        mat4.rotateY(base, base, cart.yaw);
+        for (let i = 0; i < parts.length; i++) {
+          const part = parts[i];
+          const mesh = this.getMobMesh('minecart', i, part);
+          const m = mat4.create();
+          mat4.copy(m, base);
+          mat4.translate(m, m, part.off[0], part.off[1], part.off[2]);
+          mat4.scale(m, m, part.size[0], part.size[1], part.size[2]);
+          gl.uniformMatrix4fv(cup.uniforms.uModel, false, m);
+          gl.bindVertexArray(mesh.vao);
+          gl.drawElements(gl.TRIANGLES, mesh.count, gl.UNSIGNED_SHORT, 0);
+        }
+      }
+      gl.uniform1f(cup.uniforms.uHurt, 0);
+      gl.uniform1f(cup.uniforms.uFogEnabled, 0);
+    }
+
+    // --- Projektiler (pile, ildkugler og splash potions) ---
     if (game.projectiles && game.projectiles.length) {
       const cup = this.cubeProg;
       gl.useProgram(cup.prog);
@@ -1060,7 +1152,10 @@ export class Renderer {
       gl.depthMask(true);
       for (const p of game.projectiles) {
         const isFire = p.kind === 'fireball' || p.kind === 'small_fireball';
-        const mesh = this.getMobMesh(isFire ? 'proj_fire' : 'proj_arrow', 0, { tile: isFire ? 'glowstone' : 'planks' });
+        const isSplash = p.kind === 'splash_potion';
+        const mesh = this.getMobMesh(isSplash ? 'proj_splash' : (isFire ? 'proj_fire' : 'proj_arrow'), 0, {
+          tile: isSplash ? 'splash_potion' : (isFire ? 'glowstone' : 'planks'),
+        });
         const speed = Math.hypot(p.vel[0], p.vel[1], p.vel[2]) || 1;
         const yaw = Math.atan2(p.vel[0], p.vel[2]);
         const pitch = Math.asin(Math.max(-1, Math.min(1, p.vel[1] / speed)));
@@ -1068,10 +1163,42 @@ export class Renderer {
         mat4.translate(m, m, p.pos[0], p.pos[1], p.pos[2]);
         mat4.rotateY(m, m, yaw);
         mat4.rotateX(m, m, -pitch);
-        if (p.kind === 'small_fireball') mat4.scale(m, m, 0.2, 0.2, 0.2);
+        if (isSplash) mat4.scale(m, m, 0.25, 0.25, 0.25);
+        else if (p.kind === 'small_fireball') mat4.scale(m, m, 0.2, 0.2, 0.2);
         else if (isFire) mat4.scale(m, m, 0.35, 0.35, 0.35);
         else mat4.scale(m, m, 0.06, 0.06, 0.7);
-        gl.uniform1f(cup.uniforms.uBrightness, isFire ? 1.6 : 0.9);
+        gl.uniform1f(cup.uniforms.uBrightness, isFire ? 1.6 : (isSplash ? 1.25 : 0.9));
+        gl.uniform1f(cup.uniforms.uHurt, 0);
+        gl.uniformMatrix4fv(cup.uniforms.uModel, false, m);
+        gl.bindVertexArray(mesh.vao);
+        gl.drawElements(gl.TRIANGLES, mesh.count, gl.UNSIGNED_SHORT, 0);
+      }
+      gl.uniform1f(cup.uniforms.uFogEnabled, 0);
+    }
+
+    if (game.xpOrbs && game.xpOrbs.length) {
+      const cup = this.cubeProg;
+      gl.useProgram(cup.prog);
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, this.atlasTex);
+      gl.uniform1i(cup.uniforms.uAtlas, 0);
+      gl.uniformMatrix4fv(cup.uniforms.uViewProj, false, this.viewProj);
+      gl.uniform1f(cup.uniforms.uFogEnabled, 1);
+      gl.uniform3fv(cup.uniforms.uFogColor, fogColor);
+      gl.uniform1f(cup.uniforms.uFogNear, fogNear);
+      gl.uniform1f(cup.uniforms.uFogFar, fogFar);
+      gl.uniform3fv(cup.uniforms.uCamPos, camPos);
+      gl.uniform1f(cup.uniforms.uAlpha, 1);
+      gl.disable(gl.BLEND);
+      gl.depthMask(true);
+      const mesh = this.getMobMesh('xp_orb', 0, { tile: 'xp_orb' });
+      for (const orb of game.xpOrbs) {
+        const m = mat4.create();
+        mat4.translate(m, m, orb.pos[0], orb.pos[1], orb.pos[2]);
+        mat4.rotateY(m, m, game.elapsed * 2 + orb.id);
+        const size = 0.16 + Math.min(0.28, Math.log10(orb.value + 1) * 0.07);
+        mat4.scale(m, m, size, size, size);
+        gl.uniform1f(cup.uniforms.uBrightness, 1.4);
         gl.uniform1f(cup.uniforms.uHurt, 0);
         gl.uniformMatrix4fv(cup.uniforms.uModel, false, m);
         gl.bindVertexArray(mesh.vao);

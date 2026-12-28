@@ -3,7 +3,7 @@
 
 import { clamp, smoothstep, lerp } from './math.js';
 import { buildAtlas } from './textures.js';
-import { BLOCKS, B, isRepeater, repeaterId } from './blocks.js';
+import { BLOCKS, B, isRepeater, repeaterId, isWaterBlock } from './blocks.js';
 import { World, createContainer, CONTAINER_SIZES } from './world.js';
 import { Player } from './player.js';
 import { Inventory } from './inventory.js';
@@ -13,16 +13,40 @@ import { Sfx, materialOf } from './audio.js';
 import { saveGame, loadGame, clearSave, weatherFromSave, stackFromSave } from './save.js';
 import { generateMeshData, CHUNK, WORLD_H } from './chunk.js';
 import { runTests } from './tests.js';
-import { MobManager, Mob, MOB_TYPES, deserializeMob } from './mobs.js';
+import { MobManager, Mob, MOB_TYPES, deserializeMob, mobDropCount } from './mobs.js';
+import { rollMobEquipmentDrop, mobEquipmentXp } from './mob_equipment.js';
 import { getItemDef, isPlaceableBlock, I, TIER_ORDER, CREATIVE_ITEMS, toolMaxDur } from './items.js';
 import { matchRecipe, consumeGrid, patternCells, RECIPES } from './recipes.js';
-import { tickFurnace, createFurnaceState, isSmeltable, isFuel } from './furnace.js';
+import {
+  tickFurnace, createFurnaceState, isSmeltable, isFuel, takeFurnaceOutput, drainFurnaceXp,
+} from './furnace.js';
 import { detectPortalFrame, detectEndPortalFrame } from './portal.js';
+import { randomFishingDelay, rollFishingLoot, canFishAt } from './fishing.js';
 import { directionFromLook, isDirectionalComponent, prepareComponent, toggleComparator } from './redstone.js';
 import {
   cropInfo, cropDrops, cropStageId, cropGrowthChance, zombieCropDrop,
-  isFarmlandBlock, isHydratedFarmland, updateFarmlandHydration,
+  isFarmlandBlock, isHydratedFarmland, cropSoilMatches, farmlandMoisture,
+  tickFarmlandMoisture, farmlandTrampleChance, sugarCaneBaseY, sugarCaneHeight, sugarCaneHasWater,
 } from './farming.js';
+import { isCopperBlock, waxCopperBlock, scrapeCopperBlock, tickCopperOxidation } from './copper.js';
+import {
+  isIceBlock, iceBreakReplacement, meltIceBlock, freezeWaterBlock, WATER_FREEZE_CHANCE,
+  freezeWaterAround, tickFrostedIceBlock, ageAdjacentFrostedIce,
+} from './ice.js';
+import { scaledSplashEffect, distanceToAABB, isUndeadMob } from './splash.js';
+import {
+  splitXpValues, createXpOrb, mergeXpOrbs, deserializeXpOrb, XP_ORB_LIFETIME, XP_ORB_ATTRACT_RADIUS,
+} from './xp.js';
+import {
+  BOAT_HEIGHT, createBoat, boatAABB, canPlaceBoat, tickBoat, damageBoat, raycastBoats,
+  findBoatDismount, deserializeBoat, canMobBoardBoat,
+} from './boats.js';
+import {
+  RAIL_HEIGHT, MINECART_HEIGHT, railAxis, railPlacementId, createMinecart, canPlaceMinecart,
+  tickMinecart, damageMinecart, raycastMinecarts, findMinecartDismount, deserializeMinecart,
+} from './minecarts.js';
+import { SMITHING_SLOTS, smithingQuote, smithingUpgradeId } from './smithing.js';
+import { WATER_TICK_INTERVAL, tickWaterFlow } from './water.js';
 import {
   tickBrewing, isBrewingIngredient, isBrewingFuel, isBrewingBottle,
   BREW_TIME, BREWING_SLOTS,
@@ -30,7 +54,7 @@ import {
 import {
   xpProgress, getEnchantOffers, countBookshelves, sharpnessBonus, efficiencyMultiplier,
   rollDurability, mobExperience, oreExperience, anvilQuote, cloneStack, withEnchantment,
-  ENCHANTMENTS, enchLevel,
+  ENCHANTMENTS, enchLevel, applyMending, canEnchant, armorStats, submergedMiningTimeMultiplier, knockbackMultipliers,
 } from './enchanting.js';
 
 function parseSeed(str) {
@@ -63,7 +87,13 @@ class Game {
     this.renderDist = 8;
     this.target = null;
     this.targetMob = null;
+    this.targetBoat = null;
+    this.ridingBoat = null;
+    this.targetMinecart = null;
+    this.ridingMinecart = null;
     this.lastMobAttack = 0;
+    this.lastBoatAttack = 0;
+    this.lastMinecartAttack = 0;
     this.breakProgress = 0;
     this.breakTargetKey = null;
     this.mouseLeft = false;
@@ -90,6 +120,13 @@ class Game {
     this.worlds = {};
     this.mobsByDim = {};
     this.mobs = null;
+    this.boatsByDim = {};
+    this.boats = [];
+    this.minecartsByDim = {};
+    this.minecarts = [];
+    this.xpOrbsByDim = {};
+    this.xpOrbs = [];
+    this.xpPickupTimer = 0;
     this.baseSeed = 0;
     this.dim = 'overworld';
     this.dimPositions = {};
@@ -104,8 +141,9 @@ class Game {
     this.unlockTimer = 0;
     this.furnaceOpen = null;      // posKey på åben ovn (state 'furnace')
     this.chestOpen = null;        // posKey på åben kiste (state 'chest')
-    this.projectiles = [];        // pile/ildkugler i flugt
+    this.projectiles = [];        // pile/ildkugler/splash potions i flugt
     this.bowCooldown = 0;
+    this.splashCooldown = 0;
     this.eatCooldown = 0;
     this.furnaceUiTimer = 0;
     this.brewingUiTimer = 0;
@@ -113,11 +151,15 @@ class Game {
     this.weatherDrops = null;
     this._weatherDrawn = false;
     this.pendingTasks = [];
+    this.fishing = null;
     this.portalTimer = 0;
     this.travelCooldown = 0;
     this.lavaTimer = 0;
     this.magmaTimer = 0;
     this.farmingTimer = 0;
+    this.copperTimer = 0;
+    this.iceTimer = 0;
+    this.waterTimer = 0;
     this.sky = { sunDir: [0, 1, 0], day: 1, timeOfDay: 0.3, fogNear: 60, fogFar: 120 };
 
     try {
@@ -174,6 +216,7 @@ class Game {
       if (this.pendingFurnaces && this.pendingFurnaces[dim]) w.loadFurnaces(this.pendingFurnaces[dim]);
       if (this.pendingContainers && this.pendingContainers[dim]) w.loadContainers(this.pendingContainers[dim]);
       if (this.pendingRedstoneStates && this.pendingRedstoneStates[dim]) w.loadRedstoneStates(this.pendingRedstoneStates[dim]);
+      if (this.pendingFrostedIce && this.pendingFrostedIce[dim]) w.loadFrostedIce(this.pendingFrostedIce[dim]);
       this.worlds[dim] = w;
     }
     return this.worlds[dim];
@@ -184,11 +227,34 @@ class Game {
     return this.mobsByDim[dim];
   }
 
+  getXpOrbs(dim) {
+    if (!this.xpOrbsByDim[dim]) this.xpOrbsByDim[dim] = [];
+    return this.xpOrbsByDim[dim];
+  }
+
+  getBoats(dim) {
+    if (!this.boatsByDim[dim]) this.boatsByDim[dim] = [];
+    return this.boatsByDim[dim];
+  }
+
+  getMinecarts(dim) {
+    if (!this.minecartsByDim[dim]) this.minecartsByDim[dim] = [];
+    return this.minecartsByDim[dim];
+  }
+
   createWorld(seed, save) {
     this.disposePanorama();
     this.baseSeed = seed >>> 0;
     this.worlds = {};
     this.mobsByDim = {};
+    this.boatsByDim = {};
+    this.ridingBoat = null;
+    this.targetBoat = null;
+    this.minecartsByDim = {};
+    this.ridingMinecart = null;
+    this.targetMinecart = null;
+    this.xpOrbsByDim = {};
+    this.xpPickupTimer = 0;
     this.dragonDefeated = !!(save && save.dragonDefeated);
     this.playerCrystals = new Set((save && save.playerCrystals) || []);
     this.endCrystalTimer = 0;
@@ -196,7 +262,9 @@ class Game {
     this.pendingFurnaces = (save && save.furnaces) || null;
     this.pendingContainers = (save && save.containers) || null;
     this.pendingRedstoneStates = (save && save.redstoneStates) || null;
+    this.pendingFrostedIce = (save && save.frostedIce) || null;
     this.projectiles = [];
+    this.splashCooldown = 0;
     this.dim = (save && save.dim) || 'overworld';
     this.dimPositions = (save && save.dimPositions) || {};
     this.world = this.getOrCreateWorld(this.dim);
@@ -205,11 +273,26 @@ class Game {
       this.sfx.hurt(); this.ui.refreshHearts();
       if (this.ui.refreshArmor) this.ui.refreshArmor();
     };
+    this.player.onArmorDurability = () => {
+      if (this.ui.refreshArmor) this.ui.refreshArmor();
+    };
     this.player.onArmorBreak = (name) => {
       this.ui.toastMsg(name + ' gik i stykker!');
       if (this.ui.refreshArmor) this.ui.refreshArmor();
     };
+    this.player.onShieldDurability = () => this.ui.refreshHotbar();
+    this.player.onShieldBreak = (stack) => {
+      if (this.inventory) {
+        if (this.inventory.selectedItem() === stack) this.inventory.hotbar[this.inventory.selected] = null;
+        if (this.inventory.offhand === stack) this.inventory.offhand = null;
+      }
+      this.ui.toastMsg('Skjoldet gik i stykker!');
+      this.ui.refreshHotbar();
+    };
     this.player.onDeath = () => {
+      this.spawnPlayerDeathXp();
+      if (this.ridingBoat) this.dismountBoat();
+      if (this.ridingMinecart) this.dismountMinecart();
       this.player.respawn();
       this.ui.refreshHearts();
       this.ui.refreshHunger();
@@ -217,9 +300,17 @@ class Game {
       if (this.ui.refreshArmor) this.ui.refreshArmor();
       this.ui.toastMsg('Du døde! Genoplivet ved spawn.');
     };
+    this.player.onLanded = (fallHeight, sneaking) => {
+      this.tryTrampleFarmland(this.player, fallHeight, sneaking);
+    };
     this.mobs = this.getMobs(this.dim);
+    this.xpOrbs = this.getXpOrbs(this.dim);
+    this.boats = this.getBoats(this.dim);
+    this.minecarts = this.getMinecarts(this.dim);
     this.target = null;
     this.targetMob = null;
+    this.targetBoat = null;
+    this.targetMinecart = null;
     this.breakProgress = 0;
     this.mouseLeft = false;
     this.mouseRight = false;
@@ -238,11 +329,17 @@ class Game {
     };
     this.weatherDrops = null;
     this.pendingTasks = [];
+    this.fishing = null;
     this.portalTimer = 0;
     this.travelCooldown = 0;
     this.lavaTimer = 0;
     this.magmaTimer = 0;
     this.farmingTimer = 0;
+    this.copperTimer = 0;
+    this.iceTimer = 0;
+    this.waterTimer = 0;
+    this.frostWalkerLevel = 0;
+    this.frostWalkerGround = false;
   }
 
   pregenerate() {
@@ -306,6 +403,35 @@ class Game {
           if (m) mm.mobs.push(m);
         }
       }
+    }
+    if (save.xpOrbs) {
+      for (const [dim, list] of Object.entries(save.xpOrbs)) {
+        this.xpOrbsByDim[dim] = (Array.isArray(list) ? list : []).map(deserializeXpOrb).filter(Boolean);
+      }
+    }
+    if (save.boats) {
+      for (const [dim, list] of Object.entries(save.boats)) {
+        this.boatsByDim[dim] = (Array.isArray(list) ? list : []).map(deserializeBoat).filter(Boolean);
+      }
+    }
+    if (save.minecarts) {
+      for (const [dim, list] of Object.entries(save.minecarts)) {
+        this.minecartsByDim[dim] = (Array.isArray(list) ? list : []).map(deserializeMinecart).filter(Boolean);
+      }
+    }
+    this.xpOrbs = this.getXpOrbs(this.dim);
+    this.boats = this.getBoats(this.dim);
+    this.minecarts = this.getMinecarts(this.dim);
+    this.ridingBoat = this.boats.find(boat => boat.id === save.ridingBoatId) || null;
+    if (this.ridingBoat) {
+      this.ridingBoat.playerRiding = true;
+      this.snapPlayerToBoat(this.ridingBoat);
+    }
+    this.ridingMinecart = this.minecarts.find(cart => cart.id === save.ridingMinecartId) || null;
+    if (this.ridingMinecart) {
+      if (this.ridingBoat) { this.ridingBoat.playerRiding = false; this.ridingBoat = null; }
+      this.ridingMinecart.playerRiding = true;
+      this.snapPlayerToMinecart(this.ridingMinecart);
     }
     this.pregenerate();
     this.enterPlaying();
@@ -588,12 +714,13 @@ class Game {
       else if (e.code === 'KeyE') {
         if (this.state === 'crafting') this.closeCrafting();
         else if (this.state === 'furnace') this.closeFurnace();
-        else if (this.state === 'chest' || this.state === 'crafter' || this.state === 'hopper' || this.state === 'brewing' || this.state === 'enchanting' || this.state === 'anvil') this.closeContainerUI();
+        else if (this.state === 'chest' || this.state === 'crafter' || this.state === 'hopper' || this.state === 'brewing' || this.state === 'enchanting' || this.state === 'anvil' || this.state === 'smithing') this.closeContainerUI();
         else this.toggleInventory();
       }
       else if (e.code === 'Escape' && this.state === 'crafting') { this.closeCrafting(); }
       else if (e.code === 'Escape' && this.state === 'furnace') { this.closeFurnace(); }
-      else if (e.code === 'Escape' && (this.state === 'chest' || this.state === 'crafter' || this.state === 'hopper' || this.state === 'brewing' || this.state === 'enchanting' || this.state === 'anvil')) { this.closeContainerUI(); }
+      else if (e.code === 'Escape' && (this.state === 'chest' || this.state === 'crafter' || this.state === 'hopper' || this.state === 'brewing' || this.state === 'enchanting' || this.state === 'anvil' || this.state === 'smithing')) { this.closeContainerUI(); }
+      else if (e.code === 'KeyQ' && (this.state === 'playing' || this.state === 'inventory')) this.swapOffhand();
       else if (e.code === 'KeyF' && this.state === 'playing' && this.player && this.player.mode === 'creative') {
         this.player.flying = !this.player.flying;
         this.player.vel[1] = 0;
@@ -621,10 +748,13 @@ class Game {
       if (this.state !== 'playing') return;
       if (e.button === 0) {
         this.mouseLeft = true;
-        if (this.targetMob && this.elapsed - this.lastMobAttack > 0.35) {
+        if (this.targetBoat && this.elapsed - this.lastBoatAttack > 0.35) {
+          this.lastBoatAttack = this.elapsed;
+          this.attackBoat(this.targetBoat);
+        } else if (this.targetMob && this.elapsed - this.lastMobAttack > 0.35) {
           this.lastMobAttack = this.elapsed;
           this.attackMob(this.targetMob, this.player.getLookDir());
-        } else if (this.player.mode === 'creative' && this.target && !this.targetMob && this.elapsed - this.lastBreakTime > 0.18) {
+        } else if (this.player.mode === 'creative' && this.target && !this.targetMob && !this.targetBoat && this.elapsed - this.lastBreakTime > 0.18) {
           this.lastBreakTime = this.elapsed;
           this.breakBlock(this.target);
         }
@@ -720,6 +850,26 @@ class Game {
     }
   }
 
+  updateShield(dt) {
+    if (!this.player) return;
+    let stack = null;
+    if (this.inventory) {
+      const main = this.inventory.selectedItem(), offhand = this.inventory.offhand;
+      const valid = s => s && getItemDef(s.id).tool?.kind === 'shield' && s.dur !== 0;
+      stack = valid(main) ? main : valid(offhand) ? offhand : null;
+    }
+    this.player.updateBlocking(dt, stack, this.mouseRight && this.state === 'playing' && !this.ridingBoat && !this.ridingMinecart);
+  }
+
+  swapOffhand() {
+    if (!this.inventory || !this.inventory.swapOffhand()) return false;
+    this.ui.refreshHotbar();
+    if (this.state === 'inventory') this.ui.buildInventory();
+    const stack = this.inventory.offhand;
+    if (stack) this.ui.showSelName(getItemDef(stack.id).name);
+    return true;
+  }
+
   readInput() {
     const k = this.keys;
     return {
@@ -734,6 +884,379 @@ class Game {
   }
 
   // ---- Blok/item-interaktion ----
+  spawnPlayerDeathXp() {
+    if (this.player.mode !== 'survival') return;
+    const droppedXp = Math.min(100, this.player.xpLevel * 7);
+    this.spawnXpOrbs(this.player.pos[0], this.player.pos[1] + 0.5, this.player.pos[2], droppedXp);
+  }
+
+  spawnFurnaceXp(key, xp) {
+    if (xp <= 0 || this.player.mode !== 'survival') return;
+    const [x, y, z] = key.split(',').map(Number);
+    this.spawnXpOrbs(x + 0.5, y + 0.5, z + 0.5, xp);
+  }
+
+  spawnXpOrbs(x, y, z, total, rng = Math.random) {
+    const values = splitXpValues(total);
+    if (!values.length || !this.xpOrbs) return;
+    for (const value of values) {
+      this.xpOrbs.push(createXpOrb(value,
+        [x + (rng() - 0.5) * 0.5, y + rng() * 0.4, z + (rng() - 0.5) * 0.5],
+        [(rng() - 0.5) * 2, 2 + rng() * 2, (rng() - 0.5) * 2]));
+    }
+    mergeXpOrbs(this.xpOrbs);
+  }
+
+  collectXpOrb(points) {
+    if (this.player.mode !== 'survival') return false;
+    const stacks = [this.inventory ? this.inventory.selectedItem() : null, this.inventory ? this.inventory.offhand : null,
+      ...Object.values(this.player.armor || {})];
+    const result = applyMending(stacks, points);
+    if (result.repaired > 0) {
+      if (this.ui.refreshHotbar) this.ui.refreshHotbar();
+      if (this.ui.refreshArmor) this.ui.refreshArmor();
+    }
+    if (result.xp > 0) this.player.addXp(result.xp);
+    return true;
+  }
+
+  tickXpOrbs(dt) {
+    if (!this.world || !this.player || !this.xpOrbs) return;
+    mergeXpOrbs(this.xpOrbs);
+    for (let i = this.xpOrbs.length - 1; i >= 0; i--) {
+      const orb = this.xpOrbs[i];
+      orb.age += dt;
+      if (orb.age >= XP_ORB_LIFETIME) {
+        this.xpOrbs.splice(i, 1);
+        continue;
+      }
+      orb.pickupDelay = Math.max(0, orb.pickupDelay - dt);
+      const drag = Math.pow(0.98, dt * 20);
+      orb.vel[0] *= drag; orb.vel[2] *= drag;
+      orb.vel[1] = orb.vel[1] * drag - 12 * dt;
+      const dx = this.player.pos[0] - orb.pos[0];
+      const dy = this.player.pos[1] + 0.5 - orb.pos[1];
+      const dz = this.player.pos[2] - orb.pos[2];
+      const distance = Math.hypot(dx, dy, dz);
+      if (distance > 0.001 && distance <= XP_ORB_ATTRACT_RADIUS && orb.pickupDelay <= 0) {
+        const speed = 2 + (XP_ORB_ATTRACT_RADIUS - distance) * 1.5;
+        const blend = Math.min(1, Math.max(0, dt * 8));
+        orb.vel[0] += (dx / distance * speed - orb.vel[0]) * blend;
+        orb.vel[1] += (dy / distance * speed - orb.vel[1]) * blend;
+        orb.vel[2] += (dz / distance * speed - orb.vel[2]) * blend;
+      }
+      const next = [orb.pos[0] + orb.vel[0] * dt, orb.pos[1] + orb.vel[1] * dt, orb.pos[2] + orb.vel[2] * dt];
+      const id = this.world.getBlock(Math.floor(next[0]), Math.floor(next[1]), Math.floor(next[2]));
+      if (id && BLOCKS[id].solid) {
+        orb.vel[0] = 0; orb.vel[1] = 0; orb.vel[2] = 0;
+      } else {
+        orb.pos[0] = next[0]; orb.pos[1] = next[1]; orb.pos[2] = next[2];
+      }
+      if (isWaterBlock(this.world.getBlock(Math.floor(orb.pos[0]), Math.floor(orb.pos[1]), Math.floor(orb.pos[2])))) {
+        orb.vel[1] = Math.max(2, orb.vel[1]);
+      }
+    }
+    this.xpPickupTimer = Math.min(0.5, (this.xpPickupTimer || 0) + Math.max(0, dt));
+    while (this.xpPickupTimer >= 0.1) {
+      this.xpPickupTimer -= 0.1;
+      if (this.player.mode !== 'survival') continue;
+      let bestIndex = -1, bestDistance = Infinity;
+      const aabb = this.player.aabb();
+      for (let i = 0; i < this.xpOrbs.length; i++) {
+        const orb = this.xpOrbs[i];
+        if (orb.pickupDelay > 0) continue;
+        const distance = distanceToAABB(orb.pos, aabb);
+        if (distance <= 1 && distance < bestDistance) {
+          bestDistance = distance;
+          bestIndex = i;
+        }
+      }
+      if (bestIndex < 0) continue;
+      const orb = this.xpOrbs[bestIndex];
+      if (!this.collectXpOrb(orb.value)) continue;
+      orb.count--;
+      if (orb.count <= 0) this.xpOrbs.splice(bestIndex, 1);
+      this.sfx.pickup();
+      if (this.ui.refreshXp) this.ui.refreshXp();
+    }
+  }
+
+  boatMobPassengers(boat) {
+    if (!this.mobs || !this.mobs.mobs) return [];
+    return this.mobs.mobs.filter(mob => !mob.dead && mob.boatId === boat.id);
+  }
+
+  boatPassengerCount(boat) {
+    return (boat.playerRiding ? 1 : 0) + this.boatMobPassengers(boat).length;
+  }
+
+  snapMobToBoat(mob, boat, index) {
+    const offset = boat.playerRiding ? 0.35 : (index % 2 === 0 ? -0.35 : 0.35);
+    mob.pos[0] = boat.pos[0] + Math.sin(boat.yaw) * offset;
+    mob.pos[1] = boat.pos[1] + BOAT_HEIGHT;
+    mob.pos[2] = boat.pos[2] + Math.cos(boat.yaw) * offset;
+    mob.vel[0] = boat.vel[0]; mob.vel[1] = 0; mob.vel[2] = boat.vel[2];
+    mob.yaw = boat.yaw;
+    mob.onGround = true;
+    mob.fallPeak = mob.pos[1];
+  }
+
+  releaseMobFromBoat(mob, boat) {
+    if (mob.boatId !== boat.id) return;
+    mob.boatId = null;
+    mob.pos[1] = boat.pos[1] + BOAT_HEIGHT + 0.1;
+    mob.vel[0] = boat.vel[0]; mob.vel[1] = 0; mob.vel[2] = boat.vel[2];
+    mob.onGround = false;
+    mob.fallPeak = mob.pos[1];
+  }
+
+  boardNearbyMobs(boat) {
+    if (!this.mobs || !this.mobs.mobs || boat.playerRiding) return 0;
+    let boarded = 0;
+    const boatBox = boatAABB(boat, 0.15);
+    for (const mob of this.mobs.mobs) {
+      if (this.boatPassengerCount(boat) >= 2) break;
+      if (!canMobBoardBoat(mob)) continue;
+      const mobBox = mob.aabb();
+      const overlaps = mobBox.min[0] <= boatBox.max[0] && mobBox.max[0] >= boatBox.min[0] &&
+        mobBox.min[1] <= boatBox.max[1] && mobBox.max[1] >= boatBox.min[1] &&
+        mobBox.min[2] <= boatBox.max[2] && mobBox.max[2] >= boatBox.min[2];
+      if (!overlaps) continue;
+      mob.boatId = boat.id;
+      this.snapMobToBoat(mob, boat, this.boatMobPassengers(boat).length - 1);
+      boarded++;
+    }
+    return boarded;
+  }
+
+  snapPlayerToBoat(boat) {
+    if (!boat || !this.player) return;
+    this.player.pos[0] = boat.pos[0];
+    this.player.pos[1] = boat.pos[1] + BOAT_HEIGHT;
+    this.player.pos[2] = boat.pos[2];
+    this.player.vel[0] = boat.vel[0]; this.player.vel[1] = 0; this.player.vel[2] = boat.vel[2];
+    this.player.fallPeak = this.player.pos[1];
+    this.player.onGround = true;
+    this.player.inWater = false; this.player.headInWater = false; this.player.inLava = false;
+  }
+
+  mountBoat(boat) {
+    if (!boat || boat.dead || boat.playerRiding || this.ridingBoat || this.boatPassengerCount(boat) >= 2) return false;
+    if (this.ridingMinecart) this.dismountMinecart();
+    boat.playerRiding = true;
+    this.ridingBoat = boat;
+    this.player.flying = false;
+    this.snapPlayerToBoat(boat);
+    this.sfx.click();
+    return true;
+  }
+
+  dismountBoat() {
+    const boat = this.ridingBoat;
+    if (!boat) return false;
+    boat.playerRiding = false;
+    this.ridingBoat = null;
+    const spot = findBoatDismount(this.world, boat, this.player.getLookDir());
+    this.player.teleport(spot[0], spot[1], spot[2]);
+    this.targetBoat = null;
+    return true;
+  }
+
+  placeBoat(itemId, hit) {
+    if (!hit || !this.world || !this.boats) return false;
+    const pos = isWaterBlock(hit.id)
+      ? [hit.x + 0.5, hit.y + 0.55, hit.z + 0.5]
+      : [hit.x + (hit.nx || 0) + 0.5, hit.y + (hit.ny || 0) + 0.05, hit.z + (hit.nz || 0) + 0.5];
+    const boat = createBoat(itemId, pos, this.player.yaw);
+    if (!boat || !canPlaceBoat(this.world, pos)) {
+      this.ui.toastMsg('Der er ikke plads til båden her');
+      return false;
+    }
+    this.boats.push(boat);
+    this.inventory.consumeSelected();
+    this.sfx.place();
+    this.player.swing = 1;
+    this.ui.refreshHotbar();
+    return true;
+  }
+
+  attackBoat(boat) {
+    if (this.player.blocking || !boat || boat.dead) return;
+    const held = this.inventory ? this.inventory.selectedItem() : null;
+    const heldDef = held ? getItemDef(held.id) : null;
+    let damage = 2;
+    if (this.player.mode === 'creative') damage = 10;
+    else if (heldDef && heldDef.tool && ['sword', 'axe'].includes(heldDef.tool.kind)) damage = heldDef.tool.damage;
+    else if (heldDef && heldDef.tool) damage = 2.5;
+    if (this.player.mode !== 'creative') damage += sharpnessBonus(held);
+    const destroyed = damageBoat(boat, damage, this.player.mode === 'creative');
+    this.useToolDurability(true);
+    this.player.swing = 1;
+    this.sfx.dig('wood');
+    if (destroyed) this.destroyBoat(boat, this.player.mode !== 'creative');
+  }
+
+  destroyBoat(boat, drop = true) {
+    const index = this.boats ? this.boats.indexOf(boat) : -1;
+    if (index < 0 || boat.dead) return false;
+    const shouldDrop = drop && this.player.mode === 'survival';
+    if (shouldDrop && !this.inventory.canAddStacks([{ id: boat.itemId, count: 1 }])) {
+      this.ui.toastMsg('Inventory fuld — båden blev ikke ødelagt');
+      return false;
+    }
+    if (this.ridingBoat === boat) this.dismountBoat();
+    for (const mob of this.boatMobPassengers(boat)) this.releaseMobFromBoat(mob, boat);
+    boat.dead = true;
+    this.boats.splice(index, 1);
+    if (this.targetBoat === boat) this.targetBoat = null;
+    if (shouldDrop) {
+      this.inventory.addItem(boat.itemId, 1);
+      this.sfx.pickup();
+      this.ui.refreshHotbar();
+      this.ui.toastMsg('+ ' + getItemDef(boat.itemId).name);
+    }
+    return true;
+  }
+
+  tickBoats(dt, input = {}) {
+    if (!this.world || !this.boats) return;
+    for (let i = this.boats.length - 1; i >= 0; i--) {
+      const boat = this.boats[i];
+      if (boat.dead) continue;
+      const controlled = this.ridingBoat === boat && this.state === 'playing';
+      if (controlled && (input.sneak || input.jump)) this.dismountBoat();
+      tickBoat(boat, dt, this.world, this.ridingBoat === boat && this.state === 'playing' ? input : {});
+      if (boat.pos[1] < -20 || (boat.inLava && boat.damage > 40)) {
+        this.destroyBoat(boat, false);
+        continue;
+      }
+      if (boat.submerged) {
+        if (this.ridingBoat === boat) this.dismountBoat();
+        for (const mob of this.boatMobPassengers(boat)) this.releaseMobFromBoat(mob, boat);
+        continue;
+      }
+      this.boardNearbyMobs(boat);
+      const passengers = this.boatMobPassengers(boat);
+      for (let p = 0; p < passengers.length; p++) this.snapMobToBoat(passengers[p], boat, p);
+      if (this.ridingBoat === boat) this.snapPlayerToBoat(boat);
+    }
+    if (this.mobs && this.mobs.mobs) {
+      for (const mob of this.mobs.mobs) {
+        if (mob.boatId != null && !this.boats.some(boat => !boat.dead && boat.id === mob.boatId)) mob.boatId = null;
+      }
+    }
+  }
+
+  snapPlayerToMinecart(cart) {
+    if (!cart || !this.player) return;
+    this.player.pos[0] = cart.pos[0];
+    this.player.pos[1] = cart.pos[1] + MINECART_HEIGHT;
+    this.player.pos[2] = cart.pos[2];
+    this.player.vel[0] = cart.vel[0]; this.player.vel[1] = 0; this.player.vel[2] = cart.vel[2];
+    this.player.fallPeak = this.player.pos[1];
+    this.player.onGround = true;
+    this.player.inWater = false; this.player.headInWater = false; this.player.inLava = false;
+  }
+
+  mountMinecart(cart) {
+    if (!cart || cart.dead || cart.playerRiding || this.ridingMinecart) return false;
+    if (this.ridingBoat) this.dismountBoat();
+    cart.playerRiding = true;
+    this.ridingMinecart = cart;
+    this.player.flying = false;
+    this.snapPlayerToMinecart(cart);
+    this.sfx.click();
+    return true;
+  }
+
+  dismountMinecart() {
+    const cart = this.ridingMinecart;
+    if (!cart) return false;
+    cart.playerRiding = false;
+    this.ridingMinecart = null;
+    const spot = findMinecartDismount(this.world, cart, this.player.getLookDir());
+    this.player.teleport(spot[0], spot[1], spot[2]);
+    this.targetMinecart = null;
+    return true;
+  }
+
+  placeMinecart(hit) {
+    if (!hit || !this.world || !this.minecarts) return false;
+    let x = hit.x, y = hit.y, z = hit.z;
+    if (railAxis(this.world.getBlock(x, y, z)) === null) {
+      x += hit.nx || 0; y += hit.ny || 0; z += hit.nz || 0;
+    }
+    if (railAxis(this.world.getBlock(x, y, z)) === null) {
+      this.ui.toastMsg('En minecart skal placeres på skinner');
+      return false;
+    }
+    const pos = [x + 0.5, y + RAIL_HEIGHT, z + 0.5];
+    const cart = createMinecart(pos, this.player.yaw);
+    if (!canPlaceMinecart(this.world, pos)) {
+      this.ui.toastMsg('Der er ikke plads til minecarten her');
+      return false;
+    }
+    this.minecarts.push(cart);
+    this.inventory.consumeSelected();
+    this.sfx.place();
+    this.player.swing = 1;
+    this.ui.refreshHotbar();
+    return true;
+  }
+
+  attackMinecart(cart) {
+    if (this.player.blocking || !cart || cart.dead) return;
+    const held = this.inventory ? this.inventory.selectedItem() : null;
+    const heldDef = held ? getItemDef(held.id) : null;
+    let damage = 2;
+    if (this.player.mode === 'creative') damage = 10;
+    else if (heldDef && heldDef.tool && ['sword', 'axe'].includes(heldDef.tool.kind)) damage = heldDef.tool.damage;
+    else if (heldDef && heldDef.tool) damage = 2.5;
+    if (this.player.mode !== 'creative') damage += sharpnessBonus(held);
+    const destroyed = damageMinecart(cart, damage, this.player.mode === 'creative');
+    this.useToolDurability(true);
+    this.player.swing = 1;
+    this.sfx.dig('stone');
+    if (destroyed) this.destroyMinecart(cart, this.player.mode !== 'creative');
+  }
+
+  destroyMinecart(cart, drop = true) {
+    const index = this.minecarts ? this.minecarts.indexOf(cart) : -1;
+    if (index < 0 || cart.dead) return false;
+    const shouldDrop = drop && this.player.mode === 'survival';
+    if (shouldDrop && !this.inventory.canAddStacks([{ id: cart.itemId, count: 1 }])) {
+      this.ui.toastMsg('Inventory fuld — minecarten blev ikke ødelagt');
+      return false;
+    }
+    if (this.ridingMinecart === cart) this.dismountMinecart();
+    cart.dead = true;
+    this.minecarts.splice(index, 1);
+    if (this.targetMinecart === cart) this.targetMinecart = null;
+    if (shouldDrop) {
+      this.inventory.addItem(cart.itemId, 1);
+      this.sfx.pickup();
+      this.ui.refreshHotbar();
+      this.ui.toastMsg('+ ' + getItemDef(cart.itemId).name);
+    }
+    return true;
+  }
+
+  tickMinecarts(dt, input = {}) {
+    if (!this.world || !this.minecarts) return;
+    for (let i = this.minecarts.length - 1; i >= 0; i--) {
+      const cart = this.minecarts[i];
+      if (cart.dead) continue;
+      const controlled = this.ridingMinecart === cart && this.state === 'playing';
+      if (controlled && (input.sneak || input.jump)) this.dismountMinecart();
+      tickMinecart(cart, dt, this.world, this.ridingMinecart === cart && this.state === 'playing' ? input : {});
+      if (cart.pos[1] < -20) {
+        this.destroyMinecart(cart, false);
+        continue;
+      }
+      if (this.ridingMinecart === cart) this.snapPlayerToMinecart(cart);
+    }
+  }
+
   breakInfo(def) {
     const held = this.inventory ? this.inventory.selectedItem() : null;
     const heldDef = held ? getItemDef(held.id) : null;
@@ -748,6 +1271,10 @@ class Game {
     } else if (tool && def.toolKind && tool.kind === def.toolKind) {
       time = def.hardness / (tool.speed * efficiencyMultiplier(held));
     }
+    if (this.player.headInWater) {
+      const level = this.player.armor ? enchLevel(this.player.armor.helmet, 'aquaAffinity') : 0;
+      time *= submergedMiningTimeMultiplier(level);
+    }
     return { time: Math.max(0.05, time), canDrop };
   }
 
@@ -755,7 +1282,7 @@ class Game {
     const crop = cropInfo(id);
     if (crop) return crop.seed;
     if (id === B.NETHER_WART) return I.NETHER_WART;
-    if (id === B.FARMLAND_WET) return B.FARMLAND;
+    if (isFarmlandBlock(id)) return B.FARMLAND;
     return id;
   }
 
@@ -764,6 +1291,11 @@ class Game {
     if (!id || BLOCKS[id].hardness === Infinity) return;
     const def = BLOCKS[id];
     const crop = cropInfo(id);
+    const heldStack = this.inventory.selectedItem();
+    const heldTool = heldStack ? getItemDef(heldStack.id).tool : null;
+    const silkTouch = heldTool && canEnchant(heldStack.id, 'silkTouch') && enchLevel(heldStack, 'silkTouch') > 0;
+    const replacement = (id === B.ICE || id === B.FROSTED_ICE) && !silkTouch ?
+      iceBreakReplacement(this.world, hit.x, hit.y, hit.z, this.dim) : 0;
     const info = this.player.mode === 'survival' ? this.breakInfo(def) : { canDrop: false };
     // Container-indhold skal passe samlet (inkl. blokkens eget drop), før noget
     // ændres. Ellers bliver blokken stående med hele sit indhold intakt.
@@ -782,7 +1314,8 @@ class Game {
       const aboveId = this.world.getBlock(hit.x, hit.y + 1, hit.z);
       if (cropInfo(aboveId)) this.breakBlock({ x: hit.x, y: hit.y + 1, z: hit.z, id: aboveId });
     }
-    if (!this.world.setBlock(hit.x, hit.y, hit.z, 0)) return;
+    if (!this.world.setBlock(hit.x, hit.y, hit.z, replacement)) return;
+    if (id === B.FROSTED_ICE) ageAdjacentFrostedIce(this.world, hit.x, hit.y, hit.z, this.dim);
     if (this.renderer) this.renderer.spawnBreakParticles(hit.x, hit.y, hit.z, id, 16);
     this.sfx.breakBlock(materialOf(id, BLOCKS));
     if (this.player.mode === 'survival' && info.canDrop) {
@@ -793,7 +1326,7 @@ class Game {
         }
         if (drops.length) this.sfx.pickup();
       } else {
-        let dropId = def.drop, count = def.dropCount || 1;
+        let dropId = id === B.FROSTED_ICE ? 0 : (isIceBlock(id) ? (silkTouch ? id : 0) : def.drop), count = def.dropCount || 1;
         if (def.dropMin != null) {
           const max = def.dropMax ?? def.dropMin;
           count = def.dropMin + Math.floor(Math.random() * (max - def.dropMin + 1));
@@ -803,9 +1336,8 @@ class Game {
           if (Math.random() < alt.chance) { dropId = alt.id; count = 1; }
         }
         // Saks på blade giver hele blokken (og slider saksen)
-        const heldStack = this.inventory.selectedItem();
-        const usedShears = id === B.LEAVES && heldStack && heldStack.id === I.SHEARS;
-        if (usedShears) { dropId = B.LEAVES; count = 1; }
+        const usedShears = def.leaves && heldStack && heldStack.id === I.SHEARS;
+        if (usedShears) { dropId = id; count = 1; }
         if (dropId) {
           this.inventory.addItem(dropId, count);
           this.sfx.pickup();
@@ -818,9 +1350,9 @@ class Game {
         }
         this.useToolDurability(false);
         if (usedShears) this.slideDur(heldStack);
+        const xp = oreExperience(id);
+        if (xp > 0) this.spawnXpOrbs(hit.x + 0.5, hit.y + 0.5, hit.z + 0.5, xp);
       }
-      const xp = oreExperience(id);
-      if (xp > 0 && this.player.addXp(xp) && this.ui.refreshXp) this.ui.refreshXp();
       this.ui.refreshHotbar();
     }
     this.player.swing = 1;
@@ -858,7 +1390,9 @@ class Game {
     if (!st) return true;
     const blockId = this.world.getBlock(x, y, z) || B.FURNACE;
     if (!this.spillStacks(blockId, [st.input, st.fuel, st.output])) return false;
+    const xp = drainFurnaceXp(st);
     this.world.furnaces.delete(key);
+    this.spawnFurnaceXp(key, xp);
     return true;
   }
 
@@ -903,7 +1437,7 @@ class Game {
             const id = w.getBlock(wx, wy, wz);
             if (!id) continue;
             const def = BLOCKS[id];
-            if (def.hardness === Infinity) continue; // bedrock m.m. overlever
+            if (def.hardness === Infinity || (def.blastResistance || 0) > R) continue;
             // Yderkanten overlever tilfældigt, centrum ødelægges altid
             if (d > R * 0.55 && Math.random() < 0.45) continue;
             if (id === B.FURNACE || id === B.FURNACE_LIT) {
@@ -914,7 +1448,7 @@ class Game {
               // Kædereaktion!
               w.setBlock(wx, wy, wz, 0);
               this.pendingTasks.push({
-                time: 0.25 + Math.random() * 0.5,
+                time: 0.5 + Math.random() * 1.0,
                 fn: () => this.explode(wx, wy, wz, R, cause, playerCredit),
               });
             } else {
@@ -928,8 +1462,11 @@ class Game {
     const pd = Math.hypot(this.player.pos[0] - x, this.player.pos[1] + 0.9 - y, this.player.pos[2] - z);
     if (pd < R * 1.6) {
       const fireImmune = cause === 'fireball' && this.player.hasEffect('fire_resistance');
-      if (!fireImmune) this.player.damage(Math.max(1, Math.round(18 * (1 - pd / (R * 1.6)))), 'eksplosion');
-      const k = 1 - pd / (R * 1.6);
+      this.player.lastDamageBlocked = false;
+      if (!fireImmune) this.player.damage(Math.max(1, Math.round(18 * (1 - pd / (R * 1.6)))), 'eksplosion', [x, y, z]);
+      const protection = armorStats(this.player.armor);
+      const resistance = (1 - protection.knockbackResistance) * (1 - protection.explosionKnockbackResistance);
+      const k = (1 - pd / (R * 1.6)) * (this.player.lastDamageBlocked ? 0.25 : 1) * resistance;
       this.player.vel[0] += (this.player.pos[0] - x) * k * 1.5;
       this.player.vel[2] += (this.player.pos[2] - z) * k * 1.5;
       this.player.vel[1] = Math.max(this.player.vel[1], 6 * k);
@@ -939,8 +1476,20 @@ class Game {
         const md = Math.hypot(m.pos[0] - x, m.pos[1] - y, m.pos[2] - z);
         if (md < R * 1.6) {
           if (playerCredit) m.lastPlayerHitTime = this.elapsed;
-          m.damage(20 * (1 - md / (R * 1.6)), this, [0, 1, 0]);
+          m.damage(20 * (1 - md / (R * 1.6)), this, [0, 1, 0], cause);
         }
+      }
+    }
+    if (this.boats) {
+      for (const boat of [...this.boats]) {
+        const distance = Math.hypot(boat.pos[0] - x, boat.pos[1] + 0.3 - y, boat.pos[2] - z);
+        if (distance >= R * 1.6) continue;
+        const scale = 1 - distance / (R * 1.6);
+        const destroyed = damageBoat(boat, 20 * scale);
+        boat.vel[0] += (boat.pos[0] - x) * scale * 1.5;
+        boat.vel[2] += (boat.pos[2] - z) * scale * 1.5;
+        boat.vel[1] = Math.max(boat.vel[1], 6 * scale);
+        if (destroyed) this.destroyBoat(boat, true);
       }
     }
     // Partikler og lyd
@@ -959,7 +1508,7 @@ class Game {
     const def = getItemDef(stack.id);
     if (!def.tool) return;
     const kind = def.tool.kind;
-    const mining = kind === 'pickaxe' || kind === 'axe' || kind === 'shovel';
+    const mining = ['pickaxe', 'axe', 'shovel', 'bow', 'fishing_rod'].includes(kind);
     if (isSword ? !['sword', 'axe'].includes(kind) : !mining) return;
     if (!rollDurability(stack)) { this.ui.refreshHotbar(); return; }
     stack.dur--;
@@ -991,12 +1540,12 @@ class Game {
   plantCrop(hit, heldDef) {
     if (!hit || !heldDef || !heldDef.crop || hit.ny !== 1) return false;
     const soil = this.world.getBlock(hit.x, hit.y, hit.z);
-    const netherWart = heldDef.crop === 'nether_wart';
-    if (netherWart ? soil !== B.SOUL_SAND : !isFarmlandBlock(soil)) return false;
+    const stageId = cropStageId(heldDef.crop, 0);
+    const info = cropInfo(stageId);
+    if (!info || !cropSoilMatches(info, soil)) return false;
     const y = hit.y + 1;
     if (this.world.getBlock(hit.x, y, hit.z) !== 0) return false;
-    const stageId = netherWart ? B.NETHER_WART : cropStageId(heldDef.crop, 0);
-    if (!stageId || !this.world.setBlock(hit.x, y, hit.z, stageId)) return false;
+    if (!this.world.setBlock(hit.x, y, hit.z, stageId)) return false;
     this.inventory.consumeSelected();
     this.sfx.place();
     this.player.swing = 1;
@@ -1075,7 +1624,7 @@ class Game {
         Math.floor(eye[0] + dir[0] * t),
         Math.floor(eye[1] + dir[1] * t),
         Math.floor(eye[2] + dir[2] * t));
-      if (id === B.WATER) { found = true; break; }
+      if (isWaterBlock(id)) { found = true; break; }
       if (id && BLOCKS[id].solid) break; // fyld ikke gennem vægge
     }
     if (!found) {
@@ -1112,11 +1661,168 @@ class Game {
     return true;
   }
 
+  findFishingWater() {
+    if (!this.world || !this.player) return null;
+    const eye = this.player.getEye(), dir = this.player.getLookDir();
+    for (let t = 1; t <= 32; t += 0.5) {
+      const x = Math.floor(eye[0] + dir[0] * t), y = Math.floor(eye[1] + dir[1] * t), z = Math.floor(eye[2] + dir[2] * t);
+      if (canFishAt(this.world, x, y, z)) {
+        let openWater = true;
+        for (let dx = -2; dx <= 2 && openWater; dx++) for (let dz = -2; dz <= 2; dz++) {
+          if (!isWaterBlock(this.world.getBlock(x + dx, y, z + dz))) { openWater = false; break; }
+        }
+        return { x, y, z, openWater };
+      }
+      const id = this.world.getBlock(x, y, z);
+      if (id && BLOCKS[id].solid && !BLOCKS[id].liquid) break;
+    }
+    return null;
+  }
+
+  useFishingRod(held) {
+    if (this.fishing) {
+      const active = this.fishing;
+      if (active.state === 'bite' && this.elapsed <= active.expires) {
+        const loot = rollFishingLoot();
+        const stack = { id: loot.id, count: loot.count, ...(loot.ench ? { ench: loot.ench } : {}) };
+        if (!this.inventory.canAddStacks([stack])) {
+          this.ui.toastMsg('Inventory fuld — frigør plads til fangsten');
+          return;
+        }
+        this.inventory.addItem(loot.id, loot.count, false, null, loot.ench ? { ench: loot.ench } : null);
+        if (this.player.addXp(1 + Math.floor(Math.random() * 5)) && this.ui.refreshXp) this.ui.refreshXp();
+        this.fishing = null;
+        this.slideDur(held);
+        this.sfx.pickup();
+        this.ui.toastMsg(`Fangst (${loot.category}): + ${getItemDef(loot.id).name}`);
+        this.ui.refreshHotbar();
+      } else {
+        this.fishing = null;
+        this.ui.toastMsg('Fiskeriet afbrudt');
+      }
+      this.player.swing = 1;
+      return;
+    }
+    const spot = this.findFishingWater();
+    if (!spot) {
+      this.ui.toastMsg('Sig mod vand for at kaste fiskestangen');
+      return;
+    }
+    this.fishing = {
+      state: 'waiting', x: spot.x, y: spot.y, z: spot.z,
+      biteAt: this.elapsed + randomFishingDelay(Math.random, spot.openWater), expires: 0,
+    };
+    this.sfx.splash();
+    this.player.swing = 1;
+  }
+
+  tickFishing() {
+    const active = this.fishing;
+    if (!active) return;
+    if (active.state === 'waiting' && this.elapsed >= active.biteAt) {
+      active.state = 'bite';
+      active.expires = this.elapsed + 1.2;
+      this.sfx.splash();
+      if (this.renderer) this.renderer.spawnBreakParticles(active.x + 0.5, active.y + 1, active.z + 0.5, B.WATER, 8);
+      this.ui.toastMsg('Bid! Højreklik nu for at hale fisken ind');
+    } else if (active.state === 'bite' && this.elapsed > active.expires) {
+      this.fishing = null;
+      this.ui.toastMsg('Fisken slap væk');
+    }
+  }
+
+  tradeWithVillager(mob) {
+    if (!mob || mob.type !== 'villager' || !mob.def.trades || !mob.def.trades.length) return false;
+    if (this.player.mode !== 'survival') {
+      this.ui.toastMsg('Direkte handel kræver survival-mode');
+      return false;
+    }
+    const offer = mob.def.trades[mob.tradeIndex % mob.def.trades.length];
+    const { buy, sell } = offer;
+    if (this.inventory.countItem(buy.id) < buy.count) {
+      this.ui.toastMsg(`Handlen kræver ${buy.count}× ${getItemDef(buy.id).name}`);
+      return false;
+    }
+    const snapshot = this.inventory.serialize();
+    this.inventory.removeItem(buy.id, buy.count);
+    const rest = this.inventory.addItem(sell.id, sell.count);
+    if (rest > 0) {
+      this.inventory.deserialize(snapshot);
+      this.ui.toastMsg('Inventory fuld — handelen er annulleret');
+      return false;
+    }
+    mob.tradeIndex = (mob.tradeIndex + 1) % mob.def.trades.length;
+    this.player.addXp(2);
+    if (this.ui.refreshXp) this.ui.refreshXp();
+    this.ui.refreshHotbar();
+    this.sfx.pickup();
+    this.ui.toastMsg(`Handlet: ${buy.count}× ${getItemDef(buy.id).name} → ${sell.count}× ${getItemDef(sell.id).name}`);
+    return true;
+  }
+
+  tryCopperInteraction(hit, held, heldDef) {
+    if (!hit || !held || !heldDef || this.targetMob) return false;
+    const id = this.world.getBlock(hit.x, hit.y, hit.z);
+    const waxing = heldDef.id === I.HONEYCOMB;
+    const result = waxing ? waxCopperBlock(id) : heldDef.tool?.kind === 'axe' ? scrapeCopperBlock(id) : null;
+    if (!result || !this.world.setBlock(hit.x, hit.y, hit.z, result)) return false;
+    if (waxing) this.inventory.consumeSelected();
+    else if (this.player.mode === 'survival') this.slideDur(held);
+    this.sfx.click();
+    this.player.swing = 1;
+    this.ui.refreshHotbar();
+    this.ui.toastMsg(waxing ? 'Kobberet er vokset' : 'Kobberet er skrabet');
+    return true;
+  }
+
+  throwSplashPotion(held, heldDef) {
+    if (!held || !heldDef.splashPotion || this.splashCooldown > 0) return false;
+    this.inventory.consumeSelected();
+    const eye = this.player.getEye(), dir = this.player.getLookDir();
+    const from = [eye[0] + dir[0] * 0.5, eye[1] + dir[1] * 0.5 - 0.1, eye[2] + dir[2] * 0.5];
+    const to = [eye[0] + dir[0] * 20, eye[1] + dir[1] * 20, eye[2] + dir[2] * 20];
+    this.spawnProjectile('splash_potion', from, to, true, {
+      potion: { ...heldDef.splashPotion }, color: heldDef.color,
+    });
+    this.splashCooldown = 0.45;
+    this.sfx.splash();
+    this.player.swing = 1;
+    this.ui.refreshHotbar();
+    return true;
+  }
+
   onRightClick() {
+    const result = this.onRightClickHand();
+    if (result !== false || !this.inventory || !this.inventory.offhand) return result;
+    const inv = this.inventory, index = inv.selected;
+    const main = inv.hotbar[index];
+    inv.hotbar[index] = inv.offhand;
+    inv.offhand = main;
+    try {
+      return this.onRightClickHand();
+    } finally {
+      const remaining = inv.hotbar[index];
+      inv.hotbar[index] = inv.offhand;
+      inv.offhand = remaining;
+      this.ui.refreshHotbar();
+    }
+  }
+
+  onRightClickHand() {
     const hit = this.target;
     const held = this.inventory ? this.inventory.selectedItem() : null;
     const heldDef = held ? getItemDef(held.id) : null;
     const sneaking = !!(this.keys['ShiftLeft'] || this.keys['ShiftRight']);
+    if (this.ridingBoat || this.ridingMinecart) return true;
+    if (this.targetMinecart && !this.targetMob) {
+      if (!sneaking) this.mountMinecart(this.targetMinecart);
+      return true;
+    }
+    if (this.targetBoat && !this.targetMob) {
+      if (!sneaking) this.mountBoat(this.targetBoat);
+      return true;
+    }
+    if (heldDef && heldDef.tool && heldDef.tool.kind === 'shield') return true;
     // Spawn-æg (creative): højreklik spawner den pågældende mob
     if (heldDef && heldDef.spawnMob && this.player.mode === 'creative') {
       let sx, sy, sz;
@@ -1130,7 +1836,19 @@ class Game {
       this.sfx.click();
       this.ui.toastMsg('Spawnede: ' + (MOB_TYPES[heldDef.spawnMob] ? MOB_TYPES[heldDef.spawnMob].name : heldDef.spawnMob));
       this.player.swing = 1;
-      return;
+      return true;
+    }
+    if (heldDef && heldDef.minecart && hit && !this.targetMob) {
+      this.placeMinecart(hit);
+      return true;
+    }
+    if (heldDef && heldDef.boat && hit && !this.targetMob) {
+      this.placeBoat(held.id, hit);
+      return true;
+    }
+    if (this.targetMob && this.targetMob.type === 'villager') {
+      this.tradeWithVillager(this.targetMob);
+      return true;
     }
     // Tæm ulv med ben (højreklik på ulven)
     if (this.targetMob && heldDef && heldDef.id === I.BONE && this.targetMob.type === 'wolf' && !this.targetMob.tamed) {
@@ -1146,7 +1864,7 @@ class Game {
         this.ui.toastMsg('Ulven accepterede ikke benet — prøv igen');
         wolf.hostileTimer = 6;
       }
-      return;
+      return true;
     }
     // Avl: højreklik et dyr med hvede for at starte kærlighedstilstand
     if (this.targetMob && heldDef && heldDef.id === I.WHEAT &&
@@ -1154,7 +1872,7 @@ class Game {
       const mob = this.targetMob;
       if (mob.breedCd > 0) {
         this.ui.toastMsg(mob.def.name + ' er ikke klar endnu');
-        return;
+        return true;
       }
       this.inventory.consumeSelected();
       this.player.swing = 1;
@@ -1164,46 +1882,58 @@ class Game {
       if (this.renderer) this.renderer.spawnBreakParticles(
         mob.pos[0], mob.pos[1] + mob.def.height + 0.4, mob.pos[2], B.REDSTONE_BLOCK, 8);
       this.ui.refreshHotbar();
-      return;
+      return true;
     }
     // Armor udrustes med højreklik; det gamle stykke byttes direkte til hotbar.
-    if (!this.targetMob && heldDef && heldDef.armor && this.equipArmor(held)) return;
+    if (!this.targetMob && heldDef && heldDef.armor && this.equipArmor(held)) return true;
     // Landbrug har prioritet over almindelig blokplacering.
     if (hit && !this.targetMob && held && heldDef) {
-      if (heldDef.tool && heldDef.tool.kind === 'hoe' && this.tillSoil(hit, held)) return;
-      if (heldDef.crop && this.plantCrop(hit, heldDef)) return;
+      if (this.tryCopperInteraction(hit, held, heldDef)) return true;
+      if (heldDef.tool && heldDef.tool.kind === 'hoe' && this.tillSoil(hit, held)) return true;
+      if (heldDef.crop && this.plantCrop(hit, heldDef)) return true;
     }
     // Interaktion med blok foran (ovn, crafting-bord, håndtag, portal...) har prioritet
     if (hit && !this.targetMob && BLOCKS[hit.id].interactive && (!heldDef || !heldDef.isBlock || sneaking)) {
-      if (this.interact(hit)) return;
+      if (this.interact(hit)) return true;
     }
     // Flasker og potions (efter blok-interaktion, så brewing stand stadig kan åbnes)
     if (!this.targetMob && heldDef) {
-      if (heldDef.id === I.GLASS_BOTTLE) { this.tryFillBottle(); return; }
-      if (heldDef.potion) { this.drinkPotion(held, heldDef); return; }
+      if (heldDef.id === I.GLASS_BOTTLE) return this.tryFillBottle();
+      if (heldDef.splashPotion) return this.throwSplashPotion(held, heldDef);
+      if (heldDef.potion) return this.drinkPotion(held, heldDef);
     }
     // Spis mad (virker også når man ikke sigter på en blok)
     if (heldDef && heldDef.food && this.player.mode === 'survival' && this.eatCooldown <= 0 && !this.targetMob) {
       if (this.player.hunger >= this.player.maxHunger) {
         this.eatCooldown = 0.6;
         this.ui.toastMsg('Du er ikke sulten');
-        return;
+        return true;
       }
       this.eatCooldown = 0.9;
-      this.inventory.consumeSelected();
+      if (heldDef.food.containerItem) {
+        if (!this.consumeSelectedForItem(heldDef.food.containerItem)) return true;
+      } else this.inventory.consumeSelected();
       this.player.eat(heldDef.food.hunger, heldDef.food.heal || 0);
+      if (heldDef.food.poisonChance && Math.random() < heldDef.food.poisonChance) {
+        this.player.applyEffect('poison', heldDef.food.poisonDuration || 4, 0);
+        this.ui.refreshEffects();
+      }
       this.sfx.eat();
       this.player.swing = 1;
       this.ui.refreshHotbar();
       this.ui.refreshHunger();
-      return;
+      return true;
+    }
+    if (heldDef && heldDef.tool && heldDef.tool.kind === 'fishing_rod' && !this.targetMob) {
+      this.useFishingRod(held);
+      return true;
     }
     // Bue: højreklik skyder en pil (kræver pile i inventory)
     if (heldDef && heldDef.tool && heldDef.tool.kind === 'bow' && !this.targetMob) {
-      if (this.bowCooldown > 0) return;
-      if (this.inventory.countItem(I.ARROW) <= 0) { this.ui.toastMsg('Du har ingen pile'); return; }
+      if (this.bowCooldown > 0) return true;
+      if (this.inventory.countItem(I.ARROW) <= 0) { this.ui.toastMsg('Du har ingen pile'); return true; }
       this.bowCooldown = 0.7;
-      this.inventory.removeItem(I.ARROW, 1);
+      if (enchLevel(held, 'infinity') <= 0) this.inventory.removeItem(I.ARROW, 1);
       const eye = this.player.getEye();
       const dir = this.player.getLookDir();
       const from = [eye[0] + dir[0] * 0.5, eye[1] + dir[1] * 0.5 - 0.1, eye[2] + dir[2] * 0.5];
@@ -1212,10 +1942,10 @@ class Game {
       this.slideDur(held);
       this.sfx.tone({ freq: 900, dur: 0.1, gain: 0.08, slideTo: 300 });
       this.player.swing = 1;
-      return;
+      return true;
     }
-    if (!hit || this.targetMob || !this.inventory) return;
-    this.placeBlock();
+    if (!hit || this.targetMob || !this.inventory) return false;
+    return this.placeBlock();
   }
 
   interact(hit) {
@@ -1245,6 +1975,9 @@ class Game {
         return true;
       case 'anvil':
         this.openContainerUI(hit, 'anvil');
+        return true;
+      case 'smithing':
+        this.openContainerUI(hit, 'smithing');
         return true;
       case 'comparator':
         toggleComparator(this.world, hit.x, hit.y, hit.z);
@@ -1371,37 +2104,40 @@ class Game {
 
   canPlaceSugarCane(x, y, z) {
     const below = this.world.getBlock(x, y - 1, z);
-    if (below !== B.GRASS && below !== B.DIRT && below !== B.SAND) return false;
-    for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
-      if (this.world.getBlock(x + dx, y - 1, z + dz) === B.WATER ||
-          this.world.getBlock(x + dx, y, z + dz) === B.WATER) return true;
-    }
-    return false;
+    let baseY = y;
+    if (below === B.SUGAR_CANE) {
+      baseY = sugarCaneBaseY(this.world, x, y - 1, z);
+      if (sugarCaneHeight(this.world, x, baseY, z) >= 3) return false;
+    } else if (![B.GRASS, B.DIRT, B.SAND, B.PODZOL, B.COARSE_DIRT].includes(below)) return false;
+    return sugarCaneHasWater(this.world, x, baseY, z);
   }
 
   placeBlock() {
     const hit = this.target;
-    if (!hit || !this.inventory || this.targetMob) return;
+    if (!hit || !this.inventory || this.targetMob) return false;
     const px = hit.x + hit.nx, py = hit.y + hit.ny, pz = hit.z + hit.nz;
-    if (py < 0 || py >= WORLD_H) return;
+    if (py < 0 || py >= WORLD_H) return false;
     const existing = this.world.getBlock(px, py, pz);
-    if (existing !== 0 && !BLOCKS[existing].liquid) return;
+    if (existing !== 0 && !BLOCKS[existing].liquid) return false;
     const item = this.inventory.selectedItem();
-    if (!item) return;
-    if (!isPlaceableBlock(item.id)) return;
+    if (!item) return false;
+    if (!isPlaceableBlock(item.id)) return false;
     const def = BLOCKS[item.id];
-    if (!def || !def.placeable) return;
+    if (!def || !def.placeable) return false;
     if (def.solid) {
       const a = this.player.aabb();
       if (a.max[0] > px && a.min[0] < px + 1 &&
           a.max[1] > py && a.min[1] < py + 1 &&
-          a.max[2] > pz && a.min[2] < pz + 1) return;
+          a.max[2] > pz && a.min[2] < pz + 1) return false;
     }
-    if (item.id === B.SUGAR_CANE && !this.canPlaceSugarCane(px, py, pz)) return;
+    if (item.id === B.SUGAR_CANE && !this.canPlaceSugarCane(px, py, pz)) return false;
     // Cross/wire-blokke kræver fast støtte nedenunder
-    if (def.needsSupport && !BLOCKS[this.world.getBlock(px, py - 1, pz)].solid) return;
+    if (def.needsSupport && item.id !== B.SUGAR_CANE && !BLOCKS[this.world.getBlock(px, py - 1, pz)].solid) return false;
     // Repeatere placeres med output rettet væk fra spilleren
     let placeId = item.id;
+    if (item.id === B.RAIL_X || item.id === B.RAIL_Z) {
+      placeId = railPlacementId(this.world, px, py, pz, this.player.getLookDir());
+    }
     if (isRepeater(item.id)) {
       const look = this.player.getLookDir();
       const dir = Math.abs(look[0]) > Math.abs(look[2])
@@ -1413,7 +2149,8 @@ class Game {
       const dir = directionFromLook(this.player.getLookDir(), item.id === B.COMPARATOR);
       prepareComponent(this.world, px, py, pz, item.id, dir);
     }
-    if (this.world.setBlock(px, py, pz, placeId)) {
+    const placed = this.world.setBlock(px, py, pz, placeId);
+    if (placed) {
       if (item.id === B.FURNACE) {
         this.world.furnaces.set(World.posKey(px, py, pz), createFurnaceState());
       }
@@ -1428,9 +2165,11 @@ class Game {
     } else if (directional) {
       this.world.redstoneStates.delete(World.posKey(px, py, pz));
     }
+    return placed;
   }
 
   attackMob(mob, dir) {
+    if (this.player.blocking) return;
     const held = this.inventory ? this.inventory.selectedItem() : null;
     const heldDef = held ? getItemDef(held.id) : null;
     let dmg = 2;
@@ -1439,7 +2178,10 @@ class Game {
     else if (heldDef && heldDef.tool) dmg = 2.5;
     if (this.player.mode !== 'creative') dmg += sharpnessBonus(held);
     mob.lastPlayerHitTime = this.elapsed;
-    mob.damage(dmg, this, dir);
+    const knockback = knockbackMultipliers(enchLevel(held, 'knockback'));
+    const knockDir = dir && knockback.horizontal !== 1 ?
+      [dir[0] * knockback.horizontal, dir[1], dir[2] * knockback.horizontal] : dir;
+    mob.damage(dmg, this, knockDir, 'player', knockback.vertical);
     this.useToolDurability(true);
     this.player.swing = 1;
     this.sfx.dig('stone');
@@ -1456,11 +2198,18 @@ class Game {
     this.sfx.pickup();
     this.sfx.mobSound('idle', baby.type);
     this.ui.toastMsg('En baby ' + baby.def.name.toLowerCase() + ' er født!');
+    if (this.player.mode === 'survival') {
+      this.spawnXpOrbs(baby.pos[0], baby.pos[1] + 0.5, baby.pos[2], 1 + Math.floor(Math.random() * 7));
+    }
     if (this.renderer) this.renderer.spawnBreakParticles(
       baby.pos[0], baby.pos[1] + 0.8, baby.pos[2], B.REDSTONE_BLOCK, 12);
   }
 
-  onMobDeath(mob) {
+  onMobDeath(mob, rng = Math.random) {
+    mob.boatId = null;
+    const firstDragonKill = mob.type === 'dragon' && !this.dragonDefeated;
+    const playerKill = mob.lastPlayerHitTime != null && this.elapsed - mob.lastPlayerHitTime <= 5;
+    const looting = playerKill && this.inventory ? enchLevel(this.inventory.selectedItem(), 'looting') : 0;
     // Ender-dragen: stor eksplosion og registrering af nederlag
     if (mob.type === 'dragon') {
       this.dragonDefeated = true;
@@ -1476,19 +2225,35 @@ class Game {
     this.sfx.breakBlock('leaves');
     if (this.sfx.mobSound) this.sfx.mobSound('death', mob.type);
     if (this.player.mode === 'survival' && mob.def.drop) {
-      this.inventory.addItem(mob.def.drop.id, mob.def.drop.count || 1);
-      this.sfx.pickup();
-      this.ui.refreshHotbar();
-      this.ui.toastMsg('+ ' + getItemDef(mob.def.drop.id).name);
+      const count = mobDropCount(mob.def.drop, Math.random, looting);
+      if (count > 0) {
+        this.inventory.addItem(mob.def.drop.id, count);
+        this.sfx.pickup();
+        this.ui.refreshHotbar();
+        this.ui.toastMsg('+ ' + getItemDef(mob.def.drop.id).name);
+      }
     }
-    if (this.player.mode === 'survival' && mob.def.drop2 &&
-        (mob.def.drop2.chance == null || Math.random() < mob.def.drop2.chance)) {
-      this.inventory.addItem(mob.def.drop2.id, mob.def.drop2.count || 1);
-      this.ui.toastMsg('+ ' + getItemDef(mob.def.drop2.id).name);
+    if (this.player.mode === 'survival') {
+      for (const drop of [mob.def.drop2, mob.def.drop3]) {
+        const chance = drop && drop.chance != null ? Math.min(1, drop.chance + looting * 0.01) : null;
+        if (!drop || (chance != null && Math.random() >= chance)) continue;
+        const count = mobDropCount(drop, Math.random);
+        if (count <= 0) continue;
+        this.inventory.addItem(drop.id, count);
+        this.ui.toastMsg('+ ' + getItemDef(drop.id).name);
+      }
+    }
+    if (this.player.mode === 'survival' && playerKill) {
+      const equipment = rollMobEquipmentDrop(mob, rng, looting);
+      if (equipment) {
+        this.inventory.addItem(equipment.id, 1, false, equipment.dur, equipment);
+        this.ui.refreshHotbar();
+        this.ui.toastMsg('+ ' + getItemDef(equipment.id).name);
+      }
     }
     // Sjældent zombie-drop gør carrot/potato-farms mulige i en frisk survival-verden.
     if (this.player.mode === 'survival' && mob.type === 'zombie') {
-      const cropDrop = zombieCropDrop();
+      const cropDrop = zombieCropDrop(Math.random, looting);
       if (cropDrop) {
         this.inventory.addItem(cropDrop, 1);
         this.ui.toastMsg('+ ' + getItemDef(cropDrop).name);
@@ -1496,16 +2261,13 @@ class Game {
     }
     // Lille slime dropper slimeball
     if (this.player.mode === 'survival' && mob.type === 'slime' && mob.scale <= 0.4) {
-      this.inventory.addItem(I.SLIMEBALL, 1);
+      const count = mobDropCount({ count: 1 }, Math.random, looting);
+      this.inventory.addItem(I.SLIMEBALL, count);
       this.ui.toastMsg('+ Slimeball');
     }
-    const playerKill = mob.lastPlayerHitTime != null && this.elapsed - mob.lastPlayerHitTime <= 5;
-    if (this.player.mode === 'survival' && playerKill) {
-      const xp = mobExperience(mob.type);
-      if (this.player.addXp(xp)) {
-        if (this.ui.refreshXp) this.ui.refreshXp();
-        this.ui.toastMsg('+' + xp + ' XP');
-      }
+    if (this.player.mode === 'survival' && playerKill && !mob.isBaby && mob.type !== 'bat') {
+      const xp = (firstDragonKill ? 12000 : mobExperience(mob.type)) + mobEquipmentXp(mob, rng);
+      if (xp > 0) this.spawnXpOrbs(mob.pos[0], mob.pos[1] + 0.5, mob.pos[2], xp);
     }
   }
 
@@ -1515,7 +2277,11 @@ class Game {
     const hit = this.world.raycast(eye, dir, 5.5);
     this.target = hit;
     const mobHit = this.mobs ? this.mobs.raycastMobs(eye, dir, 5.5) : null;
-    this.targetMob = (mobHit && (!hit || mobHit.t < hit.t)) ? mobHit.mob : null;
+    const boatHit = raycastBoats(this.boats ? this.boats.filter(boat => boat !== this.ridingBoat) : [], eye, dir, 5.5);
+    const cartHit = raycastMinecarts(this.minecarts ? this.minecarts.filter(cart => cart !== this.ridingMinecart) : [], eye, dir, 5.5);
+    this.targetMob = (mobHit && (!hit || mobHit.t < hit.t) && (!boatHit || mobHit.t < boatHit.t) && (!cartHit || mobHit.t < cartHit.t)) ? mobHit.mob : null;
+    this.targetBoat = (boatHit && (!hit || boatHit.t < hit.t) && (!mobHit || boatHit.t < mobHit.t) && (!cartHit || boatHit.t < cartHit.t)) ? boatHit.boat : null;
+    this.targetMinecart = (cartHit && (!hit || cartHit.t < hit.t) && (!mobHit || cartHit.t < mobHit.t) && (!boatHit || cartHit.t < boatHit.t)) ? cartHit.cart : null;
 
     if (this.mouseRight && this.elapsed - this.lastPlaceTime > 0.22) {
       this.lastPlaceTime = this.elapsed;
@@ -1523,6 +2289,26 @@ class Game {
     }
 
     if (this.mouseLeft && this.state === 'playing') {
+      if (this.targetMinecart) {
+        if (this.elapsed - this.lastMinecartAttack > 0.35) {
+          this.lastMinecartAttack = this.elapsed;
+          this.attackMinecart(this.targetMinecart);
+        }
+        this.ui.breakbar(false, 0);
+        this.breakProgress = 0;
+        this.breakTargetKey = null;
+        return;
+      }
+      if (this.targetBoat) {
+        if (this.elapsed - this.lastBoatAttack > 0.35) {
+          this.lastBoatAttack = this.elapsed;
+          this.attackBoat(this.targetBoat);
+        }
+        this.ui.breakbar(false, 0);
+        this.breakProgress = 0;
+        this.breakTargetKey = null;
+        return;
+      }
       if (this.targetMob) {
         if (this.elapsed - this.lastMobAttack > 0.35) {
           this.lastMobAttack = this.elapsed;
@@ -1643,7 +2429,7 @@ class Game {
       if (w.timer <= 0) {
         if (w.mode === 'clear') {
           const biome = this.world.gen.biomeAt(Math.floor(this.player.pos[0]), Math.floor(this.player.pos[2]));
-          w.mode = biome === 'snow' ? 'snow' : 'rain';
+          w.mode = biome === 'snow' || biome === 'snowy_taiga' ? 'snow' : 'rain';
           w.timer = 45 + Math.random() * 75;
           this.ui.toastMsg(w.mode === 'snow' ? 'Det sneer...' : 'Det regner...');
         } else {
@@ -1755,7 +2541,7 @@ class Game {
       this.ui.toastMsg('Containeren mangler eller passer ikke til blokken');
       return;
     }
-    this.state = kind; // 'chest' | 'crafter' | 'hopper' | 'brewing' | 'enchanting' | 'anvil'
+    this.state = kind; // 'chest' | 'crafter' | 'hopper' | 'brewing' | 'enchanting' | 'anvil' | 'smithing'
     this.chestOpen = key;
     this.keys = {};
     this.mouseLeft = false;
@@ -1766,6 +2552,7 @@ class Game {
     else if (kind === 'brewing') this.ui.openBrewing();
     else if (kind === 'enchanting') this.ui.openEnchanting();
     else if (kind === 'anvil') this.ui.openAnvil();
+    else if (kind === 'smithing') this.ui.openSmithing();
     else this.ui.openChest();
   }
 
@@ -1777,7 +2564,7 @@ class Game {
 
   closeContainerUI() {
     const st = this.state;
-    if (!['chest', 'crafter', 'hopper', 'brewing', 'enchanting', 'anvil'].includes(st)) return;
+    if (!['chest', 'crafter', 'hopper', 'brewing', 'enchanting', 'anvil', 'smithing'].includes(st)) return;
     if (!this.returnCursorStack()) return;
     this.chestOpen = null;
     if (st === 'crafter') this.ui.closeCrafter();
@@ -1785,6 +2572,7 @@ class Game {
     else if (st === 'brewing') this.ui.closeBrewing();
     else if (st === 'enchanting') this.ui.closeEnchanting();
     else if (st === 'anvil') this.ui.closeAnvil();
+    else if (st === 'smithing') this.ui.closeSmithing();
     else this.ui.closeChest();
     this.ui.showHud(true);
     this.resumeFromOverlay();
@@ -1802,11 +2590,14 @@ class Game {
     if (which === 'output') {
       // Output: kun tag imod
       if (!slot) return;
-      if (!cur) { this.ui.cursorStack = slot; st.output = null; }
-      else if (cur.id === slot.id && cur.count !== Infinity && cur.count + slot.count <= (getItemDef(slot.id).stack || 64)) {
-        cur.count += slot.count;
-        st.output = null;
-      } else return;
+      const canMerge = cur && cur.id === slot.id && cur.count !== Infinity &&
+        cur.count + slot.count <= (getItemDef(slot.id).stack || 64);
+      if (cur && !canMerge) return;
+      const taken = takeFurnaceOutput(st, slot.count, true);
+      if (!taken) return;
+      if (!cur) this.ui.cursorStack = taken.stack;
+      else cur.count += taken.stack.count;
+      this.spawnFurnaceXp(this.furnaceOpen, taken.xp);
     } else {
       if (!cur && !slot) return;
       if (cur && !slot) {
@@ -1969,6 +2760,55 @@ class Game {
     return true;
   }
 
+  smithingState() {
+    const st = this.chestState();
+    return st && st.kind === 'smithing' ? st : null;
+  }
+
+  currentSmithingQuote() {
+    const st = this.smithingState();
+    return st ? smithingQuote(st.slots[SMITHING_SLOTS.TEMPLATE], st.slots[SMITHING_SLOTS.BASE], st.slots[SMITHING_SLOTS.ADDITION])
+      : { valid: false, cost: 0, result: null, reason: 'Åbn et smithing table' };
+  }
+
+  smithingSlotClick(index) {
+    const st = this.smithingState();
+    if (!st) return;
+    if (index === SMITHING_SLOTS.OUTPUT) { this.takeSmithingResult(); return; }
+    if (![SMITHING_SLOTS.TEMPLATE, SMITHING_SLOTS.BASE, SMITHING_SLOTS.ADDITION].includes(index)) return;
+    const cur = this.ui.cursorStack;
+    if (cur) {
+      const valid = index === SMITHING_SLOTS.TEMPLATE ? cur.id === I.NETHERITE_UPGRADE
+        : index === SMITHING_SLOTS.BASE ? !!smithingUpgradeId(cur.id) : cur.id === I.NETHERITE_INGOT;
+      if (!valid) {
+        this.ui.toastMsg(index === SMITHING_SLOTS.TEMPLATE ? 'Kun Netherite Upgrade-skabeloner passer her'
+          : index === SMITHING_SLOTS.BASE ? 'Kun diamond-gear kan opgraderes' : 'Kun netherite-barrer passer her');
+        return;
+      }
+    }
+    this.ui.slotClick(st.slots, index, () => this.ui.buildSmithing());
+    this.ui.refreshHotbar();
+  }
+
+  takeSmithingResult() {
+    const st = this.smithingState(), quote = this.currentSmithingQuote();
+    if (!st || !quote.valid) { this.ui.toastMsg(quote.reason || 'Ingen gyldig smithing-operation'); return false; }
+    if (this.ui.cursorStack) { this.ui.toastMsg('Læg cursor-itemet før du tager resultatet'); return false; }
+    for (const index of [SMITHING_SLOTS.TEMPLATE, SMITHING_SLOTS.BASE, SMITHING_SLOTS.ADDITION]) {
+      const slot = st.slots[index];
+      slot.count--;
+      if (slot.count <= 0) st.slots[index] = null;
+    }
+    st.slots[SMITHING_SLOTS.OUTPUT] = null;
+    this.ui.cursorStack = cloneStack(quote.result);
+    this.ui.cursorStack.count = 1;
+    this.sfx.pickup();
+    this.ui.refreshHotbar();
+    this.ui.buildSmithing();
+    this.ui.updateCursorEl();
+    return true;
+  }
+
   tickBrews(dt) {
     if (!this.world || !this.player) return;
     const px = this.player.pos[0], pz = this.player.pos[2];
@@ -2017,7 +2857,7 @@ class Game {
   scheduleTNT(x, y, z, playerCredit = false) {
     const world = this.world;
     this.pendingTasks.push({
-      time: 3.0,
+      time: 4.0,
       fn: () => {
         if (this.world === world && world.getBlock(x, y, z) === B.TNT_LIT) {
           this.explode(x, y, z, 4, 'explosion', playerCredit);
@@ -2118,7 +2958,7 @@ class Game {
       // 1) Træk fra ovenover. Brewing blokerer kun denne side, ikke et gyldigt
       // push nedad. Kilden forbruges først når hele item-et er indsat.
       let pulled = null, pullContainer = null, pullIndex = -1, pullFurnace = false;
-      if (above && !['brewing', 'enchanting', 'anvil'].includes(above.kind)) {
+      if (above && !['brewing', 'enchanting', 'anvil', 'smithing'].includes(above.kind)) {
         const order = above.kind === 'crafter' ? [9, 0, 1, 2, 3, 4, 5, 6, 7, 8] : above.slots.map((_, i) => i);
         for (const i of order) {
           const s = above.slots[i];
@@ -2135,8 +2975,7 @@ class Game {
       }
       if (pulled && this.insertIntoSlots(c.slots, pulled, 0, c.slots.length) === 0) {
         if (pullFurnace) {
-          aboveFurnace.output.count--;
-          if (aboveFurnace.output.count <= 0) aboveFurnace.output = null;
+          takeFurnaceOutput(aboveFurnace, 1, false);
         } else {
           const s = pullContainer.slots[pullIndex];
           s.count--;
@@ -2146,7 +2985,7 @@ class Game {
 
       // 2) Skub ét item nedad. En brewing stand under hopperen stopper kun
       // pushet; træk fra en almindelig container ovenover virker stadig.
-      if (!below || !['brewing', 'enchanting', 'anvil'].includes(below.kind)) {
+      if (!below || !['brewing', 'enchanting', 'anvil', 'smithing'].includes(below.kind)) {
         const belowId = w.getBlock(x, y - 1, z);
         const belowFurnace = w.furnaces.get(belowKey);
         for (let i = 0; i < c.slots.length; i++) {
@@ -2185,18 +3024,49 @@ class Game {
     }
   }
 
-  // Affyr et projektil ('arrow' | 'fireball') fra from mod to
-  spawnProjectile(kind, from, to, fromPlayer) {
+  // Affyr et projektil ('arrow' | 'fireball' | 'splash_potion') fra from mod to
+  spawnProjectile(kind, from, to, fromPlayer, data = {}) {
     const dx = to[0] - from[0], dy = to[1] - from[1], dz = to[2] - from[2];
     const len = Math.hypot(dx, dy, dz) || 1;
-    const speed = kind === 'fireball' ? 8 : (kind === 'small_fireball' ? 12 : 22);
+    const speed = kind === 'splash_potion' ? 14 : (kind === 'fireball' ? 8 : (kind === 'small_fireball' ? 12 : 22));
     this.projectiles.push({
       kind, fromPlayer,
       pos: [from[0], from[1], from[2]],
       vel: [dx / len * speed, dy / len * speed, dz / len * speed],
       life: 5,
-      damage: kind === 'arrow' ? 5 : (kind === 'small_fireball' ? 4 : 6),
+      damage: kind === 'arrow' ? 5 : (kind === 'small_fireball' ? 4 : (kind === 'fireball' ? 6 : 0)),
+      ...data,
     });
+  }
+
+  splashPotionImpact(p, directEntity = null) {
+    if (!p.potion) return 0;
+    let affected = 0;
+    const apply = (entity, player) => {
+      const direct = directEntity === entity;
+      const distance = direct ? 0 : distanceToAABB(p.pos, entity.aabb());
+      const effect = scaledSplashEffect(p.potion, distance, direct);
+      if (!effect) return;
+      const undead = !player && isUndeadMob(entity.type);
+      if (undead && (effect.effect === 'poison' || effect.effect === 'regeneration')) return;
+      if (effect.instantHeal) {
+        if (player) entity.health = Math.min(entity.maxHealth, entity.health + effect.instantHeal);
+        else if (undead) {
+          if (p.fromPlayer) entity.lastPlayerHitTime = this.elapsed;
+          entity.damage(effect.instantHeal, this, [0, 0, 0], 'splash_potion');
+        } else entity.health = Math.min(entity.def.health * entity.scale, entity.health + effect.instantHeal);
+      } else entity.applyEffect(effect.effect, effect.duration, effect.amplifier);
+      affected++;
+    };
+    apply(this.player, true);
+    if (this.mobs) for (const mob of this.mobs.mobs) {
+      if (!mob.dead) apply(mob, false);
+    }
+    this.sfx.splash();
+    if (this.renderer) this.renderer.spawnBreakParticles(p.pos[0], p.pos[1], p.pos[2], B.GLASS, 16);
+    if (this.ui.refreshHearts) this.ui.refreshHearts();
+    if (this.ui.refreshEffects) this.ui.refreshEffects();
+    return affected;
   }
 
   updateProjectiles(dt) {
@@ -2207,6 +3077,11 @@ class Game {
       p.life -= dt;
       if (p.life <= 0) { this.projectiles.splice(i, 1); continue; }
       if (p.kind === 'arrow') p.vel[1] -= 9 * dt; // tyngdekraft på pile
+      else if (p.kind === 'splash_potion') {
+        const drag = Math.pow(0.99, dt * 20);
+        p.vel[0] *= drag; p.vel[2] *= drag;
+        p.vel[1] = p.vel[1] * drag - 18 * dt;
+      }
       const steps = Math.max(1, Math.ceil(Math.hypot(p.vel[0], p.vel[1], p.vel[2]) * dt / 0.25));
       let removed = false;
       for (let s = 0; s < steps && !removed; s++) {
@@ -2216,7 +3091,8 @@ class Game {
         const bx = Math.floor(p.pos[0]), by = Math.floor(p.pos[1]), bz = Math.floor(p.pos[2]);
         const bid = w.getBlock(bx, by, bz);
         if (bid && BLOCKS[bid].solid) {
-          if (p.kind === 'fireball') this.explode(bx, by, bz, 2, 'fireball', p.fromPlayer);
+          if (p.kind === 'splash_potion') this.splashPotionImpact(p);
+          else if (p.kind === 'fireball') this.explode(bx, by, bz, 2, 'fireball', p.fromPlayer);
           else if (this.renderer) this.renderer.spawnBreakParticles(p.pos[0], p.pos[1], p.pos[2], p.kind === 'small_fireball' ? B.GLOWSTONE : B.STONE, 4);
           this.projectiles.splice(i, 1); removed = true; break;
         }
@@ -2224,23 +3100,34 @@ class Game {
           if (this.mobs) for (const m of this.mobs.mobs) {
             if (m.dead) continue;
             const a = m.aabb();
-            if (p.pos[0] > a.min[0] && p.pos[0] < a.max[0] &&
-                p.pos[1] > a.min[1] && p.pos[1] < a.max[1] &&
-                p.pos[2] > a.min[2] && p.pos[2] < a.max[2]) {
+            const margin = p.kind === 'splash_potion' ? 0.3 : 0;
+            if (p.pos[0] > a.min[0] - margin && p.pos[0] < a.max[0] + margin &&
+                p.pos[1] > a.min[1] - margin && p.pos[1] < a.max[1] + margin &&
+                p.pos[2] > a.min[2] - margin && p.pos[2] < a.max[2] + margin) {
+              if (p.kind === 'splash_potion') {
+                this.splashPotionImpact(p, m);
+                this.projectiles.splice(i, 1); removed = true; break;
+              }
               m.lastPlayerHitTime = this.elapsed;
-              m.damage(p.damage, this, [p.vel[0] * 0.1, 0, p.vel[2] * 0.1]);
+              m.damage(p.damage, this, [p.vel[0] * 0.1, 0, p.vel[2] * 0.1], p.kind);
               this.projectiles.splice(i, 1); removed = true; break;
             }
           }
         } else {
           const pl = this.player;
           const pw = pl.width / 2;
-          if (Math.abs(p.pos[0] - pl.pos[0]) < pw + 0.15 &&
-              p.pos[1] > pl.pos[1] - 0.1 && p.pos[1] < pl.pos[1] + pl.height + 0.1 &&
-              Math.abs(p.pos[2] - pl.pos[2]) < pw + 0.15) {
+          const margin = p.kind === 'splash_potion' ? 0.3 : 0.15;
+          const verticalMargin = p.kind === 'splash_potion' ? 0.3 : 0.1;
+          if (Math.abs(p.pos[0] - pl.pos[0]) < pw + margin &&
+              p.pos[1] > pl.pos[1] - verticalMargin && p.pos[1] < pl.pos[1] + pl.height + verticalMargin &&
+              Math.abs(p.pos[2] - pl.pos[2]) < pw + margin) {
+            if (p.kind === 'splash_potion') {
+              this.splashPotionImpact(p, pl);
+              this.projectiles.splice(i, 1); removed = true; break;
+            }
             const fireImmune = this.player.hasEffect('fire_resistance') &&
               (p.kind === 'fireball' || p.kind === 'small_fireball');
-            if (!fireImmune) pl.damage(p.damage, p.kind);
+            if (!fireImmune) pl.damage(p.damage, p.kind, p.pos);
             if (p.kind === 'fireball') this.explode(p.pos[0], p.pos[1], p.pos[2], 2, 'fireball', p.fromPlayer);
             this.projectiles.splice(i, 1); removed = true; break;
           }
@@ -2370,9 +3257,175 @@ class Game {
     const id = this.world.getBlock(x, y, z);
     const info = cropInfo(id);
     if (!info || info.mature) return false;
-    if (!isFarmlandBlock(this.world.getBlock(x, y - 1, z))) return false;
+    if (!cropSoilMatches(info, this.world.getBlock(x, y - 1, z))) return false;
     const next = cropStageId(info.type, info.stage + 1);
     return !!next && this.world.setBlock(x, y, z, next);
+  }
+
+  tryGrowFruitAt(x, y, z, info) {
+    if (!info || !info.fruit) return false;
+    const dirs = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+    const start = Math.floor(Math.random() * dirs.length);
+    for (let i = 0; i < dirs.length; i++) {
+      const [dx, dz] = dirs[(start + i) % dirs.length];
+      const fx = x + dx, fz = z + dz;
+      if (this.world.getBlock(fx, y, fz) !== 0) continue;
+      const soil = this.world.getBlock(fx, y - 1, fz);
+      if (![B.GRASS, B.DIRT, B.PODZOL, B.COARSE_DIRT].includes(soil) && !isFarmlandBlock(soil)) continue;
+      return this.world.setBlock(fx, y, fz, info.fruit);
+    }
+    return false;
+  }
+
+  decayFarmland(x, y, z) {
+    const id = this.world.getBlock(x, y, z);
+    if (!isFarmlandBlock(id)) return false;
+    const aboveId = this.world.getBlock(x, y + 1, z);
+    if (cropInfo(aboveId)) this.breakBlock({ x, y: y + 1, z, id: aboveId });
+    if (!this.world.setBlock(x, y, z, B.DIRT)) return false;
+    if (this.renderer) this.renderer.spawnBreakParticles(x, y, z, id, 8);
+    this.sfx.breakBlock(materialOf(id, BLOCKS));
+    return true;
+  }
+
+  tickFarmlandBlock(x, y, z, raining, step, rng = Math.random) {
+    const id = this.world.getBlock(x, y, z);
+    if (!isFarmlandBlock(id)) return false;
+    const aboveId = this.world.getBlock(x, y + 1, z);
+    if (BLOCKS[aboveId]?.solid) return this.decayFarmland(x, y, z);
+    tickFarmlandMoisture(this.world, x, y, z, raining, rng, step);
+    const currentId = this.world.getBlock(x, y, z);
+    const decayChance = Math.min(1, Math.max(0, 0.005 * step));
+    if (farmlandMoisture(currentId) === 0 && aboveId === 0 && decayChance > 0 && rng() < decayChance) {
+      return this.decayFarmland(x, y, z);
+    }
+    return false;
+  }
+
+  tryTrampleFarmland(entity, fallHeight, sneaking = false, rng = Math.random) {
+    if (!entity || sneaking || entity.flying || entity.def?.flying) return false;
+    const scale = entity.scale ?? 1;
+    const width = (entity.width ?? 0.6) * scale;
+    const height = (entity.height ?? 1.8) * scale;
+    if (width * width * height < 0.512) return false;
+    const chance = farmlandTrampleChance(fallHeight);
+    if (chance <= 0) return false;
+    const y = Math.floor(entity.pos[1] - 0.2);
+    const minX = Math.floor(entity.pos[0] - width / 2), maxX = Math.floor(entity.pos[0] + width / 2);
+    const minZ = Math.floor(entity.pos[2] - width / 2), maxZ = Math.floor(entity.pos[2] + width / 2);
+    let changed = false;
+    for (let x = minX; x <= maxX; x++) for (let z = minZ; z <= maxZ; z++) {
+      if (!isFarmlandBlock(this.world.getBlock(x, y, z)) || rng() >= chance) continue;
+      changed = this.decayFarmland(x, y, z) || changed;
+    }
+    return changed;
+  }
+
+  onEntityLanded(entity, fallHeight) {
+    return this.tryTrampleFarmland(entity, fallHeight);
+  }
+
+  tickCopper(dt, rng = Math.random) {
+    if (!this.world || !this.player) return;
+    this.copperTimer = (this.copperTimer || 0) + dt;
+    if (this.copperTimer < 1) return;
+    const step = Math.min(5, this.copperTimer);
+    this.copperTimer = 0;
+    const px = this.player.pos[0], pz = this.player.pos[2];
+    for (const [key] of [...this.world.copper]) {
+      const [x, y, z] = key.split(',').map(Number);
+      if (Math.abs(x - px) > 64 || Math.abs(z - pz) > 64) continue;
+      if (!isCopperBlock(this.world.getBlock(x, y, z))) {
+        this.world.copper.delete(key);
+        continue;
+      }
+      tickCopperOxidation(this.world, x, y, z, rng, step);
+    }
+  }
+
+  frostWalkerBlocked(x, y, z) {
+    const intersects = aabb => aabb &&
+      aabb.min[0] < x + 1 && aabb.max[0] > x &&
+      aabb.min[1] < y + 1 && aabb.max[1] > y &&
+      aabb.min[2] < z + 1 && aabb.max[2] > z;
+    if (this.mobs) for (const mob of this.mobs.mobs) {
+      if (!mob.dead && intersects(mob.aabb())) return true;
+    }
+    if (this.boats) for (const boat of this.boats) {
+      if (!boat.dead && intersects(boatAABB(boat))) return true;
+    }
+    if (this.minecarts) for (const cart of this.minecarts) {
+      if (!cart.dead && intersects(minecartAABB(cart))) return true;
+    }
+    return false;
+  }
+
+  tickFrostWalker() {
+    if (!this.world || !this.player) return 0;
+    const level = enchLevel(this.player.armor.boots, 'frostWalker');
+    const grounded = !this.player.flying && (this.player.onGround || this.player.inWater);
+    const moving = this.state === 'playing' && Math.hypot(this.player.vel[0], this.player.vel[2]) > 0.05;
+    const changed = level !== this.frostWalkerLevel || grounded !== this.frostWalkerGround;
+    this.frostWalkerLevel = level;
+    this.frostWalkerGround = grounded;
+    if (level <= 0 || !grounded || this.ridingBoat || this.ridingMinecart || (!changed && !moving)) return 0;
+    const x = Math.floor(this.player.pos[0]), z = Math.floor(this.player.pos[2]);
+    const y = Math.floor(this.player.pos[1] - 0.2);
+    return freezeWaterAround(this.world, x, y, z, level, (wx, wy, wz) => !this.frostWalkerBlocked(wx, wy, wz));
+  }
+
+  tickWater(dt) {
+    if (!this.world || !this.player) return 0;
+    const step = Number.isFinite(dt) ? Math.max(0, dt) : 0;
+    this.waterTimer = (this.waterTimer || 0) + step;
+    if (this.waterTimer < WATER_TICK_INTERVAL) return 0;
+    const steps = Math.min(5, Math.floor(this.waterTimer / WATER_TICK_INTERVAL));
+    this.waterTimer %= WATER_TICK_INTERVAL;
+    let changed = 0;
+    const center = [this.player.pos[0], this.player.pos[2]];
+    for (let i = 0; i < steps; i++) changed += tickWaterFlow(this.world, center);
+    return changed;
+  }
+
+  tickIce(dt, rng = Math.random) {
+    if (!this.world || !this.player) return;
+    this.iceTimer = (this.iceTimer || 0) + dt;
+    if (this.iceTimer < 1) return;
+    const step = Math.min(5, this.iceTimer);
+    this.iceTimer = 0;
+    const px = this.player.pos[0], pz = this.player.pos[2];
+    for (const [key] of [...this.world.ice]) {
+      const [x, y, z] = key.split(',').map(Number);
+      if (Math.abs(x - px) > 64 || Math.abs(z - pz) > 64) continue;
+      if (this.world.getBlock(x, y, z) !== B.ICE) {
+        this.world.ice.delete(key);
+        continue;
+      }
+      if (rng() < 0.08 * step) meltIceBlock(this.world, x, y, z, this.dim);
+    }
+    for (const [key] of [...this.world.frostedIce]) {
+      const [x, y, z] = key.split(',').map(Number);
+      if (Math.abs(x - px) > 64 || Math.abs(z - pz) > 64) continue;
+      if (this.world.getBlock(x, y, z) !== B.FROSTED_ICE) {
+        this.world.frostedIce.delete(key);
+        this.world.frostedIceAges.delete(key);
+        continue;
+      }
+      tickFrostedIceBlock(this.world, x, y, z, this.dim, rng, step);
+    }
+    if (this.dim === 'overworld') {
+      for (const [key] of [...this.world.water]) {
+        const [x, y, z] = key.split(',').map(Number);
+        if (Math.abs(x - px) > 64 || Math.abs(z - pz) > 64) continue;
+        if (!isWaterBlock(this.world.getBlock(x, y, z))) {
+          this.world.water.delete(key);
+          continue;
+        }
+        if (rng() < WATER_FREEZE_CHANCE * step) {
+          freezeWaterBlock(this.world, x, y, z, this.world.gen.biomeAt(x, z));
+        }
+      }
+    }
   }
 
   tickFarming(dt) {
@@ -2385,14 +3438,14 @@ class Game {
     const raining = this.dim === 'overworld' && this.weather &&
       this.weather.mode === 'rain' && this.weather.intensity > 0.4;
 
-    for (const [key] of this.world.farmland) {
+    for (const [key] of [...this.world.farmland]) {
       const [x, y, z] = key.split(',').map(Number);
       if (Math.abs(x - px) > 64 || Math.abs(z - pz) > 64) continue;
       if (!isFarmlandBlock(this.world.getBlock(x, y, z))) {
         this.world.farmland.delete(key);
         continue;
       }
-      updateFarmlandHydration(this.world, x, y, z, raining);
+      this.tickFarmlandBlock(x, y, z, raining, step);
     }
 
     for (const [key] of this.world.crops) {
@@ -2401,14 +3454,31 @@ class Game {
       const id = this.world.getBlock(x, y, z);
       const info = cropInfo(id);
       if (!info) { this.world.crops.delete(key); continue; }
-      if (info.mature) continue;
       const soil = this.world.getBlock(x, y - 1, z);
-      if (!isFarmlandBlock(soil)) continue;
+      if (!cropSoilMatches(info, soil)) continue;
       const day = this.dim === 'overworld' && this.sky ? this.sky.day : 1;
       const light = Math.max(this.world.getLight(x, y, z) * day, this.world.getBlockLight(x, y, z));
-      if (light < 9) continue;
+      if (light < info.minLight) continue;
+      if (info.mature) {
+        if (info.stem && info.fruit && Math.random() < 0.08 * step) this.tryGrowFruitAt(x, y, z, info);
+        continue;
+      }
       const chance = cropGrowthChance(info, isHydratedFarmland(soil)) * step;
       if (Math.random() < chance) this.growCropAt(x, y, z);
+    }
+
+    for (const key of [...this.world.sugarCane.keys()]) {
+      const [x, y, z] = key.split(',').map(Number);
+      if (Math.abs(x - px) > 64 || Math.abs(z - pz) > 64) continue;
+      if (this.world.getBlock(x, y, z) !== B.SUGAR_CANE) { this.world.sugarCane.delete(key); continue; }
+      if (this.world.getBlock(x, y + 1, z) === B.SUGAR_CANE) continue;
+      const baseY = sugarCaneBaseY(this.world, x, y, z);
+      const soil = this.world.getBlock(x, baseY - 1, z);
+      if (![B.GRASS, B.DIRT, B.SAND, B.PODZOL, B.COARSE_DIRT].includes(soil)) continue;
+      if (sugarCaneHeight(this.world, x, baseY, z) >= 3 || !sugarCaneHasWater(this.world, x, baseY, z)) continue;
+      const day = this.dim === 'overworld' && this.sky ? this.sky.day : 1;
+      const light = Math.max(this.world.getLight(x, y + 1, z) * day, this.world.getBlockLight(x, y + 1, z));
+      if (light >= 9 && Math.random() < 0.08 * step) this.world.setBlock(x, y + 1, z, B.SUGAR_CANE);
     }
   }
 
@@ -2504,6 +3574,8 @@ class Game {
 
   travelTo(dim) {
     if (this.travelCooldown > 0 || dim === this.dim || !this.world) return;
+    if (this.ridingBoat) this.dismountBoat();
+    if (this.ridingMinecart) this.dismountMinecart();
     this.dimPositions[this.dim] = [this.player.pos[0], this.player.pos[1], this.player.pos[2]];
     const target = this.getOrCreateWorld(dim);
     let arr = this.dimPositions[dim];
@@ -2521,6 +3593,11 @@ class Game {
     this.world = target;
     this.player.world = target;
     this.mobs = this.getMobs(dim);
+    this.xpOrbs = this.getXpOrbs(dim);
+    this.boats = this.getBoats(dim);
+    this.minecarts = this.getMinecarts(dim);
+    this.targetBoat = null;
+    this.targetMinecart = null;
 
     const spot = this.buildReturnPortal(target, arr, dim);
     this.player.teleport(spot[0], spot[1], spot[2]);
@@ -2651,6 +3728,7 @@ class Game {
     this.updateSky(dt);
     if (!this.world) return;
     if (this.travelCooldown > 0) this.travelCooldown -= dt;
+    this.updateShield(dt);
 
     // Pending tasks (knap-udløsning m.m.)
     for (let i = this.pendingTasks.length - 1; i >= 0; i--) {
@@ -2663,8 +3741,9 @@ class Game {
       const input = this.readInput();
       if (this.eatCooldown > 0) this.eatCooldown -= dt;
       if (this.bowCooldown > 0) this.bowCooldown -= dt;
+      if (this.splashCooldown > 0) this.splashCooldown -= dt;
       // Survival: sult, regenerering og udsultning
-      if (this.player.tickSurvival(dt, this.sprinting)) {
+      if (!this.ridingBoat && !this.ridingMinecart && this.player.tickSurvival(dt, this.sprinting)) {
         this.ui.refreshHearts();
         this.ui.refreshHunger();
       }
@@ -2693,7 +3772,7 @@ class Game {
       }
       this.sprinting = input.sprint && (input.forward || input.back || input.left || input.right);
       this.world.update(this.player.pos[0], this.player.pos[2], this.renderDist, 10, dt);
-      this.player.update(dt, input);
+      if (!this.ridingBoat && !this.ridingMinecart) this.player.update(dt, input);
       if (this.player.didBounce) this.sfx.tone({ freq: 180, dur: 0.12, gain: 0.08, slideTo: 420 });
 
       if (this.player.walkDist > 1.9) {
@@ -2708,7 +3787,7 @@ class Game {
       this.wasInWater = this.player.inWater || this.player.inLava;
 
       // Lava-skade
-      if (this.player.inLava && this.player.mode === 'survival' && !this.player.hasEffect('fire_resistance')) {
+      if (!this.ridingBoat && !this.ridingMinecart && this.player.inLava && this.player.mode === 'survival' && !this.player.hasEffect('fire_resistance')) {
         this.lavaTimer += dt;
         if (this.lavaTimer > 0.5) { this.lavaTimer = 0; this.player.damage(2, 'lava'); }
       } else this.lavaTimer = 0;
@@ -2716,9 +3795,9 @@ class Game {
       // Magma-blok skader lidt når man står på den i survival.
       const groundId = this.world.getBlock(
         Math.floor(this.player.pos[0]), Math.floor(this.player.pos[1] - 0.2), Math.floor(this.player.pos[2]));
-      if (groundId === B.MAGMA_BLOCK && this.player.onGround && this.player.mode === 'survival' && !this.player.hasEffect('fire_resistance')) {
+      if (!this.ridingBoat && !this.ridingMinecart && groundId === B.MAGMA_BLOCK && this.player.onGround && this.player.mode === 'survival' && !this.player.hasEffect('fire_resistance')) {
         this.magmaTimer += dt;
-        if (this.magmaTimer > 0.5) { this.magmaTimer = 0; this.player.damage(1, 'magma'); }
+        if (this.magmaTimer > 0.5) { this.magmaTimer = 0; this.player.damage(1, 'magma_block'); }
       } else this.magmaTimer = 0;
 
       if (this.mobs) { this.mobs.update(dt, this); this.tickEndCrystals(dt); }
@@ -2744,7 +3823,15 @@ class Game {
     if (this.world && this.player) this.tickBrews(dt);
     if (this.world && this.player) this.tickHoppers(dt);
     if (this.world && this.player) this.tickFarming(dt);
+    if (this.world && this.player) this.tickCopper(dt);
+    if (this.world && this.player) this.tickFrostWalker();
+    if (this.world && this.player) this.tickWater(dt);
+    if (this.world && this.player) this.tickIce(dt);
     if (this.world && this.player) this.updateProjectiles(dt);
+    if (this.world && this.player) this.tickBoats(dt, this.state === 'playing' ? this.readInput() : {});
+    if (this.world && this.player) this.tickMinecarts(dt, this.state === 'playing' ? this.readInput() : {});
+    if (this.world && this.player) this.tickXpOrbs(dt);
+    if (this.world && this.player) this.tickFishing();
     if (this.player) this.tickWeather(dt);
 
     if (this.renderer) this.renderer.updateParticles(dt, this.world);
