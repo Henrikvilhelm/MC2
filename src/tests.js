@@ -46,7 +46,7 @@ import {
   efficiencyMultiplier, rollDurability, armorStats, armorDamageMultiplier, reduceIncomingDamage, anvilQuote,
   withEnchantment, enchLevel, mobExperience, oreExperience, canEnchant, MAX_ANVIL_COST,
   applyMending, compatibleEnchantments, ENCHANTMENTS, PROTECTION_EPF, protectionMultiplierForCause,
-  depthStriderMultiplier, soulSandSpeedMultiplier, soulSpeedDurabilityChance,
+  depthStriderMultiplier, soulSandSpeedMultiplier, soulSpeedDurabilityChance, submergedMiningTimeMultiplier,
 } from './enchanting.js';
 import {
   XP_ORB_ATTRACT_RADIUS, XP_ORB_LIFETIME, splitXpValues, createXpOrb, mergeXpOrbs,
@@ -2135,7 +2135,7 @@ export function runTests(game) {
     assert(high[2].ench === 'efficiency' && high[2].level === 5 && high[1].level === 3, 'bookshelves skal give højere niveauer');
     const bookEnchants = Array.from({ length: 16 }, (_, books) =>
       getEnchantOffers({ id: I.BOOK, count: 1 }, books).map(offer => offer.ench)).flat();
-    for (const id of ['protection', 'blastProtection', 'fireProtection', 'projectileProtection', 'featherFalling', 'depthStrider'])
+    for (const id of ['protection', 'blastProtection', 'fireProtection', 'projectileProtection', 'featherFalling', 'depthStrider', 'aquaAffinity'])
       assert(bookEnchants.includes(id), 'almindelige bøger skal kunne give ' + id + ' i survival');
     assert(getEnchantOffers(withEnchantment(pick, 'efficiency', 2), 15).length === 0,
       'allerede fortryllede items må ikke overskrives i bordet');
@@ -3788,6 +3788,72 @@ export function runTests(game) {
     const creative = new Player(w); creative.mode = 'creative'; creative.teleport(5.5, 40.0001, 5.5); creative.onGround = true;
     creative.armor.boots = { id: I.GOLD_BOOTS, count: 1, dur: 91, ench: { soulSpeed: 3 } };
     assert(!creative.tickSoulSpeed(() => 0) && creative.armor.boots.dur === 91, 'creative må ikke miste durability');
+  });
+
+  test('Aqua Affinity: registry, acquisition og mining-multiplikator', () => {
+    assert(ENCHANTMENTS.aquaAffinity.maxLevel === 1 && !ENCHANTMENTS.aquaAffinity.treasure &&
+      ENCHANTMENTS.aquaAffinity.anvilCost === 4 && canEnchant(I.LEATHER_HELMET, 'aquaAffinity') &&
+      !canEnchant(I.LEATHER_CHESTPLATE, 'aquaAffinity') && !canEnchant(I.WOOD_PICKAXE, 'aquaAffinity'),
+    'Aqua Affinity skal være bord-enchantment niveau I kun til hjelme');
+    assert(compatibleEnchantments(I.LEATHER_HELMET).includes('aquaAffinity'),
+      'Aqua Affinity skal kunne tilbydes ved enchanting-bordet');
+    const seq = values => { let i = 0; return () => values[Math.min(i++, values.length - 1)]; };
+    const loot = rollFishingLoot(seq([0.99, 0.99, 0.7]));
+    assert(loot.id === I.ENCHANTED_BOOK && loot.ench.aquaAffinity === 1, 'fishing skal kunne give Aqua Affinity');
+    const quote = anvilQuote(
+      { id: I.LEATHER_HELMET, count: 1, dur: 55 },
+      { id: I.ENCHANTED_BOOK, count: 1, ench: { aquaAffinity: 1 } });
+    assert(quote.valid && quote.result.ench.aquaAffinity === 1 && quote.cost === 4,
+      'Aqua Affinity-bog skal kunne bruges i ambolten');
+    const wrongSlot = anvilQuote(
+      { id: I.LEATHER_CHESTPLATE, count: 1, dur: 80 },
+      { id: I.ENCHANTED_BOOK, count: 1, ench: { aquaAffinity: 1 } });
+    assert(!wrongSlot.valid, 'Aqua Affinity må ikke påføres en chestplate');
+    approx(submergedMiningTimeMultiplier(0), 5, 1e-12, 'head underwater uden Aqua Affinity');
+    approx(submergedMiningTimeMultiplier(1), 1, 1e-12, 'Aqua Affinity I ophæver vandstraffen');
+    approx(submergedMiningTimeMultiplier(2), 5 / 9, 1e-12, 'tvunget niveau II skal give yderligere hastighed');
+    const forced = { id: I.LEATHER_HELMET, count: 1, dur: 55, ench: { aquaAffinity: 2 } };
+    const restored = stackFromSave(JSON.parse(JSON.stringify(stackToSave(forced))));
+    assert(restored.ench.aquaAffinity === 2, 'Aqua Affinity-niveau skal overleve stack-save');
+  });
+
+  test('Aqua Affinity: breakInfo og reel updateTargeting-mining', () => {
+    const keys = ['world', 'player', 'inventory', 'ui', 'sfx', 'renderer', 'mobs', 'boats', 'minecarts',
+      'ridingBoat', 'ridingMinecart', 'mouseLeft', 'mouseRight', 'state', 'breakProgress', 'breakTargetKey',
+      'target', 'targetMob', 'targetBoat', 'targetMinecart'];
+    const saved = {}; for (const k of keys) saved[k] = game[k];
+    try {
+      const w = flatMobWorld(8320), p = new Player(w), inv = new Inventory('survival');
+      p.mode = 'survival'; inv.hotbar[0] = { id: I.WOOD_PICKAXE, count: 1, dur: 60 };
+      game.world = w; game.player = p; game.inventory = inv; game.ui = { breakbar() {} };
+      game.sfx = { dig() {} }; game.renderer = null; game.mobs = { raycastMobs: () => null, mobs: [] };
+      game.boats = []; game.minecarts = []; game.ridingBoat = null; game.ridingMinecart = null;
+      game.mouseLeft = true; game.mouseRight = false; game.state = 'playing';
+      game.breakProgress = 0; game.breakTargetKey = null;
+      p.headInWater = false;
+      const base = game.breakInfo(BLOCKS[B.STONE]).time;
+      assert(base > 0, 'mining-test skal have en positiv basistid');
+      p.headInWater = true;
+      approx(game.breakInfo(BLOCKS[B.STONE]).time, base * 5, 1e-9, 'breakInfo skal anvende 5x underwater-penalty');
+      p.armor.helmet = { id: I.LEATHER_HELMET, count: 1, dur: 55, ench: { aquaAffinity: 1 } };
+      approx(game.breakInfo(BLOCKS[B.STONE]).time, base, 1e-9, 'Aqua Affinity I skal ophæve penalty i breakInfo');
+      p.armor.helmet.ench.aquaAffinity = 2;
+      approx(game.breakInfo(BLOCKS[B.STONE]).time, base * 5 / 9, 1e-9, 'tvunget niveau II skal accelerere breakInfo yderligere');
+      const hit = { x: 5, y: 39, z: 5, id: B.STONE };
+      w.raycast = () => hit;
+      const progress = (level, underwater = true) => {
+        p.headInWater = underwater;
+        p.armor.helmet = level ? { id: I.LEATHER_HELMET, count: 1, dur: 55, ench: { aquaAffinity: level } } : null;
+        game.breakProgress = 0;
+        game.updateTargeting(base / 10);
+        return game.breakProgress;
+      };
+      approx(progress(0), 0.02, 1e-9, 'reel mining uden Aqua Affinity skal være 5x langsommere');
+      approx(progress(1), 0.1, 1e-9, 'reel mining med Aqua Affinity I skal svare til land');
+      approx(progress(2), 0.18, 1e-9, 'reel mining med tvunget niveau II skal være hurtigere');
+      approx(progress(0, false), 0.1, 1e-9, 'mining på land skal være uændret');
+      assert(w.getBlock(5, 39, 5) === B.STONE, 'de delvise mining-ticks må ikke break blokken for tidligt');
+    } finally { for (const k of keys) game[k] = saved[k]; }
   });
 
   test('Ice physics: slipperiness og delt momentum-funktion', () => {

@@ -37,6 +37,7 @@ export const ENCHANTMENTS = {
   projectileProtection: { name: 'Projektilbeskyttelse', maxLevel: 4, anvilCost: 2 },
   featherFalling: { name: 'Fjerfald', maxLevel: 4, anvilCost: 2 },
   depthStrider: { name: 'Depth Strider', maxLevel: 3, anvilCost: 4 },
+  aquaAffinity: { name: 'Aqua Affinity', maxLevel: 1, anvilCost: 4 },
   frostWalker: { name: 'Frost Walker', maxLevel: 2, anvilCost: 4, treasure: true },
   soulSpeed: { name: 'Soul Speed', maxLevel: 3, anvilCost: 8, treasure: true },
   silkTouch: { name: 'Silk Touch', maxLevel: 1, anvilCost: 4, treasure: true },
@@ -109,6 +110,7 @@ export function canEnchant(itemId, enchId) {
   if (enchId === 'efficiency') return ['pickaxe', 'axe', 'shovel'].includes(kind);
   if (enchId === 'unbreaking') return !!def.armor || toolMaxDur(itemId) > 0;
   if (['protection', 'blastProtection', 'fireProtection', 'projectileProtection'].includes(enchId)) return !!def.armor;
+  if (enchId === 'aquaAffinity') return def.armor && def.armor.slot === 'helmet';
   if (['featherFalling', 'frostWalker', 'depthStrider', 'soulSpeed'].includes(enchId)) return def.armor && def.armor.slot === 'boots';
   if (enchId === 'silkTouch') return ['pickaxe', 'axe', 'shovel', 'hoe', 'shears'].includes(kind);
   if (enchId === 'mending') return toolMaxDur(itemId) > 0;
@@ -175,6 +177,11 @@ export function efficiencyMultiplier(stack) {
 export function depthStriderMultiplier(level) {
   const efficiency = Math.min(1, Math.max(0, (Number.isFinite(level) ? level : 0) / 3));
   return 0.6 + 0.4 * efficiency;
+}
+
+export function submergedMiningTimeMultiplier(level) {
+  const value = Math.max(0, Number.isFinite(level) ? level : 0);
+  return 5 / (1 + 4 * value);
 }
 
 export function soulSandSpeedMultiplier(level) {

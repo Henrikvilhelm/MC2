@@ -53,7 +53,7 @@ import {
 import {
   xpProgress, getEnchantOffers, countBookshelves, sharpnessBonus, efficiencyMultiplier,
   rollDurability, mobExperience, oreExperience, anvilQuote, cloneStack, withEnchantment,
-  ENCHANTMENTS, enchLevel, applyMending, canEnchant, armorStats,
+  ENCHANTMENTS, enchLevel, applyMending, canEnchant, armorStats, submergedMiningTimeMultiplier,
 } from './enchanting.js';
 
 function parseSeed(str) {
@@ -1267,6 +1267,10 @@ class Game {
       else time = def.hardness / (tool.speed * efficiencyMultiplier(held));
     } else if (tool && def.toolKind && tool.kind === def.toolKind) {
       time = def.hardness / (tool.speed * efficiencyMultiplier(held));
+    }
+    if (this.player.headInWater) {
+      const level = this.player.armor ? enchLevel(this.player.armor.helmet, 'aquaAffinity') : 0;
+      time *= submergedMiningTimeMultiplier(level);
     }
     return { time: Math.max(0.05, time), canDrop };
   }

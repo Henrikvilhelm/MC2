@@ -47,7 +47,7 @@ export function rollFishingLoot(rng = Math.random) {
   }
   const result = { category, id: selected.id, count: selected.count || 1 };
   if (selected.id === I.ENCHANTED_BOOK) {
-    const ids = ['protection', 'sharpness', 'efficiency', 'unbreaking', 'depthStrider', 'frostWalker', 'silkTouch', 'mending'];
+    const ids = ['protection', 'sharpness', 'efficiency', 'unbreaking', 'depthStrider', 'frostWalker', 'aquaAffinity', 'silkTouch', 'mending'];
     const id = ids[Math.min(ids.length - 1, Math.floor(rng() * ids.length))];
     result.ench = { [id]: 1 + Math.floor(rng() * ENCHANTMENTS[id].maxLevel) };
   }
