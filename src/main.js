@@ -751,7 +751,7 @@ class Game {
         if (this.targetBoat && this.elapsed - this.lastBoatAttack > 0.35) {
           this.lastBoatAttack = this.elapsed;
           this.attackBoat(this.targetBoat);
-        } else if (this.targetMob && this.elapsed - this.lastMobAttack > 0.35) {
+        } else if (this.targetMob && this.elapsed - this.lastMobAttack > this.mobAttackCooldown()) {
           this.lastMobAttack = this.elapsed;
           this.attackMob(this.targetMob, this.player.getLookDir());
         } else if (this.player.mode === 'creative' && this.target && !this.targetMob && !this.targetBoat && this.elapsed - this.lastBreakTime > 0.18) {
@@ -2168,22 +2168,32 @@ class Game {
     return placed;
   }
 
+  mobAttackCooldown() {
+    const held = this.inventory ? this.inventory.selectedItem() : null;
+    const def = held ? getItemDef(held.id) : null;
+    return def?.tool?.kind === 'sword' ? 0.625 : 0.35;
+  }
+
   attackMob(mob, dir) {
     if (this.player.blocking) return;
     const held = this.inventory ? this.inventory.selectedItem() : null;
     const heldDef = held ? getItemDef(held.id) : null;
-    let dmg = 2;
-    if (this.player.mode === 'creative') dmg = 10;
-    else if (heldDef && heldDef.tool && ['sword', 'axe'].includes(heldDef.tool.kind)) dmg = heldDef.tool.damage;
+    let dmg = 1;
+    if (heldDef && heldDef.tool && ['sword', 'axe'].includes(heldDef.tool.kind)) dmg = heldDef.tool.damage;
     else if (heldDef && heldDef.tool) dmg = 2.5;
     if (this.player.mode !== 'creative') dmg += sharpnessBonus(held);
-    mob.lastPlayerHitTime = this.elapsed;
     const knockback = knockbackMultipliers(enchLevel(held, 'knockback'));
     const knockDir = dir && knockback.horizontal !== 1 ?
       [dir[0] * knockback.horizontal, dir[1], dir[2] * knockback.horizontal] : dir;
-    mob.damage(dmg, this, knockDir, 'player', knockback.vertical);
-    this.useToolDurability(true);
+    const previousHitTime = mob.lastPlayerHitTime;
+    mob.lastPlayerHitTime = this.elapsed;
+    const applied = mob.damage(dmg, this, knockDir, 'player', knockback.vertical);
     this.player.swing = 1;
+    if (applied === false) {
+      mob.lastPlayerHitTime = previousHitTime;
+      return;
+    }
+    this.useToolDurability(true);
     this.sfx.dig('stone');
   }
 
@@ -2310,7 +2320,7 @@ class Game {
         return;
       }
       if (this.targetMob) {
-        if (this.elapsed - this.lastMobAttack > 0.35) {
+        if (this.elapsed - this.lastMobAttack > this.mobAttackCooldown()) {
           this.lastMobAttack = this.elapsed;
           this.attackMob(this.targetMob, dir);
         }

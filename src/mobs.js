@@ -349,6 +349,8 @@ export class Mob {
     this.idle = false;
     this.attackCd = 0;
     this.hurtTime = 0;
+    this.invulnerabilityTime = 0;
+    this.lastDamage = 0;
     this.dead = false;
     this.teleportTimer = 4 + Math.random() * 6;
     this.hostileTimer = 0;
@@ -457,6 +459,7 @@ export class Mob {
     const baseSpeed = this.moveSpeed();
     const day = game.sky ? game.sky.day : 1;
     if (this.hurtTime > 0) this.hurtTime -= dt;
+    if (this.invulnerabilityTime > 0) this.invulnerabilityTime -= dt;
     if (this.attackCd > 0) this.attackCd -= dt;
     if (this.breedCd > 0) this.breedCd -= dt;
     // Babyer vokser til voksne over 120 sekunder
@@ -474,7 +477,16 @@ export class Mob {
     }
 
     if (this.def.passive && !this.def.flying) {
-      if (this.loveTimer > 0 && !this.isBaby) {
+      if (this.fleeTimer > 0) {
+        // Flygter væk fra spilleren efter at være ramt (som i MC)
+        this.fleeTimer -= dt;
+        const dx = this.pos[0] - player.pos[0], dz = this.pos[2] - player.pos[2];
+        const dist = Math.hypot(dx, dz);
+        if (dist > 0.01) this.yaw = Math.atan2(dx, -dz);
+        const speed = baseSpeed * 1.9;
+        this.vel[0] = Math.sin(this.yaw) * speed;
+        this.vel[2] = -Math.cos(this.yaw) * speed;
+      } else if (this.loveTimer > 0 && !this.isBaby) {
         // Kærlighedstilstand: find en partner af samme type og par jer
         this.loveTimer -= dt;
         let partner = null, bestD = 8;
@@ -508,15 +520,6 @@ export class Mob {
           this.vel[0] = Math.sin(this.yaw) * speed;
           this.vel[2] = -Math.cos(this.yaw) * speed;
         }
-      } else if (this.fleeTimer > 0) {
-        // Flygter væk fra spilleren efter at være ramt (som i MC)
-        this.fleeTimer -= dt;
-        const dx = this.pos[0] - player.pos[0], dz = this.pos[2] - player.pos[2];
-        const dist = Math.hypot(dx, dz);
-        if (dist > 0.01) this.yaw = Math.atan2(dx, -dz);
-        const speed = baseSpeed * 1.9;
-        this.vel[0] = Math.sin(this.yaw) * speed;
-        this.vel[2] = -Math.cos(this.yaw) * speed;
       } else {
       // Vandr omkring, undgå vand
       this.wanderTimer -= dt;
@@ -1007,10 +1010,17 @@ export class Mob {
   }
 
   damage(amount, game, knockDir, cause = '', verticalKnockbackScale = 1) {
-    if (this.dead) return;
-    if (this.hasEffect('fire_resistance') && ['fire', 'lava', 'fireball', 'small_fireball'].includes(cause)) return;
+    if (this.dead) return false;
+    if (this.hasEffect('fire_resistance') && ['fire', 'lava', 'fireball', 'small_fireball'].includes(cause)) return false;
+    const incoming = amount;
+    if (this.invulnerabilityTime > 0) {
+      if (incoming <= this.lastDamage) return false;
+      amount = incoming - this.lastDamage;
+    }
+    this.lastDamage = incoming;
     this.health -= amount;
     this.hurtTime = 0.35;
+    this.invulnerabilityTime = 0.5;
     if (game.sfx && game.sfx.mobSound) game.sfx.mobSound('hurt', this.type);
     if (this.def.passive) this.fleeTimer = 5; // dyr flygter når de rammes
     if (this.def.neutral && this.type !== 'enderman') this.hostileTimer = 12; // ulv/edderkop bliver fjendtlige
@@ -1047,6 +1057,7 @@ export class Mob {
       this.dead = true;
       if (game.onMobDeath) game.onMobDeath(this);
     }
+    return true;
   }
 }
 
