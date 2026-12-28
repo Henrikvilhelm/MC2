@@ -34,7 +34,7 @@ const HUNGER_PX = [
 // Splash-tekster til hovedmenuen (som Minecrafts gule roterede tekst)
 const SPLASHES = [
   'Nu med TNT!', '100% procedurel!', 'Ingen build-step!', 'WebGL2 power!',
-  'Også med redstone!', 'Free look!', '162 tests bestået!', 'Nu med Vibrant Visuals!', 'Nu med landbrug!', 'Nu med brygning!', 'Nu med pistons!', 'Nu med strongholds!',
+  'Også med redstone!', 'Free look!', '169 tests bestået!', 'Nu med Vibrant Visuals!', 'Nu med landbrug!', 'Nu med brygning!', 'Nu med pistons!', 'Nu med strongholds!',
   'Nu med enchanting!', 'Ambolten virker!', 'Blokken er større!', 'Husk at spise!', 'Nether venter!', 'Crafting since 2025!',
   'Armen er 3D!', 'Lavet fra bunden!', 'Ingen eksterne assets!',
 ];
@@ -106,7 +106,7 @@ const CREATIVE_TABS = [
       I.TROPICAL_FISH, I.PUFFERFISH, I.INK_SAC, I.SADDLE, I.NAME_TAG,
     ],
   },
-  { name: 'Transport', icon: I.OAK_BOAT, ids: [...BOAT_ITEMS] },
+  { name: 'Transport', icon: I.OAK_BOAT, ids: [...BOAT_ITEMS, B.RAIL_X, B.RAIL_Z, I.MINECART] },
   { name: 'Netherite', icon: I.NETHERITE_INGOT, ids: [
     B.ANCIENT_DEBRIS, I.NETHERITE_SCRAP, I.NETHERITE_INGOT, B.NETHERITE_BLOCK,
     B.SMITHING_TABLE, I.NETHERITE_UPGRADE, ...NETHERITE_GEAR_IDS,

@@ -38,6 +38,10 @@ import {
   BOAT_HEIGHT, createBoat, boatAABB, canPlaceBoat, tickBoat, damageBoat, raycastBoats,
   findBoatDismount, deserializeBoat, canMobBoardBoat,
 } from './boats.js';
+import {
+  RAIL_HEIGHT, MINECART_HEIGHT, railAxis, railPlacementId, createMinecart, canPlaceMinecart,
+  tickMinecart, damageMinecart, raycastMinecarts, findMinecartDismount, deserializeMinecart,
+} from './minecarts.js';
 import { SMITHING_SLOTS, smithingQuote, smithingUpgradeId } from './smithing.js';
 import {
   tickBrewing, isBrewingIngredient, isBrewingFuel, isBrewingBottle,
@@ -81,8 +85,11 @@ class Game {
     this.targetMob = null;
     this.targetBoat = null;
     this.ridingBoat = null;
+    this.targetMinecart = null;
+    this.ridingMinecart = null;
     this.lastMobAttack = 0;
     this.lastBoatAttack = 0;
+    this.lastMinecartAttack = 0;
     this.breakProgress = 0;
     this.breakTargetKey = null;
     this.mouseLeft = false;
@@ -111,6 +118,8 @@ class Game {
     this.mobs = null;
     this.boatsByDim = {};
     this.boats = [];
+    this.minecartsByDim = {};
+    this.minecarts = [];
     this.xpOrbsByDim = {};
     this.xpOrbs = [];
     this.xpPickupTimer = 0;
@@ -222,6 +231,11 @@ class Game {
     return this.boatsByDim[dim];
   }
 
+  getMinecarts(dim) {
+    if (!this.minecartsByDim[dim]) this.minecartsByDim[dim] = [];
+    return this.minecartsByDim[dim];
+  }
+
   createWorld(seed, save) {
     this.disposePanorama();
     this.baseSeed = seed >>> 0;
@@ -230,6 +244,9 @@ class Game {
     this.boatsByDim = {};
     this.ridingBoat = null;
     this.targetBoat = null;
+    this.minecartsByDim = {};
+    this.ridingMinecart = null;
+    this.targetMinecart = null;
     this.xpOrbsByDim = {};
     this.xpPickupTimer = 0;
     this.dragonDefeated = !!(save && save.dragonDefeated);
@@ -265,6 +282,7 @@ class Game {
     this.player.onDeath = () => {
       this.spawnPlayerDeathXp();
       if (this.ridingBoat) this.dismountBoat();
+      if (this.ridingMinecart) this.dismountMinecart();
       this.player.respawn();
       this.ui.refreshHearts();
       this.ui.refreshHunger();
@@ -278,9 +296,11 @@ class Game {
     this.mobs = this.getMobs(this.dim);
     this.xpOrbs = this.getXpOrbs(this.dim);
     this.boats = this.getBoats(this.dim);
+    this.minecarts = this.getMinecarts(this.dim);
     this.target = null;
     this.targetMob = null;
     this.targetBoat = null;
+    this.targetMinecart = null;
     this.breakProgress = 0;
     this.mouseLeft = false;
     this.mouseRight = false;
@@ -381,12 +401,24 @@ class Game {
         this.boatsByDim[dim] = (Array.isArray(list) ? list : []).map(deserializeBoat).filter(Boolean);
       }
     }
+    if (save.minecarts) {
+      for (const [dim, list] of Object.entries(save.minecarts)) {
+        this.minecartsByDim[dim] = (Array.isArray(list) ? list : []).map(deserializeMinecart).filter(Boolean);
+      }
+    }
     this.xpOrbs = this.getXpOrbs(this.dim);
     this.boats = this.getBoats(this.dim);
+    this.minecarts = this.getMinecarts(this.dim);
     this.ridingBoat = this.boats.find(boat => boat.id === save.ridingBoatId) || null;
     if (this.ridingBoat) {
       this.ridingBoat.playerRiding = true;
       this.snapPlayerToBoat(this.ridingBoat);
+    }
+    this.ridingMinecart = this.minecarts.find(cart => cart.id === save.ridingMinecartId) || null;
+    if (this.ridingMinecart) {
+      if (this.ridingBoat) { this.ridingBoat.playerRiding = false; this.ridingBoat = null; }
+      this.ridingMinecart.playerRiding = true;
+      this.snapPlayerToMinecart(this.ridingMinecart);
     }
     this.pregenerate();
     this.enterPlaying();
@@ -813,7 +845,7 @@ class Game {
       const valid = s => s && getItemDef(s.id).tool?.kind === 'shield' && s.dur !== 0;
       stack = valid(main) ? main : valid(offhand) ? offhand : null;
     }
-    this.player.updateBlocking(dt, stack, this.mouseRight && this.state === 'playing' && !this.ridingBoat);
+    this.player.updateBlocking(dt, stack, this.mouseRight && this.state === 'playing' && !this.ridingBoat && !this.ridingMinecart);
   }
 
   swapOffhand() {
@@ -997,6 +1029,7 @@ class Game {
 
   mountBoat(boat) {
     if (!boat || boat.dead || boat.playerRiding || this.ridingBoat || this.boatPassengerCount(boat) >= 2) return false;
+    if (this.ridingMinecart) this.dismountMinecart();
     boat.playerRiding = true;
     this.ridingBoat = boat;
     this.player.flying = false;
@@ -1098,6 +1131,116 @@ class Game {
       for (const mob of this.mobs.mobs) {
         if (mob.boatId != null && !this.boats.some(boat => !boat.dead && boat.id === mob.boatId)) mob.boatId = null;
       }
+    }
+  }
+
+  snapPlayerToMinecart(cart) {
+    if (!cart || !this.player) return;
+    this.player.pos[0] = cart.pos[0];
+    this.player.pos[1] = cart.pos[1] + MINECART_HEIGHT;
+    this.player.pos[2] = cart.pos[2];
+    this.player.vel[0] = cart.vel[0]; this.player.vel[1] = 0; this.player.vel[2] = cart.vel[2];
+    this.player.fallPeak = this.player.pos[1];
+    this.player.onGround = true;
+    this.player.inWater = false; this.player.headInWater = false; this.player.inLava = false;
+  }
+
+  mountMinecart(cart) {
+    if (!cart || cart.dead || cart.playerRiding || this.ridingMinecart) return false;
+    if (this.ridingBoat) this.dismountBoat();
+    cart.playerRiding = true;
+    this.ridingMinecart = cart;
+    this.player.flying = false;
+    this.snapPlayerToMinecart(cart);
+    this.sfx.click();
+    return true;
+  }
+
+  dismountMinecart() {
+    const cart = this.ridingMinecart;
+    if (!cart) return false;
+    cart.playerRiding = false;
+    this.ridingMinecart = null;
+    const spot = findMinecartDismount(this.world, cart, this.player.getLookDir());
+    this.player.teleport(spot[0], spot[1], spot[2]);
+    this.targetMinecart = null;
+    return true;
+  }
+
+  placeMinecart(hit) {
+    if (!hit || !this.world || !this.minecarts) return false;
+    let x = hit.x, y = hit.y, z = hit.z;
+    if (railAxis(this.world.getBlock(x, y, z)) === null) {
+      x += hit.nx || 0; y += hit.ny || 0; z += hit.nz || 0;
+    }
+    if (railAxis(this.world.getBlock(x, y, z)) === null) {
+      this.ui.toastMsg('En minecart skal placeres på skinner');
+      return false;
+    }
+    const pos = [x + 0.5, y + RAIL_HEIGHT, z + 0.5];
+    const cart = createMinecart(pos, this.player.yaw);
+    if (!canPlaceMinecart(this.world, pos)) {
+      this.ui.toastMsg('Der er ikke plads til minecarten her');
+      return false;
+    }
+    this.minecarts.push(cart);
+    this.inventory.consumeSelected();
+    this.sfx.place();
+    this.player.swing = 1;
+    this.ui.refreshHotbar();
+    return true;
+  }
+
+  attackMinecart(cart) {
+    if (this.player.blocking || !cart || cart.dead) return;
+    const held = this.inventory ? this.inventory.selectedItem() : null;
+    const heldDef = held ? getItemDef(held.id) : null;
+    let damage = 2;
+    if (this.player.mode === 'creative') damage = 10;
+    else if (heldDef && heldDef.tool && ['sword', 'axe'].includes(heldDef.tool.kind)) damage = heldDef.tool.damage;
+    else if (heldDef && heldDef.tool) damage = 2.5;
+    if (this.player.mode !== 'creative') damage += sharpnessBonus(held);
+    const destroyed = damageMinecart(cart, damage, this.player.mode === 'creative');
+    this.useToolDurability(true);
+    this.player.swing = 1;
+    this.sfx.dig('stone');
+    if (destroyed) this.destroyMinecart(cart, this.player.mode !== 'creative');
+  }
+
+  destroyMinecart(cart, drop = true) {
+    const index = this.minecarts ? this.minecarts.indexOf(cart) : -1;
+    if (index < 0 || cart.dead) return false;
+    const shouldDrop = drop && this.player.mode === 'survival';
+    if (shouldDrop && !this.inventory.canAddStacks([{ id: cart.itemId, count: 1 }])) {
+      this.ui.toastMsg('Inventory fuld — minecarten blev ikke ødelagt');
+      return false;
+    }
+    if (this.ridingMinecart === cart) this.dismountMinecart();
+    cart.dead = true;
+    this.minecarts.splice(index, 1);
+    if (this.targetMinecart === cart) this.targetMinecart = null;
+    if (shouldDrop) {
+      this.inventory.addItem(cart.itemId, 1);
+      this.sfx.pickup();
+      this.ui.refreshHotbar();
+      this.ui.toastMsg('+ ' + getItemDef(cart.itemId).name);
+    }
+    return true;
+  }
+
+  tickMinecarts(dt, input = {}) {
+    if (!this.world || !this.minecarts) return;
+    for (let i = this.minecarts.length - 1; i >= 0; i--) {
+      const cart = this.minecarts[i];
+      if (cart.dead) continue;
+      const controlled = this.ridingMinecart === cart && this.state === 'playing';
+      if (controlled && (input.sneak || input.jump)) this.dismountMinecart();
+      tickMinecart(cart, dt, this.world, this.ridingMinecart === cart && this.state === 'playing' ? input : {});
+      if (cart.pos[1] < -20) {
+        this.destroyMinecart(cart, false);
+        continue;
+      }
+      if (this.ridingMinecart === cart) this.snapPlayerToMinecart(cart);
     }
   }
 
@@ -1649,7 +1792,11 @@ class Game {
     const held = this.inventory ? this.inventory.selectedItem() : null;
     const heldDef = held ? getItemDef(held.id) : null;
     const sneaking = !!(this.keys['ShiftLeft'] || this.keys['ShiftRight']);
-    if (this.ridingBoat) return true;
+    if (this.ridingBoat || this.ridingMinecart) return true;
+    if (this.targetMinecart && !this.targetMob) {
+      if (!sneaking) this.mountMinecart(this.targetMinecart);
+      return true;
+    }
     if (this.targetBoat && !this.targetMob) {
       if (!sneaking) this.mountBoat(this.targetBoat);
       return true;
@@ -1668,6 +1815,10 @@ class Game {
       this.sfx.click();
       this.ui.toastMsg('Spawnede: ' + (MOB_TYPES[heldDef.spawnMob] ? MOB_TYPES[heldDef.spawnMob].name : heldDef.spawnMob));
       this.player.swing = 1;
+      return true;
+    }
+    if (heldDef && heldDef.minecart && hit && !this.targetMob) {
+      this.placeMinecart(hit);
       return true;
     }
     if (heldDef && heldDef.boat && hit && !this.targetMob) {
@@ -1963,6 +2114,9 @@ class Game {
     if (def.needsSupport && item.id !== B.SUGAR_CANE && !BLOCKS[this.world.getBlock(px, py - 1, pz)].solid) return false;
     // Repeatere placeres med output rettet væk fra spilleren
     let placeId = item.id;
+    if (item.id === B.RAIL_X || item.id === B.RAIL_Z) {
+      placeId = railPlacementId(this.world, px, py, pz, this.player.getLookDir());
+    }
     if (isRepeater(item.id)) {
       const look = this.player.getLookDir();
       const dir = Math.abs(look[0]) > Math.abs(look[2])
@@ -2097,8 +2251,10 @@ class Game {
     this.target = hit;
     const mobHit = this.mobs ? this.mobs.raycastMobs(eye, dir, 5.5) : null;
     const boatHit = raycastBoats(this.boats ? this.boats.filter(boat => boat !== this.ridingBoat) : [], eye, dir, 5.5);
-    this.targetMob = (mobHit && (!hit || mobHit.t < hit.t) && (!boatHit || mobHit.t < boatHit.t)) ? mobHit.mob : null;
-    this.targetBoat = (boatHit && (!hit || boatHit.t < hit.t) && (!mobHit || boatHit.t < mobHit.t)) ? boatHit.boat : null;
+    const cartHit = raycastMinecarts(this.minecarts ? this.minecarts.filter(cart => cart !== this.ridingMinecart) : [], eye, dir, 5.5);
+    this.targetMob = (mobHit && (!hit || mobHit.t < hit.t) && (!boatHit || mobHit.t < boatHit.t) && (!cartHit || mobHit.t < cartHit.t)) ? mobHit.mob : null;
+    this.targetBoat = (boatHit && (!hit || boatHit.t < hit.t) && (!mobHit || boatHit.t < mobHit.t) && (!cartHit || boatHit.t < cartHit.t)) ? boatHit.boat : null;
+    this.targetMinecart = (cartHit && (!hit || cartHit.t < hit.t) && (!mobHit || cartHit.t < mobHit.t) && (!boatHit || cartHit.t < boatHit.t)) ? cartHit.cart : null;
 
     if (this.mouseRight && this.elapsed - this.lastPlaceTime > 0.22) {
       this.lastPlaceTime = this.elapsed;
@@ -2106,6 +2262,16 @@ class Game {
     }
 
     if (this.mouseLeft && this.state === 'playing') {
+      if (this.targetMinecart) {
+        if (this.elapsed - this.lastMinecartAttack > 0.35) {
+          this.lastMinecartAttack = this.elapsed;
+          this.attackMinecart(this.targetMinecart);
+        }
+        this.ui.breakbar(false, 0);
+        this.breakProgress = 0;
+        this.breakTargetKey = null;
+        return;
+      }
       if (this.targetBoat) {
         if (this.elapsed - this.lastBoatAttack > 0.35) {
           this.lastBoatAttack = this.elapsed;
@@ -3315,6 +3481,7 @@ class Game {
   travelTo(dim) {
     if (this.travelCooldown > 0 || dim === this.dim || !this.world) return;
     if (this.ridingBoat) this.dismountBoat();
+    if (this.ridingMinecart) this.dismountMinecart();
     this.dimPositions[this.dim] = [this.player.pos[0], this.player.pos[1], this.player.pos[2]];
     const target = this.getOrCreateWorld(dim);
     let arr = this.dimPositions[dim];
@@ -3334,7 +3501,9 @@ class Game {
     this.mobs = this.getMobs(dim);
     this.xpOrbs = this.getXpOrbs(dim);
     this.boats = this.getBoats(dim);
+    this.minecarts = this.getMinecarts(dim);
     this.targetBoat = null;
+    this.targetMinecart = null;
 
     const spot = this.buildReturnPortal(target, arr, dim);
     this.player.teleport(spot[0], spot[1], spot[2]);
@@ -3480,7 +3649,7 @@ class Game {
       if (this.bowCooldown > 0) this.bowCooldown -= dt;
       if (this.splashCooldown > 0) this.splashCooldown -= dt;
       // Survival: sult, regenerering og udsultning
-      if (!this.ridingBoat && this.player.tickSurvival(dt, this.sprinting)) {
+      if (!this.ridingBoat && !this.ridingMinecart && this.player.tickSurvival(dt, this.sprinting)) {
         this.ui.refreshHearts();
         this.ui.refreshHunger();
       }
@@ -3509,7 +3678,7 @@ class Game {
       }
       this.sprinting = input.sprint && (input.forward || input.back || input.left || input.right);
       this.world.update(this.player.pos[0], this.player.pos[2], this.renderDist, 10, dt);
-      if (!this.ridingBoat) this.player.update(dt, input);
+      if (!this.ridingBoat && !this.ridingMinecart) this.player.update(dt, input);
       if (this.player.didBounce) this.sfx.tone({ freq: 180, dur: 0.12, gain: 0.08, slideTo: 420 });
 
       if (this.player.walkDist > 1.9) {
@@ -3524,7 +3693,7 @@ class Game {
       this.wasInWater = this.player.inWater || this.player.inLava;
 
       // Lava-skade
-      if (!this.ridingBoat && this.player.inLava && this.player.mode === 'survival' && !this.player.hasEffect('fire_resistance')) {
+      if (!this.ridingBoat && !this.ridingMinecart && this.player.inLava && this.player.mode === 'survival' && !this.player.hasEffect('fire_resistance')) {
         this.lavaTimer += dt;
         if (this.lavaTimer > 0.5) { this.lavaTimer = 0; this.player.damage(2, 'lava'); }
       } else this.lavaTimer = 0;
@@ -3532,7 +3701,7 @@ class Game {
       // Magma-blok skader lidt når man står på den i survival.
       const groundId = this.world.getBlock(
         Math.floor(this.player.pos[0]), Math.floor(this.player.pos[1] - 0.2), Math.floor(this.player.pos[2]));
-      if (!this.ridingBoat && groundId === B.MAGMA_BLOCK && this.player.onGround && this.player.mode === 'survival' && !this.player.hasEffect('fire_resistance')) {
+      if (!this.ridingBoat && !this.ridingMinecart && groundId === B.MAGMA_BLOCK && this.player.onGround && this.player.mode === 'survival' && !this.player.hasEffect('fire_resistance')) {
         this.magmaTimer += dt;
         if (this.magmaTimer > 0.5) { this.magmaTimer = 0; this.player.damage(1, 'magma'); }
       } else this.magmaTimer = 0;
@@ -3564,6 +3733,7 @@ class Game {
     if (this.world && this.player) this.tickIce(dt);
     if (this.world && this.player) this.updateProjectiles(dt);
     if (this.world && this.player) this.tickBoats(dt, this.state === 'playing' ? this.readInput() : {});
+    if (this.world && this.player) this.tickMinecarts(dt, this.state === 'playing' ? this.readInput() : {});
     if (this.world && this.player) this.tickXpOrbs(dt);
     if (this.world && this.player) this.tickFishing();
     if (this.player) this.tickWeather(dt);

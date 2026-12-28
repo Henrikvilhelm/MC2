@@ -58,6 +58,7 @@ export const B = {
   WAXED_WEATHERED_COPPER: 365, WAXED_OXIDIZED_COPPER: 366,
   ANCIENT_DEBRIS: 387, NETHERITE_BLOCK: 390, SMITHING_TABLE: 391,
   ICE: 402, PACKED_ICE: 403, BLUE_ICE: 404,
+  RAIL_X: 406, RAIL_Z: 407,
 };
 
 // solid: kollision · opaque: culler nabo-flader & blokerer lys · liquid: væske-pass
@@ -557,6 +558,14 @@ def(B.PACKED_ICE, 'Packed is', {
 def(B.BLUE_ICE, 'Blå is', {
   tiles: { top: 'blue_ice' }, hardness: 2.8, toolKind: 'pickaxe', blastResistance: 2.8,
 });
+def(B.RAIL_X, 'Skinne X', {
+  tiles: { top: 'iron_block' }, hardness: 0.7, toolKind: 'pickaxe', solid: false,
+  opaque: false, aoSolid: false, renderType: 'rail', needsSupport: true,
+});
+def(B.RAIL_Z, 'Skinne Z', {
+  tiles: { top: 'iron_block' }, hardness: 0.7, toolKind: 'pickaxe', solid: false,
+  opaque: false, aoSolid: false, renderType: 'rail', needsSupport: true,
+});
 
 export const CREATIVE_BLOCKS = [
   B.GRASS, B.DIRT, B.STONE, B.COBBLE, B.SAND, B.SANDSTONE, B.GRAVEL, B.LOG, B.PLANKS,
@@ -580,6 +589,7 @@ export const CREATIVE_BLOCKS = [
   B.END_PORTAL_FRAME, B.END_CRYSTAL, ...BIOME_BLOCK_IDS,
   B.ANCIENT_DEBRIS, B.NETHERITE_BLOCK, B.SMITHING_TABLE,
   B.ICE, B.PACKED_ICE, B.BLUE_ICE,
+  B.RAIL_X, B.RAIL_Z,
 ];
 
 // Redstone-komponenter (registreres i world.redstoneComponents)

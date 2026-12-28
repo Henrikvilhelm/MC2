@@ -4,7 +4,7 @@ import { Perlin, makeRNG } from './noise.js';
 import { World, createContainer } from './world.js';
 import { Player, SHIELD_BLOCK_DELAY, SHIELD_DISABLE_TIME } from './player.js';
 import { Inventory } from './inventory.js';
-import { Chunk, generateMeshData, CHUNK, WORLD_H, SEA_LEVEL } from './chunk.js';
+import { Chunk, generateMeshData, CHUNK, WORLD_H, SEA_LEVEL, VERTEX_FLOATS } from './chunk.js';
 import { buildAtlas, ATLAS_COLS, ATLAS_SIZE, TILE } from './textures.js';
 import { BLOCKS, B, CREATIVE_BLOCKS, BIOME_BLOCK_IDS } from './blocks.js';
 import { vec3 } from './math.js';
@@ -63,6 +63,12 @@ import {
   ZOMBIE_WEAPON_CHANCE, MOB_EQUIPMENT_DROP_CHANCE, rollZombieWeapon, equipZombie, weaponFromSave,
   mobAttackDamage, mobWeaponOptions, damageMobWeapon, rollMobEquipmentDrop, mobEquipmentXp, mobEquipmentParts,
 } from './mob_equipment.js';
+import {
+  RAIL_HEIGHT, MINECART_HEIGHT, MINECART_MAX_SPEED, MINECART_MAX_DAMAGE,
+  railAxis, railPlacementId, createMinecart, minecartAABB, minecartRenderParts, minecartSurface,
+  canPlaceMinecart, tickMinecart, damageMinecart, raycastMinecarts, findMinecartDismount,
+  serializeMinecart, deserializeMinecart,
+} from './minecarts.js';
 
 export function runTests(game) {
   const results = [];
@@ -1985,7 +1991,11 @@ export function runTests(game) {
           id: 42, itemId: I.OAK_BOAT, pos: [4.5, 40.55, 6.5], vel: [0.2, 0, -0.4],
           yaw: 1.2, angularVel: 0.3, damage: 10, playerRiding: true,
         }] },
-        ridingBoat: { id: 42 },
+        minecartsByDim: { overworld: [{
+          id: 43, itemId: I.MINECART, pos: [7.5, 40.125, 6.5], vel: [0.3, 0, 0],
+          yaw: 1.1, damage: 2, dead: false,
+        }] },
+        ridingBoat: { id: 42 }, ridingMinecart: { id: 43 },
         timeOfDay: 0.3, renderDist: 4, unlocked: new Set(),
         weather: { mode: 'rain', timer: 42, intensity: 0.8, thunderTimer: 9 },
         player: { serialize: () => ({ mode: 'survival' }) },
@@ -2023,6 +2033,12 @@ export function runTests(game) {
       assert(restoredBoat.id === 42 && restoredBoat.type === 'oak' && restoredBoat.yaw === 1.2 &&
         restoredBoat.angularVel === 0.3 && restoredBoat.damage === 10 && restoredBoat.vel[2] === -0.4 &&
         !restoredBoat.playerRiding, 'båd-state skal kunne genindlæses sikkert');
+      const savedCart = loaded.minecarts.overworld[0];
+      const restoredCart = deserializeMinecart(savedCart);
+      assert(loaded.ridingMinecartId === 43 && savedCart.id === 43 && savedCart.itemId === I.MINECART &&
+        restoredCart.id === 43 && restoredCart.damage === 2 && restoredCart.vel[0] === 0.3 &&
+        restoredCart.pos[1] === 40.125 && !restoredCart.playerRiding,
+      'minecart og riding-ID skal overleve det faktiske v5-save uden cirkulære referencer');
     } finally {
       if (previous === null) localStorage.removeItem(key);
       else localStorage.setItem(key, previous);
@@ -2097,7 +2113,7 @@ export function runTests(game) {
 
   test('Enchanting: registry, opskrifter, tilbud og 15-bookshelf-cap', () => {
     assert(B.ENCHANTING_TABLE === 235 && B.IRON_BLOCK === 239 && I.LAPIS_LAZULI === 270 && I.LEATHER_BOOTS === 275, 'nye ID-er');
-    assert(RECIPES.length === 150, '149 tidligere + én appended shield-opskrift: ' + RECIPES.length);
+    assert(RECIPES.length === 152, '150 tidligere + to appended transport-opskrifter: ' + RECIPES.length);
     for (const id of [B.ENCHANTING_TABLE, B.ANVIL, B.LAPIS_ORE, B.LAPIS_BLOCK, B.IRON_BLOCK])
       assert(BLOCKS[id] && tileIndex[BLOCKS[id].tiles.top] !== undefined, 'mangler tekstur: ' + id);
     const P = id => ({ id, count: 1 });
@@ -2729,7 +2745,7 @@ export function runTests(game) {
   test('Boats: registry, appended opskrifter, fuel og kreativ fane', () => {
     assert(I.OAK_BOAT === 382 && I.JUNGLE_BOAT === 383 && I.SPRUCE_BOAT === 384 &&
       I.ACACIA_BOAT === 385 && I.SWAMP_BOAT === 386 && BOAT_ITEMS.length === 5, 'båd-ID-er 382–386');
-    assert(RECIPES.length === 150 && RECIPES[136].result === B.WAXED_OXIDIZED_COPPER &&
+    assert(RECIPES.length === 152 && RECIPES[136].result === B.WAXED_OXIDIZED_COPPER &&
       RECIPES[137].result === I.OAK_BOAT, 'båd-opskrifter skal appendes uden at flytte gamle indekser');
     const P = id => ({ id, count: 1 });
     for (const type of BOAT_TYPES) {
@@ -2945,7 +2961,7 @@ export function runTests(game) {
     assert(B.ANCIENT_DEBRIS === 387 && I.NETHERITE_SCRAP === 388 && I.NETHERITE_INGOT === 389 &&
       B.NETHERITE_BLOCK === 390 && B.SMITHING_TABLE === 391 && I.NETHERITE_UPGRADE === 392 &&
       I.NETHERITE_BOOTS === 401, 'netherite-ID-er 387–401');
-    assert(RECIPES.length === 150 && RECIPES[137].result === I.OAK_BOAT &&
+    assert(RECIPES.length === 152 && RECIPES[137].result === I.OAK_BOAT &&
       RECIPES[142].result === I.NETHERITE_INGOT && RECIPES[146].result === B.SMITHING_TABLE,
     'netherite-opskrifter skal appendes efter båd-opskrifterne');
     for (const id of [B.ANCIENT_DEBRIS, B.NETHERITE_BLOCK, B.SMITHING_TABLE]) {
@@ -3112,7 +3128,7 @@ export function runTests(game) {
     assert(BLOCKS[B.ICE].hardness === 0.5 && BLOCKS[B.PACKED_ICE].hardness === 0.5 &&
       BLOCKS[B.BLUE_ICE].hardness === 2.8 && BLOCKS[B.BLUE_ICE].blastResistance === 2.8,
     'is-varianterne skal bruge vanilla-hardness og blast resistance');
-    assert(RECIPES.length === 150 && RECIPES[146].result === B.SMITHING_TABLE &&
+    assert(RECIPES.length === 152 && RECIPES[146].result === B.SMITHING_TABLE &&
       RECIPES[147].result === B.PACKED_ICE && RECIPES[148].result === B.BLUE_ICE,
     'is-opskrifter skal appendes uden at flytte netherite-opskrifter');
     const P = id => ({ id, count: 1 });
@@ -3314,6 +3330,178 @@ export function runTests(game) {
       'underwater båd skal bruge slipperiness 0.45');
   });
 
+  test('Minecart: registry, appended recipes, creative og flad rail-mesh', () => {
+    assert(B.RAIL_X === 406 && B.RAIL_Z === 407 && I.MINECART === 408 && railAxis(B.RAIL_X) === 0 && railAxis(B.RAIL_Z) === 2,
+      'rail/minecart skal bruge shared ID 406–408');
+    for (const id of [B.RAIL_X, B.RAIL_Z]) {
+      assert(!BLOCKS[id].solid && !BLOCKS[id].opaque && BLOCKS[id].needsSupport && BLOCKS[id].renderType === 'rail',
+        'rails skal være ikke-solide, understøttede og have custom render');
+    }
+    assert(getItemDef(I.MINECART).minecart && getItemDef(I.MINECART).stack === 1, 'minecart-item og stack-regler');
+    assert(RECIPES.length === 152 && RECIPES[149].result === I.SHIELD && RECIPES[150].result === B.RAIL_X &&
+      RECIPES[150].count === 16 && RECIPES[151].result === I.MINECART, 'to transport-opskrifter skal appendes');
+    const P = id => ({ id, count: 1 }), iron = P(I.IRON_INGOT);
+    const rail = matchRecipe([iron, null, iron, iron, null, iron, iron, P(I.STICK), iron], 3);
+    const cart = matchRecipe([iron, null, iron, iron, iron, iron, null, null, null], 3);
+    assert(rail?.result === B.RAIL_X && rail.count === 16 && cart?.result === I.MINECART, 'vanilla rail- og minecart-mønstre');
+    const ui = game.ui, tab = ui.ccTab, search = ui.ccSearch;
+    try {
+      ui.ccSearch = ''; ui.ccTab = 12;
+      const ids = ui.ccIds();
+      assert(ids.includes(I.OAK_BOAT) && ids.includes(B.RAIL_X) && ids.includes(B.RAIL_Z) && ids.includes(I.MINECART),
+        'Transport skal forblive fane 12 og indeholde både, rails og minecart');
+      ui.ccTab = 14; assert(ui.ccIds().includes(B.BLUE_ICE), 'Ice skal forblive fane 14');
+    } finally { ui.ccTab = tab; ui.ccSearch = search; }
+    const w = flatMobWorld(8170);
+    const before = generateMeshData(w, w.getChunk(0, 0), tileIndex);
+    w.setBlockRaw(5, 40, 5, B.RAIL_X); w.setBlockRaw(6, 40, 5, B.RAIL_Z);
+    const mesh = generateMeshData(w, w.getChunk(0, 0), tileIndex);
+    assert(mesh.opaque.verts.length - before.opaque.verts.length === 40 * VERTEX_FLOATS,
+      'to rails skal tilføje fem flade quads hver');
+    let maxY = -Infinity;
+    for (let i = 0; i < mesh.opaque.verts.length; i += VERTEX_FLOATS) maxY = Math.max(maxY, mesh.opaque.verts[i + 1]);
+    approx(maxY, 40.125, 1e-6, 'rail-geometri må ikke blive en fuld kube');
+  });
+
+  test('Rails: retningsvalg, reel placering og support-break', () => {
+    const w = flatMobWorld(8171);
+    assert(railPlacementId(w, 5, 40, 5, [1, 0, 0]) === B.RAIL_X &&
+      railPlacementId(w, 5, 40, 5, [0, 0, -1]) === B.RAIL_Z, 'look skal vælge straight-rail-aksen');
+    w.setBlockRaw(6, 40, 5, B.RAIL_Z);
+    assert(railPlacementId(w, 5, 40, 5, [1, 0, 0]) === B.RAIL_Z, 'nabo-rail skal bestemme retningen');
+    const keys = ['world', 'player', 'inventory', 'target', 'targetMob', 'ui', 'sfx'];
+    const saved = {}; for (const k of keys) saved[k] = game[k];
+    try {
+      const p = new Player(w), inv = new Inventory('survival');
+      p.mode = 'survival'; p.teleport(5.5, 40.02, 5.5); p.yaw = 0; inv.hotbar[0] = { id: B.RAIL_X, count: 2 };
+      game.world = w; game.player = p; game.inventory = inv; game.targetMob = null;
+      game.ui = { refreshHotbar() {}, toastMsg() {} }; game.sfx = { place() {} };
+      game.target = { x: 5, y: 39, z: 5, nx: 0, ny: 1, nz: 0, id: B.STONE };
+      assert(game.placeBlock() && w.getBlock(5, 40, 5) === B.RAIL_Z && inv.hotbar[0].count === 1,
+        'reel placering skal vælge Z og forbruge én rail');
+      game.target = { x: 5, y: 40, z: 5, nx: 0, ny: 1, nz: 0, id: B.RAIL_Z };
+      assert(!game.placeBlock() && w.getBlock(5, 41, 5) === 0 && inv.hotbar[0].count === 1,
+        'rail må ikke placeres oven på en ikke-solid rail uden fast støtte');
+      w.setBlock(5, 39, 5, 0);
+      assert(w.getBlock(5, 40, 5) === 0, 'fjernelse af støtten skal også fjerne rail');
+    } finally { for (const k of keys) game[k] = saved[k]; }
+  });
+
+  test('Minecart physics: straight rail, momentum og derail', () => {
+    const w = flatMobWorld(8172);
+    for (let x = 2; x <= 12; x++) w.setBlockRaw(x, 40, 5, B.RAIL_X);
+    const cart = createMinecart([5.5, 40 + RAIL_HEIGHT, 5.5], Math.PI / 2);
+    for (let i = 0; i < 20; i++) tickMinecart(cart, 0.05, w, { forward: true });
+    assert(cart.pos[0] > 5.5 && cart.onRail && cart.onGround && Math.abs(cart.vel[0]) <= MINECART_MAX_SPEED &&
+      Math.abs(cart.pos[1] - (40 + RAIL_HEIGHT)) < 1e-6 && Math.abs(cart.pos[2] - 5.5) < 1e-6,
+    'minecart skal accelerere centreret på X-railen');
+    const speed = Math.abs(cart.vel[0]), x = cart.pos[0];
+    for (let i = 0; i < 20; i++) tickMinecart(cart, 0.05, w, {});
+    assert(Math.abs(cart.vel[0]) < speed && cart.pos[0] > x, 'minecart skal bevare momentum når input stopper');
+    const fallCart = createMinecart([5.5, 40 + RAIL_HEIGHT, 5.5], Math.PI / 2);
+    w.setBlockRaw(5, 40, 5, 0); w.setBlockRaw(5, 39, 5, 0); tickMinecart(fallCart, 0.1, w, {});
+    assert(!fallCart.onRail && fallCart.vel[1] < 0, 'minecart skal falde når skinnen og støtten forsvinder');
+    w.setBlockRaw(5, 40, 6, B.RAIL_Z);
+    const zCart = createMinecart([5.5, 40 + RAIL_HEIGHT, 6.5], 0); zCart.vel = [4, 0, 1];
+    tickMinecart(zCart, 0.1, w, {});
+    assert(zCart.vel[0] === 0 && zCart.onRail && Math.abs(zCart.pos[2] - 6.5) > 0, 'Z-rail skal fjerne tværgående hastighed');
+  });
+
+  test('Minecart: AABB, render-dele, raycast og damage', () => {
+    const cart = createMinecart([5.5, 40 + RAIL_HEIGHT, 5.5], 0);
+    const box = minecartAABB(cart);
+    approx(box.max[0] - box.min[0], 0.75, 1e-9, 'minecart-bredde');
+    approx(box.max[1] - box.min[1], MINECART_HEIGHT, 1e-9, 'minecart-højde');
+    const parts = minecartRenderParts();
+    assert(parts.length === 5 && parts.every(part => tileIndex[part.tile] !== undefined), 'minecart skal have fem synlige dele');
+    assert(raycastMinecarts([cart], [5.5, 40.8, 8], [0, 0, -1], 5)?.cart === cart &&
+      raycastMinecarts([cart], [5.5, 40.8, 8], [0, 0, 1], 5) === null, 'raycast skal ramme forfra og misse bagud');
+    assert(!damageMinecart(cart, 2) && cart.damage === 2 && damageMinecart(cart, 4) && cart.damage === MINECART_MAX_DAMAGE,
+      'minecart skal ødelægges ved damage-grænsen');
+    const creative = createMinecart([0, 40, 0]);
+    assert(damageMinecart(creative, 0, true) && creative.damage === MINECART_MAX_DAMAGE, 'creative skal ødelægge med ét hit');
+  });
+
+  test('Minecart: placement-validering, dismount og serialisering', () => {
+    const w = flatMobWorld(8173), pos = [5.5, 40 + RAIL_HEIGHT, 5.5];
+    assert(canPlaceMinecart(w, pos), 'tomt luftrum skal kunne rumme minecart');
+    w.setBlockRaw(5, 40, 5, B.STONE);
+    assert(!canPlaceMinecart(w, pos), 'solid kollision skal blokere placement');
+    const cart = createMinecart(pos, 1.2); cart.vel = [0.3, 0, -0.2]; cart.damage = 3;
+    const restored = deserializeMinecart(JSON.parse(JSON.stringify(serializeMinecart(cart))));
+    assert(restored.id === cart.id && restored.itemId === I.MINECART && restored.yaw === 1.2 && restored.damage === 3 &&
+      restored.pos[0] === pos[0] && restored.vel[0] === 0.3 && restored.vel[2] === -0.2 && !restored.playerRiding,
+    'minecart-state skal overleve serialisering uden riding-reference');
+    assert(deserializeMinecart({ itemId: I.OAK_BOAT, pos }) === null, 'forkert item-type skal afvises');
+    const spot = findMinecartDismount(w, cart, [0, 0, -1]);
+    assert(spot.length === 3 && spot.every(Number.isFinite), 'dismount skal altid give en endelig position');
+  });
+
+  test('Minecart: Game placement, riding, tick, drop og full-inventory rollback', () => {
+    const keys = ['world', 'player', 'inventory', 'minecarts', 'ridingMinecart', 'ridingBoat',
+      'targetMinecart', 'targetBoat', 'targetMob', 'state', 'ui', 'sfx'];
+    const saved = {}; for (const k of keys) saved[k] = game[k];
+    try {
+      const w = flatMobWorld(8174), p = new Player(w), inv = new Inventory('survival');
+      for (let x = 4; x <= 8; x++) w.setBlockRaw(x, 40, 5, B.RAIL_X);
+      p.mode = 'survival'; p.teleport(5.5, 40.02, 7.5); p.yaw = Math.PI / 2; inv.hotbar[0] = { id: I.MINECART, count: 1 };
+      game.world = w; game.player = p; game.inventory = inv; game.minecarts = []; game.ridingMinecart = null; game.ridingBoat = null;
+      game.targetMinecart = null; game.targetBoat = null; game.targetMob = null; game.state = 'playing';
+      game.ui = { refreshHotbar() {}, toastMsg() {} }; game.sfx = { click() {}, place() {}, pickup() {}, dig() {} };
+      assert(game.placeMinecart({ x: 5, y: 40, z: 5, nx: 0, ny: 1, nz: 0, id: B.RAIL_X }) && game.minecarts.length === 1 &&
+        inv.countItem(I.MINECART) === 0, 'Game skal placere og forbruge minecart på rail');
+      const cart = game.minecarts[0];
+      assert(game.mountMinecart(cart) && game.ridingMinecart === cart && cart.playerRiding, 'Game skal mounte minecart');
+      game.tickMinecarts(0.1, { forward: true });
+      assert(cart.pos[0] > 5.5, 'controlled tick skal accelerere cart');
+      approx(p.pos[0], cart.pos[0], 1e-6, 'spiller-X skal følge cart inden for Float32-præcision');
+      approx(p.pos[1], cart.pos[1] + MINECART_HEIGHT, 1e-6, 'spiller-Y skal følge cart');
+      game.tickMinecarts(0.1, { sneak: true });
+      assert(!game.ridingMinecart && !cart.playerRiding, 'sneak skal dismounte');
+      assert(game.destroyMinecart(cart, true) && game.minecarts.length === 0 && inv.countItem(I.MINECART) === 1,
+        'destroy skal droppe minecart i survival');
+      const blocked = createMinecart([6.5, 40 + RAIL_HEIGHT, 5.5], 0); game.minecarts.push(blocked);
+      for (const arr of [inv.hotbar, inv.storage]) for (let i = 0; i < arr.length; i++) arr[i] = { id: B.STONE, count: 64 };
+      assert(!game.destroyMinecart(blocked, true) && !blocked.dead && game.minecarts.includes(blocked),
+        'fuldt inventory skal forhindre destroy og item-tab');
+    } finally { for (const k of keys) game[k] = saved[k]; }
+  });
+
+  test('Minecart: startFromSave genetablerer riding og gamle saves', () => {
+    const keys = ['createWorld', 'pregenerate', 'enterPlaying', 'baseSeed', 'dim', 'worlds', 'mobsByDim',
+      'boatsByDim', 'minecartsByDim', 'xpOrbsByDim', 'world', 'player', 'inventory', 'boats', 'minecarts',
+      'xpOrbs', 'ridingBoat', 'ridingMinecart', 'renderDist', 'timeOfDay', 'unlocked', 'craft', 'invCraft', 'state', 'ui'];
+    const saved = {}; for (const k of keys) saved[k] = game[k];
+    try {
+      game.createWorld = function (seed, save) {
+        this.baseSeed = seed; this.dim = save.dim || 'overworld';
+        this.worlds = {}; this.mobsByDim = {}; this.boatsByDim = {}; this.minecartsByDim = {}; this.xpOrbsByDim = {};
+        this.world = null; this.player = new Player(null); this.boats = []; this.minecarts = []; this.xpOrbs = [];
+        this.ridingBoat = null; this.ridingMinecart = null;
+        this.craft = { grid: new Array(9).fill(null), result: null };
+        this.invCraft = { grid: new Array(4).fill(null), result: null };
+      };
+      game.pregenerate = () => {}; game.enterPlaying = function () { this.state = 'playing'; };
+      game.ui = { cursorStack: null, toastMsg() {} };
+      const cart = createMinecart([7.5, 40 + RAIL_HEIGHT, 6.5], 1.1); cart.id = 43; cart.vel[0] = 0.3; cart.damage = 2;
+      const save = {
+        seed: 42, dim: 'overworld',
+        player: { mode: 'survival', pos: [7.5, 40.875, 6.5], health: 20, hunger: 20, xpTotal: 0, effects: [], armor: {} },
+        inventory: new Inventory('survival').serialize(),
+        minecarts: { overworld: [serializeMinecart(cart)] }, ridingMinecartId: 43,
+        unlocked: [], renderDist: 4, timeOfDay: 0.3,
+      };
+      game.startFromSave(save);
+      assert(game.minecarts.length === 1 && game.ridingMinecart === game.minecarts[0] && game.ridingMinecart.playerRiding &&
+        game.ridingMinecart.damage === 2 && game.ridingMinecart.vel[0] === 0.3,
+      'startFromSave skal genindlæse cart og riding');
+      approx(game.player.pos[0], game.ridingMinecart.pos[0], 1e-6, 'load player-X følger cart');
+      approx(game.player.pos[1], game.ridingMinecart.pos[1] + MINECART_HEIGHT, 1e-6, 'load player-Y følger cart');
+      game.startFromSave({ ...save, minecarts: undefined, ridingMinecartId: undefined });
+      assert(game.minecarts.length === 0 && !game.ridingMinecart, 'gamle saves uden minecart-felter skal stadig loade');
+    } finally { for (const k of keys) game[k] = saved[k]; }
+  });
+
   test('Offhand: swap, metadata, mode og save-roundtrip', () => {
     const inv = new Inventory('survival');
     const pick = withEnchantment({ id: I.DIAMOND_PICKAXE, count: 1, dur: 7, priorWork: 2 }, 'mending', 1);
@@ -3450,7 +3638,7 @@ export function runTests(game) {
     assert(I.SHIELD === 405 && def.tool.kind === 'shield' && def.tool.durability === 336 &&
       toolMaxDur(I.SHIELD) === 336 && def.repairItem === B.PLANKS && def.stack === 1,
     'shield skal bruge ID 405, 336 durability og planks-reparation');
-    assert(RECIPES.length === 150 && RECIPES[148].result === B.BLUE_ICE && RECIPES[149].result === I.SHIELD,
+    assert(RECIPES.length === 152 && RECIPES[148].result === B.BLUE_ICE && RECIPES[149].result === I.SHIELD,
       'shield-opskriften skal appendes efter is-opskrifterne');
     const P = id => ({ id, count: 1 });
     const grid = [P(B.PLANKS), P(I.IRON_INGOT), P(B.PLANKS), P(B.PLANKS), P(B.PLANKS), P(B.PLANKS),
@@ -4050,7 +4238,7 @@ export function runTests(game) {
     const P = id => ({ id, count: 1 }), G = P(B.GLASS);
     const recipe = [G, G, G, G, P(I.EYE_OF_ENDER), G, G, P(I.GHAST_TEAR), G];
     assert(matchRecipe(recipe, 3)?.result === B.END_CRYSTAL, 'end-crystal-opskrift');
-    assert(RECIPES.length === 150, 'structure-opskriftstæller');
+    assert(RECIPES.length === 152, 'structure-opskriftstæller');
     // Gamle saves gemmer unlocked som indekser. Den nye opskrift skal derfor
     // ligge sidst, så v4/v5-saves ikke pludselig låser andre opskrifter op.
     assert(RECIPES[76]?.result === B.DIORITE && RECIPES[77]?.result === B.ANDESITE &&

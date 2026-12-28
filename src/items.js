@@ -55,7 +55,7 @@ export const I = {
   NETHERITE_SWORD: 396, NETHERITE_HOE: 397,
   NETHERITE_HELMET: 398, NETHERITE_CHESTPLATE: 399,
   NETHERITE_LEGGINGS: 400, NETHERITE_BOOTS: 401,
-  SHIELD: 405,
+  SHIELD: 405, MINECART: 408,
 };
 
 export const TIERS = {
@@ -116,6 +116,7 @@ def(I.CLOCK, 'Ur', { icon: 'clock' });
 def(I.COMPASS, 'Kompas', { icon: 'compass' });
 def(I.SHEARS, 'Saks', { icon: 'shears', stack: 1, repairItem: I.IRON_INGOT, tool: { kind: 'shears', durability: 238 } });
 def(I.SHIELD, 'Skjold', { icon: 'shield', stack: 1, repairItem: B.PLANKS, tool: { kind: 'shield', durability: 336 } });
+def(I.MINECART, 'Minecart', { icon: 'minecart', stack: 1, minecart: true });
 def(I.BONE, 'Ben', { icon: 'bone' });
 def(I.SLIMEBALL, 'Slimeball', { icon: 'slimeball' });
 // ---- Nether-materialer ----
@@ -409,6 +410,7 @@ for (const type of BOAT_TYPES) {
   CREATIVE_ITEMS.push(type.item);
 }
 CREATIVE_ITEMS.push(I.NETHERITE_SCRAP, I.NETHERITE_INGOT, I.NETHERITE_UPGRADE, ...NETHERITE_GEAR_IDS);
+CREATIVE_ITEMS.push(I.MINECART);
 
 // ---- Ikon-tegning (48x48 canvas, pixel-art stil) ----
 export function drawItemIcon(canvas, itemDef) {
@@ -771,6 +773,12 @@ export function drawItemIcon(canvas, itemDef) {
       R(3, 2, 10, 3, '#8a5a32'); R(2, 4, 12, 6, '#b98a52'); R(3, 10, 10, 3, '#a8783f');
       R(5, 13, 6, 2, '#8a5a32'); R(7, 14, 2, 2, '#6f451f');
       R(7, 4, 2, 9, '#d8d8d8'); R(4, 7, 8, 2, '#d8d8d8'); R(6, 6, 4, 4, '#f0f0f0');
+      break;
+    }
+    case 'minecart': {
+      R(3, 5, 10, 3, '#d8d8d8'); R(2, 3, 2, 6, '#a8a8a8'); R(12, 3, 2, 6, '#a8a8a8');
+      R(4, 8, 8, 2, '#777'); R(3, 11, 3, 3, '#333'); R(10, 11, 3, 3, '#333');
+      R(5, 4, 6, 2, '#f0f0f0');
       break;
     }
     case 'boat': {

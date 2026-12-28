@@ -181,6 +181,8 @@ shaped(['II', 'PP', 'PP'], { I: I.IRON_INGOT, P: B.PLANKS }, B.SMITHING_TABLE);
 shaped(['III', 'III', 'III'], { I: B.ICE }, B.PACKED_ICE);
 shaped(['III', 'III', 'III'], { I: B.PACKED_ICE }, B.BLUE_ICE);
 shaped(['PIP', 'PPP', ' P '], { P: B.PLANKS, I: I.IRON_INGOT }, I.SHIELD);
+shaped(['I I', 'I I', 'ISI'], { I: I.IRON_INGOT, S: I.STICK }, B.RAIL_X, 16);
+shaped(['I I', 'III'], { I: I.IRON_INGOT }, I.MINECART);
 
 // ---- Smelting (ovn) ----
 // SMELTING[inputId] = { result, count, xp } · FUELS[id] = brændetid i sekunder

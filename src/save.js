@@ -4,6 +4,7 @@
 import { serializeXpOrb } from './xp.js';
 import { serializeBoat } from './boats.js';
 import { serializeMob } from './mobs.js';
+import { serializeMinecart } from './minecarts.js';
 
 const KEY = 'mc2-save-v2';
 
@@ -66,6 +67,12 @@ export function saveGame(game) {
         boats[dim] = list.filter(boat => !boat.dead).map(serializeBoat);
       }
     }
+    const minecarts = {};
+    if (game.minecartsByDim) {
+      for (const [dim, list] of Object.entries(game.minecartsByDim)) {
+        minecarts[dim] = list.filter(cart => !cart.dead).map(serializeMinecart);
+      }
+    }
     const data = {
       version: 5,
       seed: game.baseSeed,
@@ -97,7 +104,9 @@ export function saveGame(game) {
       mobs,
       xpOrbs,
       boats,
+      minecarts,
       ridingBoatId: game.ridingBoat ? game.ridingBoat.id : null,
+      ridingMinecartId: game.ridingMinecart ? game.ridingMinecart.id : null,
       savedAt: Date.now(),
     };
     localStorage.setItem(KEY, JSON.stringify(data));

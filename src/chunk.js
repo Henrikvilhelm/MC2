@@ -182,6 +182,30 @@ export function generateMeshData(world, chunk, tileIndex) {
           continue;
         }
 
+        if (def.renderType === 'rail') {
+          const sky = getL(x, y, z) / 15;
+          const block = getBL(x, y, z) / 15;
+          const light = [1, 1, 1, 1];
+          const uvs = [[0, 0], [1, 0], [1, 1], [0, 1]];
+          const metalUV = tileUV(bt.side), woodUV = tileUV(tiles[B.PLANKS].side);
+          const quad = (x0, z0, x1, z1, yy, uv) => {
+            const q = [[x + x0, yy, z + z0], [x + x1, yy, z + z0], [x + x1, yy, z + z1], [x + x0, yy, z + z1]];
+            pushQuad(buf, q, uvs, uv, light, sky, block, em, null);
+          };
+          for (const offset of [0.125, 0.4375, 0.75]) {
+            if (id === B.RAIL_X) quad(offset, 0.125, offset + 0.125, 0.875, y + 0.0625, woodUV);
+            else quad(0.125, offset, 0.875, offset + 0.125, y + 0.0625, woodUV);
+          }
+          if (id === B.RAIL_X) {
+            quad(0, 0.375, 1, 0.475, y + 0.125, metalUV);
+            quad(0, 0.525, 1, 0.625, y + 0.125, metalUV);
+          } else {
+            quad(0.375, 0, 0.475, 1, y + 0.125, metalUV);
+            quad(0.525, 0, 0.625, 1, y + 0.125, metalUV);
+          }
+          continue;
+        }
+
         if (def.renderType === 'wire') {
           // Redstone-støv: center + arme kun mod forbundne naboer
           const uv = tileUV(bt.side);
