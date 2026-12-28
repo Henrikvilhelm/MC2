@@ -7,7 +7,7 @@ import {
   EFFECT_DEFS, createEffect, speedMultiplier, serializeEffects, deserializeEffects,
 } from './effects.js';
 import { stackToSave, stackFromSave } from './save.js';
-import { xpForLevel, xpProgress, reduceIncomingDamage, rollDurability } from './enchanting.js';
+import { xpForLevel, xpProgress, reduceIncomingDamage, rollDurability, armorStats } from './enchanting.js';
 import { getItemDef } from './items.js';
 
 const GRAVITY = 28;
@@ -267,6 +267,15 @@ export class Player {
     }
     // Loft over verden
     if (this.pos[1] > WORLD_H + 32) { this.pos[1] = WORLD_H + 32; this.vel[1] = Math.min(0, this.vel[1]); }
+  }
+
+  knockback(dx, dz, force, vertical = 0) {
+    const length = Math.hypot(dx, dz);
+    if (length <= 0.0001 || !Number.isFinite(force)) return;
+    const scale = 1 - armorStats(this.armor).knockbackResistance;
+    this.vel[0] += dx / length * force * scale;
+    this.vel[2] += dz / length * force * scale;
+    if (vertical > 0) this.vel[1] = Math.max(this.vel[1], vertical * scale);
   }
 
   damage(amount, cause = '') {

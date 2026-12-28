@@ -43,7 +43,7 @@ import {
 import { randomFishingDelay, rollFishingLoot, canFishAt } from './fishing.js';
 import {
   xpForLevel, xpProgress, getEnchantOffers, countBookshelves, sharpnessBonus,
-  efficiencyMultiplier, rollDurability, armorStats, reduceIncomingDamage, anvilQuote,
+  efficiencyMultiplier, rollDurability, armorStats, armorDamageMultiplier, reduceIncomingDamage, anvilQuote,
   withEnchantment, enchLevel, mobExperience, oreExperience, canEnchant, MAX_ANVIL_COST,
   applyMending, compatibleEnchantments, ENCHANTMENTS,
 } from './enchanting.js';
@@ -2134,7 +2134,7 @@ export function runTests(game) {
     };
     const stats = armorStats(armor);
     assert(stats.points === 7 && stats.protection === 16, 'full leather + Protection IV på alle dele');
-    approx(reduceIncomingDamage(10, armor), 2.592, 1e-9, 'armor + protection multiplikatorer');
+    approx(reduceIncomingDamage(10, armor), 3.312, 1e-9, 'vanilla armor toughness + protection-formel');
     assert(mobExperience('zombie') === 5 && mobExperience('dragon') === 500, 'mob-XP rewards');
   });
 
@@ -2256,7 +2256,7 @@ export function runTests(game) {
       inv.hotbar[0] = { id: I.LEATHER_CHESTPLATE, count: 1, dur: 80, ench: { protection: 4 } };
       assert(game.equipArmor(inv.selectedItem()) && p.armor.chestplate.ench.protection === 4 && !inv.hotbar[0], 'højreklik skal equippe');
       p.hurtCooldown = 0; p.damage(10, 'test');
-      approx(20 - p.health, 7.392, 1e-9, 'equipped Protection skal reducere skade');
+      approx(20 - p.health, 8.1984, 1e-9, 'equipped Protection skal bruge vanilla-skadesformlen');
       assert(p.armor.chestplate.dur === 79, 'armor skal miste durability ved hit');
       inv.hotbar[0] = { id: I.LEATHER_CHESTPLATE, count: 1, dur: 70, ench: { protection: 2 } };
       assert(game.equipArmor(inv.selectedItem()) && inv.hotbar[0].ench.protection === 4 && p.armor.chestplate.ench.protection === 2,
@@ -2269,6 +2269,69 @@ export function runTests(game) {
       const restored = new Player(p.world); restored.deserialize(JSON.parse(JSON.stringify(p.serialize())));
       assert(restored.armor.chestplate.ench.protection === 2 && restored.xpTotal === p.xpTotal, 'armor/ench/XP save-roundtrip');
     } finally { for (const k of keys) game[k] = saved[k]; }
+  });
+
+  test('Armor: diamond/netherite toughness og knockback resistance registry', () => {
+    const diamond = [I.DIAMOND_HELMET, I.DIAMOND_CHESTPLATE, I.DIAMOND_LEGGINGS, I.DIAMOND_BOOTS];
+    const netherite = [I.NETHERITE_HELMET, I.NETHERITE_CHESTPLATE, I.NETHERITE_LEGGINGS, I.NETHERITE_BOOTS];
+    for (const id of diamond) {
+      const armor = getItemDef(id).armor;
+      assert(armor.toughness === 2 && armor.knockbackResistance === 0, 'diamond-del skal give 2 toughness: ' + id);
+    }
+    for (const id of netherite) {
+      const armor = getItemDef(id).armor;
+      assert(armor.toughness === 3 && armor.knockbackResistance === 0.1,
+        'netherite-del skal give 3 toughness og 10% knockback resistance: ' + id);
+    }
+    const equipped = ids => Object.fromEntries(ids.map((id, index) =>
+      [['helmet', 'chestplate', 'leggings', 'boots'][index], { id, count: 1, dur: toolMaxDur(id) }]));
+    const diamondStats = armorStats(equipped(diamond)), netheriteStats = armorStats(equipped(netherite));
+    assert(diamondStats.points === 20 && diamondStats.toughness === 8 && diamondStats.knockbackResistance === 0,
+      'full diamond skal give 20 points og 8 toughness');
+    assert(netheriteStats.points === 20 && netheriteStats.toughness === 12 && netheriteStats.knockbackResistance === 0.4,
+      'full netherite skal give 20 points, 12 toughness og 40% knockback resistance');
+    approx(armorStats({ helmet: { id: I.NETHERITE_HELMET, count: 1 } }).knockbackResistance, 0.1, 1e-12,
+      'én netherite-del skal give 10% knockback resistance');
+    assert(armorStats({ chestplate: { id: I.IRON_CHESTPLATE, count: 1 } }).toughness === 0,
+      'iron skal fortsat have 0 toughness');
+  });
+
+  test('Armor: vanilla skadesformel, Protection og spiller-knockback', () => {
+    const equipped = (ids, protection = 0) => Object.fromEntries(ids.map((id, index) =>
+      [['helmet', 'chestplate', 'leggings', 'boots'][index], {
+        id, count: 1, dur: toolMaxDur(id), ...(protection ? { ench: { protection } } : {}),
+      }]));
+    const diamondIds = [I.DIAMOND_HELMET, I.DIAMOND_CHESTPLATE, I.DIAMOND_LEGGINGS, I.DIAMOND_BOOTS];
+    const netheriteIds = [I.NETHERITE_HELMET, I.NETHERITE_CHESTPLATE, I.NETHERITE_LEGGINGS, I.NETHERITE_BOOTS];
+    const ironIds = [I.IRON_HELMET, I.IRON_CHESTPLATE, I.IRON_LEGGINGS, I.IRON_BOOTS];
+    const diamond = equipped(diamondIds), netherite = equipped(netheriteIds), iron = equipped(ironIds);
+    approx(reduceIncomingDamage(10, diamond), 3, 1e-9, 'full diamond mod 10 skade');
+    approx(reduceIncomingDamage(10, netherite), 2.8, 1e-9, 'full netherite mod 10 skade');
+    approx(reduceIncomingDamage(30, diamond), 15, 1e-9, 'diamond toughness mod 30 skade');
+    approx(reduceIncomingDamage(30, netherite), 13.2, 1e-9, 'netherite toughness mod 30 skade');
+    approx(reduceIncomingDamage(10, iron), 6, 1e-9, 'iron uden toughness mod 10 skade');
+    approx(reduceIncomingDamage(30, iron), 26.4, 1e-9, 'minimum armor defense mod 30 skade');
+    approx(reduceIncomingDamage(10, equipped(netheriteIds, 4)), 1.008, 1e-9,
+      'Protection IV skal anvendes efter armor toughness');
+    approx(armorDamageMultiplier(10, { points: 20, toughness: 99 }), 0.2571428571428571, 1e-12,
+      'toughness skal cappes til 20 i formlen');
+    const p = new Player(flatMobWorld(8005));
+    p.mode = 'survival'; p.health = 20; p.armor = netherite;
+    p.damage(10, 'test');
+    approx(p.health, 17.2, 1e-9, 'Player.damage skal bruge netherite toughness');
+    p.vel[0] = p.vel[1] = p.vel[2] = 0;
+    p.knockback(3, 4, 5, 4);
+    approx(p.vel[0], 1.8, 1e-6, 'full netherite horisontal X-knockback');
+    approx(p.vel[2], 2.4, 1e-6, 'full netherite horisontal Z-knockback');
+    approx(p.vel[1], 2.4, 1e-6, 'full netherite vertikal knockback');
+    const bare = new Player(p.world); bare.knockback(3, 4, 5, 4);
+    approx(bare.vel[0], 3, 1e-6, 'ingen rustning skal give fuld X-knockback');
+    approx(bare.vel[2], 4, 1e-6, 'ingen rustning skal give fuld Z-knockback');
+    approx(bare.vel[1], 4, 1e-6, 'ingen rustning skal give fuld vertikal knockback');
+    const one = new Player(p.world);
+    one.armor = { helmet: { id: I.NETHERITE_HELMET, count: 1 } };
+    one.knockback(1, 0, 10);
+    approx(one.vel[0], 9, 1e-6, 'én netherite-del skal reducere knockback med 10%');
   });
 
   test('Enchanting: stack-serialisering og kreative faner', () => {

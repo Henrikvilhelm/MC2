@@ -145,23 +145,35 @@ export function rollDurability(stack, random = Math.random) {
 }
 
 export function armorStats(armor) {
-  let points = 0, protection = 0;
+  let points = 0, protection = 0, toughness = 0, knockbackResistance = 0;
   for (const stack of Object.values(armor || {})) {
     if (!stack) continue;
     const def = getItemDef(stack.id);
-    if (def.armor) points += def.armor.points || 0;
+    if (def.armor) {
+      points += def.armor.points || 0;
+      toughness += def.armor.toughness || 0;
+      knockbackResistance += def.armor.knockbackResistance || 0;
+    }
     protection += enchLevel(stack, 'protection');
   }
   return {
-    points, protection,
+    points, protection, toughness, knockbackResistance: Math.min(1, knockbackResistance),
     armorMultiplier: 1 - Math.min(0.8, points * 0.04),
     protectionMultiplier: 1 - Math.min(0.8, protection * 0.04),
   };
 }
 
+export function armorDamageMultiplier(amount, stats) {
+  const damage = Math.max(0, Number.isFinite(amount) ? amount : 0);
+  const points = Math.min(30, Math.max(0, stats.points || 0));
+  const toughness = Math.min(20, Math.max(0, stats.toughness || 0));
+  const defense = Math.min(20, Math.max(points / 5, points - 4 * damage / (toughness + 8)));
+  return 1 - defense / 25;
+}
+
 export function reduceIncomingDamage(amount, armor) {
   const stats = armorStats(armor);
-  return amount * stats.armorMultiplier * stats.protectionMultiplier;
+  return amount * armorDamageMultiplier(amount, stats) * stats.protectionMultiplier;
 }
 
 export function mobExperience(type) {

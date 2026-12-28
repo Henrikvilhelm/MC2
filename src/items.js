@@ -250,19 +250,19 @@ const ARMOR_ITEMS = [
   [I.IRON_CHESTPLATE, 'Jernrustning', 'chestplate', 6, 240, I.IRON_INGOT, '#d8d8d8'],
   [I.IRON_LEGGINGS, 'Jernbukser', 'leggings', 5, 225, I.IRON_INGOT, '#d8d8d8'],
   [I.IRON_BOOTS, 'Jernstøvler', 'boots', 2, 195, I.IRON_INGOT, '#d8d8d8'],
-  [I.DIAMOND_HELMET, 'Diamanthjelm', 'helmet', 3, 363, I.DIAMOND, '#5de0d0'],
-  [I.DIAMOND_CHESTPLATE, 'Diantrustning', 'chestplate', 8, 528, I.DIAMOND, '#5de0d0'],
-  [I.DIAMOND_LEGGINGS, 'Diamantbukser', 'leggings', 6, 495, I.DIAMOND, '#5de0d0'],
-  [I.DIAMOND_BOOTS, 'Diamantstøvler', 'boots', 3, 429, I.DIAMOND, '#5de0d0'],
-  [I.NETHERITE_HELMET, 'Netherite-hjelm', 'helmet', 3, 407, I.NETHERITE_INGOT, '#4a3b45'],
-  [I.NETHERITE_CHESTPLATE, 'Netherite-rustning', 'chestplate', 8, 592, I.NETHERITE_INGOT, '#4a3b45'],
-  [I.NETHERITE_LEGGINGS, 'Netherite-bukser', 'leggings', 6, 555, I.NETHERITE_INGOT, '#4a3b45'],
-  [I.NETHERITE_BOOTS, 'Netherite-støvler', 'boots', 3, 481, I.NETHERITE_INGOT, '#4a3b45'],
+  [I.DIAMOND_HELMET, 'Diamanthjelm', 'helmet', 3, 363, I.DIAMOND, '#5de0d0', 2, 0],
+  [I.DIAMOND_CHESTPLATE, 'Diantrustning', 'chestplate', 8, 528, I.DIAMOND, '#5de0d0', 2, 0],
+  [I.DIAMOND_LEGGINGS, 'Diamantbukser', 'leggings', 6, 495, I.DIAMOND, '#5de0d0', 2, 0],
+  [I.DIAMOND_BOOTS, 'Diamantstøvler', 'boots', 3, 429, I.DIAMOND, '#5de0d0', 2, 0],
+  [I.NETHERITE_HELMET, 'Netherite-hjelm', 'helmet', 3, 407, I.NETHERITE_INGOT, '#4a3b45', 3, 0.1],
+  [I.NETHERITE_CHESTPLATE, 'Netherite-rustning', 'chestplate', 8, 592, I.NETHERITE_INGOT, '#4a3b45', 3, 0.1],
+  [I.NETHERITE_LEGGINGS, 'Netherite-bukser', 'leggings', 6, 555, I.NETHERITE_INGOT, '#4a3b45', 3, 0.1],
+  [I.NETHERITE_BOOTS, 'Netherite-støvler', 'boots', 3, 481, I.NETHERITE_INGOT, '#4a3b45', 3, 0.1],
 ];
-for (const [id, name, slot, points, durability, repairItem, color] of ARMOR_ITEMS) {
+for (const [id, name, slot, points, durability, repairItem, color, toughness = 0, knockbackResistance = 0] of ARMOR_ITEMS) {
   def(id, name, {
     icon: 'armor', color, stack: 1, repairItem,
-    armor: { slot, points, durability },
+    armor: { slot, points, durability, toughness, knockbackResistance },
   });
 }
 export const ARMOR_ITEM_IDS = ARMOR_ITEMS.map(item => item[0]);

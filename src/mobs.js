@@ -885,9 +885,12 @@ export class Mob {
         if (dist < 1.6 && this.attackCd <= 0 && Math.abs(player.pos[1] - this.pos[1]) < 2.2) {
           this.attackCd = 1.2;
           player.damage(3, 'zombie');
-          player.vel[0] += (dx / dist) * 5;
-          player.vel[2] += (dz / dist) * 5;
-          player.vel[1] = Math.max(player.vel[1], 4);
+          if (player.knockback) player.knockback(dx, dz, 5, 4);
+          else {
+            player.vel[0] += (dx / dist) * 5;
+            player.vel[2] += (dz / dist) * 5;
+            player.vel[1] = Math.max(player.vel[1], 4);
+          }
         }
       } else {
         this.wanderTimer -= dt;
