@@ -55,6 +55,7 @@ export const I = {
   NETHERITE_SWORD: 396, NETHERITE_HOE: 397,
   NETHERITE_HELMET: 398, NETHERITE_CHESTPLATE: 399,
   NETHERITE_LEGGINGS: 400, NETHERITE_BOOTS: 401,
+  SHIELD: 405,
 };
 
 export const TIERS = {
@@ -114,6 +115,7 @@ def(I.SNOWBALL, 'Snebold', { icon: 'snowball', stack: 16 });
 def(I.CLOCK, 'Ur', { icon: 'clock' });
 def(I.COMPASS, 'Kompas', { icon: 'compass' });
 def(I.SHEARS, 'Saks', { icon: 'shears', stack: 1, repairItem: I.IRON_INGOT, tool: { kind: 'shears', durability: 238 } });
+def(I.SHIELD, 'Skjold', { icon: 'shield', stack: 1, repairItem: B.PLANKS, tool: { kind: 'shield', durability: 336 } });
 def(I.BONE, 'Ben', { icon: 'bone' });
 def(I.SLIMEBALL, 'Slimeball', { icon: 'slimeball' });
 // ---- Nether-materialer ----
@@ -331,7 +333,7 @@ export const CREATIVE_ITEMS = [
   I.RAW_CHICKEN, I.COOKED_CHICKEN, I.RAW_MUTTON, I.COOKED_MUTTON,
   I.APPLE, I.ROTTEN_FLESH, I.MAGMA_CREAM,
   I.STRING, I.FEATHER, I.LEATHER, I.ARROW, I.BOW, I.GOLDEN_APPLE,
-  I.SNOWBALL, I.CLOCK, I.COMPASS, I.SHEARS,
+  I.SNOWBALL, I.CLOCK, I.COMPASS, I.SHEARS, I.SHIELD,
   I.BONE, I.SLIMEBALL,
   I.BLAZE_ROD, I.GHAST_TEAR, I.GOLD_NUGGET, I.WHEAT,
   I.QUARTZ, I.CLAY_BALL, I.BRICK, I.NETHER_BRICK, I.HONEYCOMB,
@@ -763,6 +765,12 @@ export function drawItemIcon(canvas, itemDef) {
       const col = d.color || '#4a3b45';
       R(3, 2, 10, 12, shade(col, -20)); R(4, 3, 8, 10, '#d8d0c0');
       R(5, 5, 6, 2, col); R(5, 9, 6, 2, col); R(7, 4, 2, 8, shade(col, 25));
+      break;
+    }
+    case 'shield': {
+      R(3, 2, 10, 3, '#8a5a32'); R(2, 4, 12, 6, '#b98a52'); R(3, 10, 10, 3, '#a8783f');
+      R(5, 13, 6, 2, '#8a5a32'); R(7, 14, 2, 2, '#6f451f');
+      R(7, 4, 2, 9, '#d8d8d8'); R(4, 7, 8, 2, '#d8d8d8'); R(6, 6, 4, 4, '#f0f0f0');
       break;
     }
     case 'boat': {

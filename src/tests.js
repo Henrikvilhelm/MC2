@@ -2,7 +2,7 @@
 
 import { Perlin, makeRNG } from './noise.js';
 import { World, createContainer } from './world.js';
-import { Player } from './player.js';
+import { Player, SHIELD_BLOCK_DELAY, SHIELD_DISABLE_TIME } from './player.js';
 import { Inventory } from './inventory.js';
 import { Chunk, generateMeshData, CHUNK, WORLD_H, SEA_LEVEL } from './chunk.js';
 import { buildAtlas, ATLAS_COLS, ATLAS_SIZE, TILE } from './textures.js';
@@ -1490,8 +1490,10 @@ export function runTests(game) {
       p.mode = 'survival'; vec3.set(p.pos, 5.5, 40.02, 5.5); p.applyEffect('fire_resistance', 60, 0);
       game.world = w; game.player = p; game.mobs = { mobs: [] }; game.renderer = null;
       game.sfx = { explosion() {} }; game.pendingTasks = [];
+      p.lastDamageBlocked = true;
       game.explode(5, 40, 5, 1, 'fireball');
-      assert(p.health === 20, 'fireball-eksplosion skal ikke skade med fire resistance: ' + p.health);
+      assert(p.health === 20 && !p.lastDamageBlocked,
+        'fireball-eksplosion skal ikke skade eller arve blocked-flag med fire resistance: ' + p.health);
       p.hurtCooldown = 0;
       game.explode(5, 40, 5, 1);
       assert(p.health < 20, 'TNT/almindelig eksplosion skal stadig skade med fire resistance');
@@ -2083,7 +2085,7 @@ export function runTests(game) {
 
   test('Enchanting: registry, opskrifter, tilbud og 15-bookshelf-cap', () => {
     assert(B.ENCHANTING_TABLE === 235 && B.IRON_BLOCK === 239 && I.LAPIS_LAZULI === 270 && I.LEATHER_BOOTS === 275, 'nye ID-er');
-    assert(RECIPES.length === 149, '147 tidligere + to appended is-opskrifter: ' + RECIPES.length);
+    assert(RECIPES.length === 150, '149 tidligere + én appended shield-opskrift: ' + RECIPES.length);
     for (const id of [B.ENCHANTING_TABLE, B.ANVIL, B.LAPIS_ORE, B.LAPIS_BLOCK, B.IRON_BLOCK])
       assert(BLOCKS[id] && tileIndex[BLOCKS[id].tiles.top] !== undefined, 'mangler tekstur: ' + id);
     const P = id => ({ id, count: 1 });
@@ -2715,7 +2717,7 @@ export function runTests(game) {
   test('Boats: registry, appended opskrifter, fuel og kreativ fane', () => {
     assert(I.OAK_BOAT === 382 && I.JUNGLE_BOAT === 383 && I.SPRUCE_BOAT === 384 &&
       I.ACACIA_BOAT === 385 && I.SWAMP_BOAT === 386 && BOAT_ITEMS.length === 5, 'båd-ID-er 382–386');
-    assert(RECIPES.length === 149 && RECIPES[136].result === B.WAXED_OXIDIZED_COPPER &&
+    assert(RECIPES.length === 150 && RECIPES[136].result === B.WAXED_OXIDIZED_COPPER &&
       RECIPES[137].result === I.OAK_BOAT, 'båd-opskrifter skal appendes uden at flytte gamle indekser');
     const P = id => ({ id, count: 1 });
     for (const type of BOAT_TYPES) {
@@ -2931,7 +2933,7 @@ export function runTests(game) {
     assert(B.ANCIENT_DEBRIS === 387 && I.NETHERITE_SCRAP === 388 && I.NETHERITE_INGOT === 389 &&
       B.NETHERITE_BLOCK === 390 && B.SMITHING_TABLE === 391 && I.NETHERITE_UPGRADE === 392 &&
       I.NETHERITE_BOOTS === 401, 'netherite-ID-er 387–401');
-    assert(RECIPES.length === 149 && RECIPES[137].result === I.OAK_BOAT &&
+    assert(RECIPES.length === 150 && RECIPES[137].result === I.OAK_BOAT &&
       RECIPES[142].result === I.NETHERITE_INGOT && RECIPES[146].result === B.SMITHING_TABLE,
     'netherite-opskrifter skal appendes efter båd-opskrifterne');
     for (const id of [B.ANCIENT_DEBRIS, B.NETHERITE_BLOCK, B.SMITHING_TABLE]) {
@@ -3098,7 +3100,7 @@ export function runTests(game) {
     assert(BLOCKS[B.ICE].hardness === 0.5 && BLOCKS[B.PACKED_ICE].hardness === 0.5 &&
       BLOCKS[B.BLUE_ICE].hardness === 2.8 && BLOCKS[B.BLUE_ICE].blastResistance === 2.8,
     'is-varianterne skal bruge vanilla-hardness og blast resistance');
-    assert(RECIPES.length === 149 && RECIPES[146].result === B.SMITHING_TABLE &&
+    assert(RECIPES.length === 150 && RECIPES[146].result === B.SMITHING_TABLE &&
       RECIPES[147].result === B.PACKED_ICE && RECIPES[148].result === B.BLUE_ICE,
     'is-opskrifter skal appendes uden at flytte netherite-opskrifter');
     const P = id => ({ id, count: 1 });
@@ -3383,6 +3385,140 @@ export function runTests(game) {
       Math.random = random;
       for (const k of keys) game[k] = saved[k];
     }
+  });
+
+  test('Shield: registry, appended recipe, creative og metadata', () => {
+    const def = getItemDef(I.SHIELD);
+    assert(I.SHIELD === 405 && def.tool.kind === 'shield' && def.tool.durability === 336 &&
+      toolMaxDur(I.SHIELD) === 336 && def.repairItem === B.PLANKS && def.stack === 1,
+    'shield skal bruge ID 405, 336 durability og planks-reparation');
+    assert(RECIPES.length === 150 && RECIPES[148].result === B.BLUE_ICE && RECIPES[149].result === I.SHIELD,
+      'shield-opskriften skal appendes efter is-opskrifterne');
+    const P = id => ({ id, count: 1 });
+    const grid = [P(B.PLANKS), P(I.IRON_INGOT), P(B.PLANKS), P(B.PLANKS), P(B.PLANKS), P(B.PLANKS),
+      null, P(B.PLANKS), null];
+    assert(grid.filter(s => s && s.id === B.PLANKS).length === 6 && matchRecipe(grid, 3)?.result === I.SHIELD,
+      'vanilla Y-opskriften med 6 planks + iron ingot skal give shield');
+    assert(matchRecipe(grid.map((s, i) => i === 1 ? P(B.PLANKS) : s), 3)?.result !== I.SHIELD,
+      'iron ingot må ikke erstattes af planks');
+    assert(canEnchant(I.SHIELD, 'unbreaking') && canEnchant(I.SHIELD, 'mending') && !canEnchant(I.SHIELD, 'silkTouch'),
+      'shield skal understøtte Unbreaking/Mending men ikke Silk Touch');
+    const repair = anvilQuote({ id: I.SHIELD, count: 1, dur: 100 }, { id: B.PLANKS, count: 1 });
+    assert(repair.valid && repair.result.dur === 184, 'planks skal reparere shield i ambolten');
+    const stack = withEnchantment({ id: I.SHIELD, count: 1, dur: 300 }, 'unbreaking', 2);
+    const restored = stackFromSave(JSON.parse(JSON.stringify(stackToSave(stack))));
+    assert(restored.dur === 300 && restored.ench.unbreaking === 2, 'shield-metadata skal overleve save');
+    const ui = game.ui, tab = ui.ccTab, search = ui.ccSearch;
+    try {
+      ui.ccSearch = '';
+      ui.ccTab = 4; assert(ui.ccIds().includes(I.SHIELD), 'Værktøj skal forblive fane 4 og indeholde shield');
+      ui.ccTab = 14; assert(ui.ccIds().includes(B.BLUE_ICE), 'Ice skal forblive fane 14');
+    } finally { ui.ccTab = tab; ui.ccSearch = search; }
+  });
+
+  test('Shield: delay, frontal blocking, durability og break', () => {
+    const p = new Player(flatMobWorld(8150));
+    p.mode = 'survival'; p.health = 20; p.teleport(5.5, 40.02, 5.5); p.yaw = 0; p.pitch = 0;
+    const shield = { id: I.SHIELD, count: 1, dur: 336 };
+    const front = [5.5, 40, 4.5], rear = [5.5, 40, 6.5];
+    let hurtCalls = 0, durabilityUpdates = 0;
+    p.onHurt = () => { hurtCalls++; }; p.onShieldDurability = () => { durabilityUpdates++; };
+    p.updateBlocking(0.1, shield, true);
+    assert(p.blocking && !p.blockingActive, 'shield må ikke blokere før 0.25 sekunder');
+    p.updateBlocking(0.15, shield, true);
+    approx(p.blockingTime, SHIELD_BLOCK_DELAY, 1e-9, 'blocking-delay');
+    assert(p.blockingActive && p.damage(2, 'test', front) === 0 && p.health === 20 && shield.dur === 336 && p.lastDamageBlocked &&
+      hurtCalls === 0 && durabilityUpdates === 0,
+    'frontalt slag under 3 HP skal blokeres uden durability-tab eller hurt-sound');
+    p.hurtCooldown = 0;
+    assert(p.damage(3.2, 'test', front) === 0 && p.health === 20 && shield.dur === 332 && durabilityUpdates === 1 && hurtCalls === 0,
+      'blokeret slag på 3.2 HP skal koste fire durability og opdatere HUD');
+    p.hurtCooldown = 0;
+    p.damage(4, 'test', rear);
+    approx(p.health, 16, 1e-9, 'slag bagfra må ikke blokeres');
+    assert(shield.dur === 332 && !p.lastDamageBlocked, 'rear hit må ikke slide shield');
+    p.health = 20; p.hurtCooldown = 0;
+    p.damage(4, 'fald', front);
+    approx(p.health, 16, 1e-9, 'faldskade skal være unblockable');
+    p.health = 20; p.hurtCooldown = 0; shield.dur = 2;
+    let breaks = 0; p.onShieldBreak = () => { breaks++; };
+    assert(p.damage(3, 'test', front) === 0 && p.health === 20 && shield.dur === 0 && breaks === 1 && durabilityUpdates === 2 &&
+      !p.blocking && !p.blockingActive && p.blockingStack === null,
+    'shield skal break ved 0 durability uden at skade spilleren');
+    const mobPlayer = new Player(flatMobWorld(8153));
+    mobPlayer.mode = 'survival'; mobPlayer.teleport(5.5, 40.02, 5.5); mobPlayer.yaw = 0;
+    const mobShield = { id: I.SHIELD, count: 1, dur: 336 };
+    mobPlayer.updateBlocking(0.3, mobShield, true);
+    const mg = { world: mobPlayer.world, player: mobPlayer, sky: { day: 0.1 }, elapsed: 0, sfx: null, mobs: { mobs: [] } };
+    const zombie = new Mob('zombie', 5.5, 40.02, 4.3);
+    zombie.update(0.016, mg);
+    assert(mobPlayer.health === 20 && mobPlayer.vel.every(v => v === 0),
+      'blokeret zombie-angreb skal hverken skade eller give knockback');
+    mobPlayer.blockingActive = false; mobPlayer.hurtCooldown = 0; zombie.attackCd = 0;
+    zombie.update(0.016, mg);
+    assert(mobPlayer.health < 20 && Math.hypot(mobPlayer.vel[0], mobPlayer.vel[1], mobPlayer.vel[2]) > 0,
+      'samme angreb skal skade og give knockback når shield er sænket');
+  });
+
+  test('Shield: axe-disable, cooldown-save og langsommere movement', () => {
+    const w = flatMobWorld(8151), p = new Player(w);
+    p.mode = 'survival'; p.health = 20; p.teleport(5.5, 40.02, 5.5); p.yaw = 0;
+    const shield = { id: I.SHIELD, count: 1, dur: 336 }, front = [5.5, 40, 4.5];
+    p.updateBlocking(0.3, shield, true);
+    p.damage(5, 'test', front, { axe: true });
+    approx(p.health, 15, 1e-9, 'axe hit skal ikke blokeres');
+    approx(p.shieldCooldown, SHIELD_DISABLE_TIME, 1e-9, 'axe skal disable shield i fem sekunder');
+    assert(shield.dur === 331 && !p.lastDamageBlocked && !p.blockingActive, 'axe hit skal slide shield og sænke det');
+    p.updateBlocking(0.1, shield, true);
+    approx(p.shieldCooldown, 4.9, 1e-9, 'cooldown skal tælle ned');
+    assert(!p.blocking && !p.blockingActive, 'shield må ikke aktiveres under cooldown');
+    const saved = JSON.parse(JSON.stringify(p.serialize()));
+    approx(saved.shieldCooldown, 4.9, 1e-9, 'cooldown skal med i save');
+    const restored = new Player(w); restored.deserialize(saved);
+    approx(restored.shieldCooldown, 4.9, 1e-9, 'cooldown skal overleve load');
+    assert(!restored.blocking && !restored.blockingActive, 'blocking-tilstand må ikke loades som aktiv');
+    restored.updateBlocking(4.9, shield, true);
+    assert(restored.shieldCooldown === 0 && !restored.blockingActive, 'ny blocking skal starte med delay efter cooldown');
+    restored.updateBlocking(0.3, shield, true);
+    assert(restored.blockingActive, 'shield skal kunne aktiveres efter cooldown og delay');
+    const normal = new Player(w), blocked = new Player(w);
+    normal.mode = blocked.mode = 'survival'; blocked.blocking = true;
+    normal.update(0.1, { forward: true }); blocked.update(0.1, { forward: true });
+    assert(Math.abs(blocked.vel[2]) < Math.abs(normal.vel[2]), 'blocking skal sænke spillerens bevægelse');
+  });
+
+  test('Shield: Game update vælger hånd og blokerer angreb', () => {
+    const keys = ['player', 'inventory', 'mouseRight', 'state', 'ridingBoat', 'ui', 'sfx', 'elapsed',
+      'world', 'mobs', 'boats', 'renderer', 'pendingTasks'];
+    const saved = {}; for (const k of keys) saved[k] = game[k];
+    try {
+      const p = new Player(flatMobWorld(8152)), inv = new Inventory('survival');
+      p.mode = 'survival'; p.teleport(5.5, 40.02, 5.5); p.yaw = 0; inv.hotbar[0] = { id: I.STICK, count: 1 };
+      const offhand = { id: I.SHIELD, count: 1, dur: 336 }; inv.offhand = offhand;
+      game.player = p; game.inventory = inv; game.mouseRight = true; game.state = 'playing'; game.ridingBoat = null;
+      game.world = p.world; game.mobs = { mobs: [] }; game.boats = []; game.renderer = null; game.pendingTasks = [];
+      game.ui = { refreshHotbar() {}, toastMsg() {} }; game.sfx = { dig() {}, explosion() {} }; game.elapsed = 1;
+      game.updateShield(0.3);
+      assert(p.blockingActive && p.blockingStack === offhand, 'Game skal kunne aktivere offhand-shield');
+      const mob = { health: 10, lastPlayerHitTime: 0, damage(amount) { this.health -= amount; } };
+      game.attackMob(mob, [0, 0, -1]);
+      assert(mob.health === 10, 'angreb må ikke udføres mens shield er hævet');
+      p.blocking = false; game.attackMob(mob, [0, 0, -1]);
+      assert(mob.health < 10, 'angreb skal virke igen når shield sænkes');
+      const main = { id: I.SHIELD, count: 1, dur: 300 }; inv.hotbar[0] = main;
+      game.updateShield(0.1);
+      assert(p.blockingStack === main, 'main-hand shield skal have prioritet over offhand');
+      game.mouseRight = false; game.updateShield(0.1);
+      assert(!p.blocking && !p.blockingActive, 'mouse release skal sænke shield');
+      game.mouseRight = true; game.updateShield(0.3);
+      game.explode(5, 40, 4, 2);
+      const pd = Math.hypot(p.pos[0] - 5, p.pos[1] + 0.9 - 40, p.pos[2] - 4);
+      const k = (1 - pd / 3.2) * 0.25;
+      approx(p.vel[0], (p.pos[0] - 5) * k * 1.5, 1e-6, 'blokeret eksplosion X-knockback');
+      approx(p.vel[2], (p.pos[2] - 4) * k * 1.5, 1e-6, 'blokeret eksplosion Z-knockback');
+      assert(p.health === 20 && p.lastDamageBlocked && main.dur < 300,
+        'frontal eksplosion skal blokeres med durability-tab og reduceret knockback');
+    } finally { for (const k of keys) game[k] = saved[k]; }
   });
 
   test('Redstone: dør følger power uden at overskrive manuel betjening', () => {
@@ -3765,7 +3901,7 @@ export function runTests(game) {
     const P = id => ({ id, count: 1 }), G = P(B.GLASS);
     const recipe = [G, G, G, G, P(I.EYE_OF_ENDER), G, G, P(I.GHAST_TEAR), G];
     assert(matchRecipe(recipe, 3)?.result === B.END_CRYSTAL, 'end-crystal-opskrift');
-    assert(RECIPES.length === 149, 'structure-opskriftstæller');
+    assert(RECIPES.length === 150, 'structure-opskriftstæller');
     // Gamle saves gemmer unlocked som indekser. Den nye opskrift skal derfor
     // ligge sidst, så v4/v5-saves ikke pludselig låser andre opskrifter op.
     assert(RECIPES[76]?.result === B.DIORITE && RECIPES[77]?.result === B.ANDESITE &&

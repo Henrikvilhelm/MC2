@@ -252,6 +252,15 @@ class Game {
       this.ui.toastMsg(name + ' gik i stykker!');
       if (this.ui.refreshArmor) this.ui.refreshArmor();
     };
+    this.player.onShieldDurability = () => this.ui.refreshHotbar();
+    this.player.onShieldBreak = (stack) => {
+      if (this.inventory) {
+        if (this.inventory.selectedItem() === stack) this.inventory.hotbar[this.inventory.selected] = null;
+        if (this.inventory.offhand === stack) this.inventory.offhand = null;
+      }
+      this.ui.toastMsg('Skjoldet gik i stykker!');
+      this.ui.refreshHotbar();
+    };
     this.player.onDeath = () => {
       this.spawnPlayerDeathXp();
       if (this.ridingBoat) this.dismountBoat();
@@ -795,6 +804,17 @@ class Game {
     }
   }
 
+  updateShield(dt) {
+    if (!this.player) return;
+    let stack = null;
+    if (this.inventory) {
+      const main = this.inventory.selectedItem(), offhand = this.inventory.offhand;
+      const valid = s => s && getItemDef(s.id).tool?.kind === 'shield' && s.dur !== 0;
+      stack = valid(main) ? main : valid(offhand) ? offhand : null;
+    }
+    this.player.updateBlocking(dt, stack, this.mouseRight && this.state === 'playing' && !this.ridingBoat);
+  }
+
   swapOffhand() {
     if (!this.inventory || !this.inventory.swapOffhand()) return false;
     this.ui.refreshHotbar();
@@ -1014,7 +1034,7 @@ class Game {
   }
 
   attackBoat(boat) {
-    if (!boat || boat.dead) return;
+    if (this.player.blocking || !boat || boat.dead) return;
     const held = this.inventory ? this.inventory.selectedItem() : null;
     const heldDef = held ? getItemDef(held.id) : null;
     let damage = 2;
@@ -1279,8 +1299,9 @@ class Game {
     const pd = Math.hypot(this.player.pos[0] - x, this.player.pos[1] + 0.9 - y, this.player.pos[2] - z);
     if (pd < R * 1.6) {
       const fireImmune = cause === 'fireball' && this.player.hasEffect('fire_resistance');
-      if (!fireImmune) this.player.damage(Math.max(1, Math.round(18 * (1 - pd / (R * 1.6)))), 'eksplosion');
-      const k = 1 - pd / (R * 1.6);
+      this.player.lastDamageBlocked = false;
+      if (!fireImmune) this.player.damage(Math.max(1, Math.round(18 * (1 - pd / (R * 1.6)))), 'eksplosion', [x, y, z]);
+      const k = (1 - pd / (R * 1.6)) * (this.player.lastDamageBlocked ? 0.25 : 1);
       this.player.vel[0] += (this.player.pos[0] - x) * k * 1.5;
       this.player.vel[2] += (this.player.pos[2] - z) * k * 1.5;
       this.player.vel[1] = Math.max(this.player.vel[1], 6 * k);
@@ -1632,6 +1653,7 @@ class Game {
       if (!sneaking) this.mountBoat(this.targetBoat);
       return true;
     }
+    if (heldDef && heldDef.tool && heldDef.tool.kind === 'shield') return true;
     // Spawn-æg (creative): højreklik spawner den pågældende mob
     if (heldDef && heldDef.spawnMob && this.player.mode === 'creative') {
       let sx, sy, sz;
@@ -1971,6 +1993,7 @@ class Game {
   }
 
   attackMob(mob, dir) {
+    if (this.player.blocking) return;
     const held = this.inventory ? this.inventory.selectedItem() : null;
     const heldDef = held ? getItemDef(held.id) : null;
     let dmg = 2;
@@ -2902,7 +2925,7 @@ class Game {
             }
             const fireImmune = this.player.hasEffect('fire_resistance') &&
               (p.kind === 'fireball' || p.kind === 'small_fireball');
-            if (!fireImmune) pl.damage(p.damage, p.kind);
+            if (!fireImmune) pl.damage(p.damage, p.kind, p.pos);
             if (p.kind === 'fireball') this.explode(p.pos[0], p.pos[1], p.pos[2], 2, 'fireball', p.fromPlayer);
             this.projectiles.splice(i, 1); removed = true; break;
           }
@@ -3433,6 +3456,7 @@ class Game {
     this.updateSky(dt);
     if (!this.world) return;
     if (this.travelCooldown > 0) this.travelCooldown -= dt;
+    this.updateShield(dt);
 
     // Pending tasks (knap-udløsning m.m.)
     for (let i = this.pendingTasks.length - 1; i >= 0; i--) {

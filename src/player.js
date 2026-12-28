@@ -14,6 +14,12 @@ const GRAVITY = 28;
 const JUMP_VEL = 8.6;
 const MAX_FALL = 55;
 const EPS = 0.0001;
+export const SHIELD_BLOCK_DELAY = 0.25;
+export const SHIELD_DISABLE_TIME = 5;
+const SHIELD_BLOCKABLE = new Set([
+  'spider', 'wolf', 'enderman', 'slime', 'magma', 'zombie', 'skeleton', 'creeper', 'blaze', 'ghast',
+  'zombified_piglin', 'dragon', 'arrow', 'fireball', 'small_fireball', 'eksplosion', 'player', 'mob', 'test',
+]);
 
 export class Player {
   constructor(world) {
@@ -46,6 +52,12 @@ export class Player {
     this.onHoney = false;
     this.onSlime = false;
     this.didBounce = false;
+    this.blocking = false;
+    this.blockingActive = false;
+    this.blockingTime = 0;
+    this.blockingStack = null;
+    this.shieldCooldown = 0;
+    this.lastDamageBlocked = false;
     this.effects = new Map();           // type -> { type, time, duration, amplifier, timer }
     this.xpTotal = 0;
     this.xpLevel = 0;
@@ -191,6 +203,7 @@ export class Player {
     else if (sprint) speed = 7.0;
     else speed = 4.6;
     if ((this.inWater || this.inLava) && !this.flying) speed *= 0.6;
+    if (this.blocking) speed = Math.min(speed, 1.6);
     const effectX = Math.floor(this.pos[0]), effectZ = Math.floor(this.pos[2]);
     const belowBlock = this.world.getBlock(effectX, Math.floor(this.pos[1] - 0.2), effectZ);
     const feetHoney = this.world.getBlock(effectX, Math.floor(this.pos[1] + 0.4), effectZ);
@@ -269,6 +282,68 @@ export class Player {
     if (this.pos[1] > WORLD_H + 32) { this.pos[1] = WORLD_H + 32; this.vel[1] = Math.min(0, this.vel[1]); }
   }
 
+  updateBlocking(dt, stack, wantsBlocking) {
+    const step = Math.max(0, Number.isFinite(dt) ? dt : 0);
+    const cooldown = this.shieldCooldown;
+    this.shieldCooldown = Math.max(0, cooldown - step);
+    const blockingStep = cooldown > 0 ? Math.max(0, step - cooldown) : step;
+    const kind = stack ? getItemDef(stack.id).tool?.kind : null;
+    const valid = wantsBlocking && kind === 'shield' && stack.dur !== 0 && this.shieldCooldown <= 0;
+    if (!valid) {
+      this.blocking = false;
+      this.blockingActive = false;
+      this.blockingTime = 0;
+      this.blockingStack = stack || null;
+      return;
+    }
+    if (this.blockingStack !== stack) this.blockingTime = 0;
+    this.blockingTime += blockingStep;
+    this.blockingStack = stack;
+    this.blocking = true;
+    this.blockingActive = this.blockingTime >= SHIELD_BLOCK_DELAY;
+  }
+
+  isFrontal(sourcePos) {
+    if (!sourcePos || sourcePos.length < 3) return false;
+    const sx = Number(sourcePos[0]), sz = Number(sourcePos[2]);
+    if (!Number.isFinite(sx) || !Number.isFinite(sz)) return false;
+    const dx = sx - this.pos[0], dz = sz - this.pos[2];
+    const distance = Math.hypot(dx, dz);
+    if (distance <= 0.0001) return true;
+    const look = this.getLookDir();
+    const lookLength = Math.hypot(look[0], look[2]);
+    if (lookLength <= 0.0001) return false;
+    return (look[0] * dx + look[2] * dz) / (lookLength * distance) >= 0;
+  }
+
+  damageShield(amount) {
+    const stack = this.blockingStack;
+    if (!stack || amount <= 0 || stack.dur == null || stack.dur === Infinity || !rollDurability(stack)) return;
+    stack.dur = Math.max(0, stack.dur - Math.ceil(amount));
+    if (this.onShieldDurability) this.onShieldDurability(stack);
+    if (stack.dur > 0) return;
+    if (this.onShieldBreak) this.onShieldBreak(stack);
+    this.blocking = false;
+    this.blockingActive = false;
+    this.blockingTime = 0;
+    this.blockingStack = null;
+  }
+
+  tryBlockDamage(amount, cause, sourcePos, options = {}) {
+    if (!this.blockingActive || this.shieldCooldown > 0 || !SHIELD_BLOCKABLE.has(cause) || !this.isFrontal(sourcePos)) return false;
+    if (options.axe) {
+      this.shieldCooldown = SHIELD_DISABLE_TIME;
+      this.blocking = false;
+      this.blockingActive = false;
+      this.blockingTime = 0;
+      this.damageShield(Math.max(1, Math.ceil(amount)));
+      return false;
+    }
+    this.damageShield(amount >= 3 ? Math.ceil(amount) : 0);
+    this.lastDamageBlocked = true;
+    return true;
+  }
+
   knockback(dx, dz, force, vertical = 0) {
     const length = Math.hypot(dx, dz);
     if (length <= 0.0001 || !Number.isFinite(force)) return;
@@ -278,8 +353,13 @@ export class Player {
     if (vertical > 0) this.vel[1] = Math.max(this.vel[1], vertical * scale);
   }
 
-  damage(amount, cause = '') {
-    if (this.mode !== 'survival' || this.hurtCooldown > 0) return;
+  damage(amount, cause = '', sourcePos = null, options = {}) {
+    this.lastDamageBlocked = false;
+    if (this.mode !== 'survival' || this.hurtCooldown > 0) return 0;
+    if (this.tryBlockDamage(amount, cause, sourcePos, options)) {
+      this.hurtCooldown = 0.6;
+      return 0;
+    }
     let finalAmount = amount;
     const bypassArmor = ['void', 'sult', 'starve', 'poison'].includes(cause);
     if (!bypassArmor && amount > 0) {
@@ -299,6 +379,7 @@ export class Player {
     this.hurtCooldown = 0.6;
     if (this.onHurt) this.onHurt(finalAmount, cause);
     if (this.health <= 0 && this.onDeath) this.onDeath(cause);
+    return finalAmount;
   }
 
   respawn() {
@@ -391,6 +472,7 @@ export class Player {
       pos: [this.pos[0], this.pos[1], this.pos[2]],
       yaw: this.yaw, pitch: this.pitch,
       mode: this.mode, flying: this.flying, health: this.health, hunger: this.hunger,
+      shieldCooldown: this.shieldCooldown,
       effects: serializeEffects(this.effects),
       xpTotal: this.xpTotal, xpLevel: this.xpLevel, xpProgress: this.xpProgress,
       armor: Object.fromEntries(Object.entries(this.armor).map(([slot, stack]) => [slot, stackToSave(stack)])),
@@ -405,6 +487,11 @@ export class Player {
     this.flying = !!o.flying;
     this.health = o.health ?? this.maxHealth;
     this.hunger = o.hunger ?? this.maxHunger;
+    this.shieldCooldown = Number.isFinite(o.shieldCooldown) ? Math.max(0, o.shieldCooldown) : 0;
+    this.blocking = false;
+    this.blockingActive = false;
+    this.blockingTime = 0;
+    this.blockingStack = null;
     this.effects = deserializeEffects(o.effects);
     this.xpTotal = Number.isFinite(o.xpTotal) ? Math.max(0, o.xpTotal) : 0;
     this.recomputeXp();

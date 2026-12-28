@@ -180,6 +180,7 @@ shaped(['DND', 'DTD', 'DDD'], { D: I.DIAMOND, N: B.NETHERRACK, T: I.NETHERITE_UP
 shaped(['II', 'PP', 'PP'], { I: I.IRON_INGOT, P: B.PLANKS }, B.SMITHING_TABLE);
 shaped(['III', 'III', 'III'], { I: B.ICE }, B.PACKED_ICE);
 shaped(['III', 'III', 'III'], { I: B.PACKED_ICE }, B.BLUE_ICE);
+shaped(['PIP', 'PPP', ' P '], { P: B.PLANKS, I: I.IRON_INGOT }, I.SHIELD);
 
 // ---- Smelting (ovn) ----
 // SMELTING[inputId] = { result, count, xp } · FUELS[id] = brændetid i sekunder

@@ -563,7 +563,7 @@ export class Mob {
         this.vel[2] = -Math.cos(this.yaw) * baseSpeed;
         if (dist < 1.9 && this.attackCd <= 0 && Math.abs(player.pos[1] - this.pos[1]) < 2) {
           this.attackCd = 1.0;
-          player.damage(2, 'spider');
+          player.damage(2, 'spider', this.pos);
         }
       } else {
         this.wanderTimer -= dt;
@@ -607,7 +607,7 @@ export class Mob {
         this.vel[2] = -Math.cos(this.yaw) * baseSpeed;
         if (dist < 1.7 && this.attackCd <= 0 && Math.abs(player.pos[1] - this.pos[1]) < 2) {
           this.attackCd = 1.2;
-          player.damage(3, 'wolf');
+          player.damage(3, 'wolf', this.pos);
         }
       } else {
         this.wanderTimer -= dt;
@@ -648,7 +648,7 @@ export class Mob {
         this.vel[2] = -Math.cos(this.yaw) * baseSpeed;
         if (dist < 1.8 && this.attackCd <= 0 && Math.abs(player.pos[1] - this.pos[1]) < 3) {
           this.attackCd = 1.5;
-          player.damage(4, 'enderman');
+          player.damage(4, 'enderman', this.pos);
         }
       } else {
         this.wanderTimer -= dt;
@@ -676,8 +676,8 @@ export class Mob {
         }
         if (dist < 1.7 && this.attackCd <= 0 && Math.abs(player.pos[1] - this.pos[1]) < 2.2) {
           this.attackCd = 1.0;
-          player.damage(this.type === 'magma' ? 3 : 2, this.type);
-          player.vel[1] = Math.max(player.vel[1], 5);
+          const dealt = player.damage(this.type === 'magma' ? 3 : 2, this.type, this.pos);
+          if (dealt !== 0) player.vel[1] = Math.max(player.vel[1], 5);
         }
       } else {
         this.vel[0] = 0; this.vel[2] = 0;
@@ -759,7 +759,7 @@ export class Mob {
         }
         if (dist < 1.6 && this.attackCd <= 0 && Math.abs(player.pos[1] - this.pos[1]) < 2.2) {
           this.attackCd = 1.0;
-          player.damage(4, 'blaze');
+          player.damage(4, 'blaze', this.pos);
         }
       } else {
         this.wanderTimer -= dt;
@@ -817,7 +817,7 @@ export class Mob {
         this.vel[2] = -Math.cos(this.yaw) * baseSpeed;
         if (dist < 1.7 && this.attackCd <= 0 && Math.abs(player.pos[1] - this.pos[1]) < 2.2) {
           this.attackCd = 1.0;
-          player.damage(3, 'zombified_piglin');
+          player.damage(3, 'zombified_piglin', this.pos);
         }
       } else {
         this.wanderTimer -= dt;
@@ -853,8 +853,8 @@ export class Mob {
         this.yaw = Math.atan2(this.vel[0], -this.vel[2]);
         if (dist < 3.5 && this.attackCd <= 0 && Math.abs(player.pos[1] + 1 - this.pos[1]) < 3) {
           this.attackCd = 1.5;
-          player.damage(8, 'dragon');
-          player.vel[1] = Math.max(player.vel[1], 6);
+          const dealt = player.damage(8, 'dragon', this.pos);
+          if (dealt !== 0) player.vel[1] = Math.max(player.vel[1], 6);
           if (game.sfx && game.sfx.mobSound) game.sfx.mobSound('hurt', 'dragon');
         }
         if (this.swoopTimer <= 0 || dist < 2.5) { this.swoopState = 'climb'; this.swoopTimer = 3; }
@@ -884,12 +884,14 @@ export class Mob {
         this.vel[2] = -Math.cos(this.yaw) * speed;
         if (dist < 1.6 && this.attackCd <= 0 && Math.abs(player.pos[1] - this.pos[1]) < 2.2) {
           this.attackCd = 1.2;
-          player.damage(3, 'zombie');
-          if (player.knockback) player.knockback(dx, dz, 5, 4);
-          else {
-            player.vel[0] += (dx / dist) * 5;
-            player.vel[2] += (dz / dist) * 5;
-            player.vel[1] = Math.max(player.vel[1], 4);
+          const dealt = player.damage(3, 'zombie', this.pos);
+          if (dealt !== 0) {
+            if (player.knockback) player.knockback(dx, dz, 5, 4);
+            else {
+              player.vel[0] += (dx / dist) * 5;
+              player.vel[2] += (dz / dist) * 5;
+              player.vel[1] = Math.max(player.vel[1], 4);
+            }
           }
         }
       } else {
