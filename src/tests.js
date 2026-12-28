@@ -59,6 +59,10 @@ import {
 import { SMITHING_SLOTS, SMITHING_UPGRADES, smithingQuote, smithingUpgradeId } from './smithing.js';
 import { isIceBlock, iceSlipperiness, slideMomentum, iceBreakReplacement, iceMeltReplacement, meltIceBlock } from './ice.js';
 import { getBastionCenter } from './structures.js';
+import {
+  ZOMBIE_WEAPON_CHANCE, MOB_EQUIPMENT_DROP_CHANCE, rollZombieWeapon, equipZombie, weaponFromSave,
+  mobAttackDamage, mobWeaponOptions, damageMobWeapon, rollMobEquipmentDrop, mobEquipmentXp, mobEquipmentParts,
+} from './mob_equipment.js';
 
 export function runTests(game) {
   const results = [];
@@ -1970,6 +1974,9 @@ export function runTests(game) {
         mobsByDim: { overworld: { mobs: [{
           id: 7, boatId: 42, type: 'villager', pos: [1.5, 40, 1.5], health: 20, dead: false, profession: 'librarian', tradeIndex: 2,
           effects: new Map([['speed', { type: 'speed', time: 12, duration: 20, amplifier: 1, timer: 0 }]]),
+        }, {
+          id: 8, type: 'zombie', pos: [2.5, 40, 1.5], health: 20, dead: false,
+          weapon: { id: I.WOOD_AXE, count: 1, dur: 17 },
         }] } },
         xpOrbsByDim: { overworld: [{
           pos: [2.5, 41, 3.5], vel: [0.1, -0.2, 0.3], value: 3, count: 2, age: 4, pickupDelay: 0.2,
@@ -1998,6 +2005,11 @@ export function runTests(game) {
         'mob-ID og boatId skal overleve det faktiske save-format');
       assert(savedMob.effects?.[0]?.time === 12 && restoredMob.hasEffect('speed') &&
         restoredMob.effects.get('speed').amplifier === 1, 'mob-effekter skal overleve det faktiske save-format');
+      const savedWeapon = loaded.mobs.overworld[1].weapon;
+      const restoredWeapon = deserializeMob(loaded.mobs.overworld[1]).weapon;
+      assert(savedWeapon.id === I.WOOD_AXE && savedWeapon.dur === 17 &&
+        restoredWeapon.id === I.WOOD_AXE && restoredWeapon.dur === 17,
+      'zombie-våben skal overleve det faktiske save-format');
       const savedOrb = loaded.xpOrbs.overworld[0];
       const restoredOrb = deserializeXpOrb(savedOrb);
       assert(savedOrb.value === 3 && savedOrb.count === 2 && savedOrb.age === 4, 'XP-orbs skal med i det faktiske save-format');
@@ -3564,6 +3576,97 @@ export function runTests(game) {
       approx(p.vel[2], (p.pos[2] - 4) * k * 1.5, 1e-6, 'blokeret eksplosion Z-knockback');
       assert(p.health === 20 && p.lastDamageBlocked && main.dur < 300,
         'frontal eksplosion skal blokeres med durability-tab og reduceret knockback');
+    } finally { for (const k of keys) game[k] = saved[k]; }
+  });
+
+  test('Mob equipment: zombie rolls, våbenstats, render-dele og save', () => {
+    const seq = values => { let i = 0; return () => values[Math.min(i++, values.length - 1)]; };
+    assert(ZOMBIE_WEAPON_CHANCE === 0.15 && MOB_EQUIPMENT_DROP_CHANCE === 0.085, 'documenterede equipment-chances');
+    assert(rollZombieWeapon(seq([ZOMBIE_WEAPON_CHANCE])) === null, 'roll over spawn-chance skal give tom hånd');
+    const sword = rollZombieWeapon(seq([0, 0, 0]));
+    assert(sword.id === I.WOOD_SWORD && sword.count === 1 && sword.dur === 30, 'deterministisk wood sword og random durability');
+    const zombie = new Mob('zombie', 5.5, 40.02, 4.3);
+    equipZombie(zombie, seq([0, 0.21, 0]));
+    assert(zombie.weapon.id === I.WOOD_AXE && zombie.weapon.dur === 30, 'naturlig zombie skal kunne få en økse');
+    approx(mobAttackDamage(zombie, 3), 3 + getItemDef(I.WOOD_AXE).tool.damage, 1e-9, 'våben skal lægges til zombie-skade');
+    assert(mobWeaponOptions(zombie).axe, 'økse skal give axe-option til shield');
+    let parts = mobEquipmentParts(zombie);
+    assert(parts.length === 2 && parts.every(part => tileIndex[part.tile] !== undefined), 'økse skal have synlige atlas-dele');
+    zombie.weapon = sword;
+    assert(!mobWeaponOptions(zombie).axe && mobEquipmentParts(zombie).length === 2, 'sværd må ikke disable shield');
+    const restored = deserializeMob(JSON.parse(JSON.stringify(serializeMob(zombie))));
+    assert(restored.weapon.id === I.WOOD_SWORD && restored.weapon.dur === 30 && restored.weapon.count === 1,
+      'våben og durability skal overleve mob-save');
+    assert(weaponFromSave({ id: I.BOOK, dur: 10 }) === null && weaponFromSave({ id: I.WOOD_AXE, dur: 999 }).dur === 60,
+      'save skal afvise ikke-våben og clamppe durability');
+    zombie.weapon = { id: I.DIAMOND_AXE, count: 1, dur: 1 };
+    parts = mobEquipmentParts(zombie);
+    assert(parts.some(part => part.tile === 'diamond_ore'), 'diamond-våben skal have egen synlig materialetekstur');
+    assert(damageMobWeapon(zombie) === 0 && zombie.weapon === null && mobEquipmentParts(zombie).length === 0,
+      'våben skal breaks og fjernes ved 0 durability');
+    const pig = new Mob('pig', 0, 40, 0);
+    assert(equipZombie(pig, () => 0) === null && pig.weapon === null, 'kun zombier skal få dette naturlige udstyr');
+  });
+
+  test('Mob equipment: 8.5% drop, random durability og bonus-XP', () => {
+    const seq = values => { let i = 0; return () => values[Math.min(i++, values.length - 1)]; };
+    const zombie = new Mob('zombie', 0, 40, 0);
+    zombie.weapon = { id: I.WOOD_AXE, count: 1, dur: 1 };
+    assert(rollMobEquipmentDrop(zombie, seq([MOB_EQUIPMENT_DROP_CHANCE])) === null, '8.5% grænsen skal kunne fejle');
+    const drop = rollMobEquipmentDrop(zombie, seq([0.084, 0]));
+    assert(drop.id === I.WOOD_AXE && drop.dur === 30 && drop.dur !== zombie.weapon.dur,
+      'natural-equipment drop skal have ny random durability');
+    assert(mobEquipmentXp(zombie, () => 0) === 1 && mobEquipmentXp(zombie, () => 0.999) === 3,
+      'naturligt udstyr skal give 1–3 bonus-XP');
+    zombie.weapon = null;
+    assert(rollMobEquipmentDrop(zombie, () => 0) === null && mobEquipmentXp(zombie, () => 0) === 0,
+      'tom hånd skal hverken droppe udstyr eller give bonus-XP');
+  });
+
+  test('Mob equipment: reel zombie-økse disabler shield', () => {
+    const attack = (axe, seed) => {
+      const w = flatMobWorld(seed), p = new Player(w);
+      p.mode = 'survival'; p.health = 20; p.teleport(5.5, 40.02, 5.5); p.yaw = 0;
+      const shield = { id: I.SHIELD, count: 1, dur: 336 }; p.updateBlocking(0.3, shield, true);
+      const g = { world: w, player: p, sky: { day: 0.1 }, elapsed: 0, sfx: null, mobs: { mobs: [] } };
+      const zombie = new Mob('zombie', 5.5, 40.02, 4.3);
+      zombie.weapon = { id: axe ? I.WOOD_AXE : I.WOOD_SWORD, count: 1, dur: 60 };
+      const expected = mobAttackDamage(zombie, 3);
+      zombie.update(0.016, g);
+      return { p, shield, zombie, expected };
+    };
+    const axe = attack(true, 8160);
+    approx(axe.p.health, 20 - axe.expected, 1e-6, 'axe-angreb skal ramme spilleren');
+    assert(axe.p.shieldCooldown === SHIELD_DISABLE_TIME && !axe.p.lastDamageBlocked &&
+      axe.shield.dur === 336 - Math.ceil(axe.expected) && axe.zombie.weapon.dur === 59,
+    'zombie-økse skal disable shield og slide begge våben');
+    const sword = attack(false, 8161);
+    assert(sword.p.health === 20 && sword.p.shieldCooldown === 0 && sword.p.lastDamageBlocked &&
+      sword.shield.dur === 336 - Math.ceil(sword.expected) && sword.zombie.weapon.dur === 59,
+    'samme zombie med sværd skal blokeres uden disable');
+  });
+
+  test('Mob equipment: onMobDeath drop og bonus-XP integration', () => {
+    const keys = ['world', 'player', 'inventory', 'mobs', 'ui', 'sfx', 'renderer', 'xpOrbs', 'xpPickupTimer', 'elapsed'];
+    const saved = {}; for (const k of keys) saved[k] = game[k];
+    const seq = values => { let i = 0; return () => values[Math.min(i++, values.length - 1)]; };
+    try {
+      const w = flatMobWorld(8162), p = new Player(w), inv = new Inventory('survival');
+      p.mode = 'survival'; game.world = w; game.player = p; game.inventory = inv; game.mobs = { mobs: [] };
+      game.renderer = null; game.xpOrbs = []; game.xpPickupTimer = 0; game.elapsed = 10;
+      game.ui = { refreshHotbar() {}, toastMsg() {} };
+      game.sfx = { breakBlock() {}, mobSound() {}, pickup() {} };
+      const zombie = new Mob('zombie', 5.5, 40.5, 5.5);
+      zombie.weapon = { id: I.WOOD_AXE, count: 1, dur: 1 }; zombie.lastPlayerHitTime = 10;
+      game.onMobDeath(zombie, seq([0, 0, 0]));
+      const drop = inv.hotbar.concat(inv.storage).find(stack => stack && stack.id === I.WOOD_AXE);
+      const orbTotal = () => game.xpOrbs.reduce((sum, orb) => sum + orb.value * orb.count, 0);
+      assert(drop && drop.dur === 30 && orbTotal() === 6, 'player-kill skal droppe våben og give 5+1 XP');
+      game.xpOrbs = [];
+      const environmental = new Mob('zombie', 5.5, 40.5, 5.5);
+      environmental.weapon = { id: I.WOOD_AXE, count: 1, dur: 1 };
+      game.onMobDeath(environmental, () => { throw new Error('miljø-død må ikke rolle equipment-drop'); });
+      assert(inv.countItem(I.WOOD_AXE) === 1 && orbTotal() === 0, 'miljø-død skal ikke droppe natural equipment eller bonus-XP');
     } finally { for (const k of keys) game[k] = saved[k]; }
   });
 

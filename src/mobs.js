@@ -8,6 +8,9 @@ import {
   createEffect, EFFECT_DEFS, speedMultiplier, serializeEffects, deserializeEffects,
 } from './effects.js';
 import { iceSlipperiness, slideMomentum } from './ice.js';
+import {
+  equipZombie, weaponFromSave, mobAttackDamage, mobWeaponOptions, damageMobWeapon,
+} from './mob_equipment.js';
 
 export function mobDropCount(drop, rng = Math.random) {
   if (!drop) return 0;
@@ -358,6 +361,7 @@ export class Mob {
     this.growthTimer = 0;     // avl: baby-vækst (120s til voksen)
     this.profession = type === 'villager' ? 'farmer' : null;
     this.tradeIndex = 0;
+    this.weapon = null;
   }
 
   aabb() {
@@ -889,7 +893,8 @@ export class Mob {
         this.vel[2] = -Math.cos(this.yaw) * speed;
         if (dist < 1.6 && this.attackCd <= 0 && Math.abs(player.pos[1] - this.pos[1]) < 2.2) {
           this.attackCd = 1.2;
-          const dealt = player.damage(3, 'zombie', this.pos);
+          const dealt = player.damage(mobAttackDamage(this, 3), 'zombie', this.pos, mobWeaponOptions(this));
+          damageMobWeapon(this);
           if (dealt !== 0) {
             if (player.knockback) player.knockback(dx, dz, 5, 4);
             else {
@@ -1051,6 +1056,7 @@ export function serializeMob(m) {
     ...(m.effects?.size ? { effects: serializeEffects(m.effects) } : {}),
     ...(m.profession ? { profession: m.profession } : {}),
     ...(Number.isFinite(m.tradeIndex) ? { tradeIndex: m.tradeIndex } : {}),
+    ...(m.weapon ? { weapon: { id: m.weapon.id, count: 1, dur: m.weapon.dur } } : {}),
   };
 }
 
@@ -1066,6 +1072,7 @@ export function deserializeMob(o) {
   if (o.effects) m.effects = deserializeEffects(o.effects);
   if (typeof o.profession === 'string') m.profession = o.profession;
   if (Number.isFinite(o.tradeIndex)) m.tradeIndex = Math.max(0, Math.floor(o.tradeIndex));
+  if (m.type === 'zombie') m.weapon = weaponFromSave(o.weapon);
   return m;
 }
 
@@ -1207,7 +1214,9 @@ export class MobManager {
         if (badGround) continue;
         if (light > 7) continue; // kun i mørke
         if (type === 'bat' && light > 4) continue; // flagermus kræver ekstra mørke
-        this.mobs.push(new Mob(type, wx + 0.5, sy + 1.02, wz + 0.5));
+        const mob = new Mob(type, wx + 0.5, sy + 1.02, wz + 0.5);
+        if (type === 'zombie') equipZombie(mob);
+        this.mobs.push(mob);
         return;
       }
       if (type === 'magma') {

@@ -1,9 +1,9 @@
 // save.js — gem/load af verden(er) + spiller i localStorage.
 // Format v5 udvides bagudkompatibelt med bl.a. containere, mobs, opskrifter og vejr.
 
-import { serializeEffects } from './effects.js';
 import { serializeXpOrb } from './xp.js';
 import { serializeBoat } from './boats.js';
+import { serializeMob } from './mobs.js';
 
 const KEY = 'mc2-save-v2';
 
@@ -53,16 +53,7 @@ export function saveGame(game) {
     const mobs = {};
     if (game.mobsByDim) {
       for (const [dim, mm] of Object.entries(game.mobsByDim)) {
-        mobs[dim] = mm.mobs.filter(m => !m.dead).map(m => ({
-          id: m.id,
-          type: m.type,
-          ...(m.boatId != null ? { boatId: m.boatId } : {}),
-          pos: [m.pos[0], m.pos[1], m.pos[2]],
-          health: m.health,
-          ...(m.effects?.size ? { effects: serializeEffects(m.effects) } : {}),
-          ...(m.profession ? { profession: m.profession } : {}),
-          ...(Number.isFinite(m.tradeIndex) ? { tradeIndex: m.tradeIndex } : {}),
-        }));
+        mobs[dim] = mm.mobs.filter(m => !m.dead).map(serializeMob);
       }
     }
     const xpOrbs = {};

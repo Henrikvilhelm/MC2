@@ -14,6 +14,7 @@ import { saveGame, loadGame, clearSave, weatherFromSave, stackFromSave } from '.
 import { generateMeshData, CHUNK, WORLD_H } from './chunk.js';
 import { runTests } from './tests.js';
 import { MobManager, Mob, MOB_TYPES, deserializeMob, mobDropCount } from './mobs.js';
+import { rollMobEquipmentDrop, mobEquipmentXp } from './mob_equipment.js';
 import { getItemDef, isPlaceableBlock, I, TIER_ORDER, CREATIVE_ITEMS, toolMaxDur } from './items.js';
 import { matchRecipe, consumeGrid, patternCells, RECIPES } from './recipes.js';
 import {
@@ -2026,9 +2027,10 @@ class Game {
       baby.pos[0], baby.pos[1] + 0.8, baby.pos[2], B.REDSTONE_BLOCK, 12);
   }
 
-  onMobDeath(mob) {
+  onMobDeath(mob, rng = Math.random) {
     mob.boatId = null;
     const firstDragonKill = mob.type === 'dragon' && !this.dragonDefeated;
+    const playerKill = mob.lastPlayerHitTime != null && this.elapsed - mob.lastPlayerHitTime <= 5;
     // Ender-dragen: stor eksplosion og registrering af nederlag
     if (mob.type === 'dragon') {
       this.dragonDefeated = true;
@@ -2061,6 +2063,14 @@ class Game {
         this.ui.toastMsg('+ ' + getItemDef(drop.id).name);
       }
     }
+    if (this.player.mode === 'survival' && playerKill) {
+      const equipment = rollMobEquipmentDrop(mob, rng);
+      if (equipment) {
+        this.inventory.addItem(equipment.id, 1, false, equipment.dur, equipment);
+        this.ui.refreshHotbar();
+        this.ui.toastMsg('+ ' + getItemDef(equipment.id).name);
+      }
+    }
     // Sjældent zombie-drop gør carrot/potato-farms mulige i en frisk survival-verden.
     if (this.player.mode === 'survival' && mob.type === 'zombie') {
       const cropDrop = zombieCropDrop();
@@ -2074,9 +2084,8 @@ class Game {
       this.inventory.addItem(I.SLIMEBALL, 1);
       this.ui.toastMsg('+ Slimeball');
     }
-    const playerKill = mob.lastPlayerHitTime != null && this.elapsed - mob.lastPlayerHitTime <= 5;
     if (this.player.mode === 'survival' && playerKill && !mob.isBaby && mob.type !== 'bat') {
-      const xp = firstDragonKill ? 12000 : mobExperience(mob.type);
+      const xp = (firstDragonKill ? 12000 : mobExperience(mob.type)) + mobEquipmentXp(mob, rng);
       if (xp > 0) this.spawnXpOrbs(mob.pos[0], mob.pos[1] + 0.5, mob.pos[2], xp);
     }
   }

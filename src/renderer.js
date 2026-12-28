@@ -9,6 +9,7 @@ import { getItemDef, drawItemIcon } from './items.js';
 import { tileUV, ATLAS_COLS } from './textures.js';
 import { makeRNG } from './noise.js';
 import { boatRenderParts } from './boats.js';
+import { mobEquipmentParts } from './mob_equipment.js';
 
 // ---- Vibrant Visuals: post-processing shaders ----
 const QUAD_VS = `#version 300 es
@@ -1016,9 +1017,12 @@ export class Renderer {
         mat4.translate(base, base, mob.pos[0], mob.pos[1], mob.pos[2]);
         mat4.rotateY(base, base, mob.yaw);
         if (mob.scale && mob.scale !== 1) mat4.scale(base, base, mob.scale, mob.scale, mob.scale);
-        for (let pi = 0; pi < mob.def.parts.length; pi++) {
-          const part = mob.def.parts[pi];
-          const mesh = this.getMobMesh(mob.type, pi, part);
+        const parts = mob.def.parts.concat(mobEquipmentParts(mob));
+        for (let pi = 0; pi < parts.length; pi++) {
+          const part = parts[pi];
+          const equipmentIndex = pi - mob.def.parts.length;
+          const meshType = equipmentIndex >= 0 ? mob.type + '_weapon_' + mob.weapon.id : mob.type;
+          const mesh = this.getMobMesh(meshType, equipmentIndex >= 0 ? equipmentIndex : pi, part);
           const m = mat4.create();
           mat4.copy(m, base);
           if (part.leg !== undefined || part.arm) {
