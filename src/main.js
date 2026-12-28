@@ -36,6 +36,7 @@ import {
   BOAT_HEIGHT, createBoat, boatAABB, canPlaceBoat, tickBoat, damageBoat, raycastBoats,
   findBoatDismount, deserializeBoat, canMobBoardBoat,
 } from './boats.js';
+import { SMITHING_SLOTS, smithingQuote, smithingUpgradeId } from './smithing.js';
 import {
   tickBrewing, isBrewingIngredient, isBrewingFuel, isBrewingBottle,
   BREW_TIME, BREWING_SLOTS,
@@ -655,12 +656,12 @@ class Game {
       else if (e.code === 'KeyE') {
         if (this.state === 'crafting') this.closeCrafting();
         else if (this.state === 'furnace') this.closeFurnace();
-        else if (this.state === 'chest' || this.state === 'crafter' || this.state === 'hopper' || this.state === 'brewing' || this.state === 'enchanting' || this.state === 'anvil') this.closeContainerUI();
+        else if (this.state === 'chest' || this.state === 'crafter' || this.state === 'hopper' || this.state === 'brewing' || this.state === 'enchanting' || this.state === 'anvil' || this.state === 'smithing') this.closeContainerUI();
         else this.toggleInventory();
       }
       else if (e.code === 'Escape' && this.state === 'crafting') { this.closeCrafting(); }
       else if (e.code === 'Escape' && this.state === 'furnace') { this.closeFurnace(); }
-      else if (e.code === 'Escape' && (this.state === 'chest' || this.state === 'crafter' || this.state === 'hopper' || this.state === 'brewing' || this.state === 'enchanting' || this.state === 'anvil')) { this.closeContainerUI(); }
+      else if (e.code === 'Escape' && (this.state === 'chest' || this.state === 'crafter' || this.state === 'hopper' || this.state === 'brewing' || this.state === 'enchanting' || this.state === 'anvil' || this.state === 'smithing')) { this.closeContainerUI(); }
       else if (e.code === 'KeyF' && this.state === 'playing' && this.player && this.player.mode === 'creative') {
         this.player.flying = !this.player.flying;
         this.player.vel[1] = 0;
@@ -1236,7 +1237,7 @@ class Game {
             const id = w.getBlock(wx, wy, wz);
             if (!id) continue;
             const def = BLOCKS[id];
-            if (def.hardness === Infinity) continue; // bedrock m.m. overlever
+            if (def.hardness === Infinity || (def.blastResistance || 0) > R) continue;
             // Yderkanten overlever tilfældigt, centrum ødelægges altid
             if (d > R * 0.55 && Math.random() < 0.45) continue;
             if (id === B.FURNACE || id === B.FURNACE_LIT) {
@@ -1745,6 +1746,9 @@ class Game {
         return true;
       case 'anvil':
         this.openContainerUI(hit, 'anvil');
+        return true;
+      case 'smithing':
+        this.openContainerUI(hit, 'smithing');
         return true;
       case 'comparator':
         toggleComparator(this.world, hit.x, hit.y, hit.z);
@@ -2276,7 +2280,7 @@ class Game {
       this.ui.toastMsg('Containeren mangler eller passer ikke til blokken');
       return;
     }
-    this.state = kind; // 'chest' | 'crafter' | 'hopper' | 'brewing' | 'enchanting' | 'anvil'
+    this.state = kind; // 'chest' | 'crafter' | 'hopper' | 'brewing' | 'enchanting' | 'anvil' | 'smithing'
     this.chestOpen = key;
     this.keys = {};
     this.mouseLeft = false;
@@ -2287,6 +2291,7 @@ class Game {
     else if (kind === 'brewing') this.ui.openBrewing();
     else if (kind === 'enchanting') this.ui.openEnchanting();
     else if (kind === 'anvil') this.ui.openAnvil();
+    else if (kind === 'smithing') this.ui.openSmithing();
     else this.ui.openChest();
   }
 
@@ -2298,7 +2303,7 @@ class Game {
 
   closeContainerUI() {
     const st = this.state;
-    if (!['chest', 'crafter', 'hopper', 'brewing', 'enchanting', 'anvil'].includes(st)) return;
+    if (!['chest', 'crafter', 'hopper', 'brewing', 'enchanting', 'anvil', 'smithing'].includes(st)) return;
     if (!this.returnCursorStack()) return;
     this.chestOpen = null;
     if (st === 'crafter') this.ui.closeCrafter();
@@ -2306,6 +2311,7 @@ class Game {
     else if (st === 'brewing') this.ui.closeBrewing();
     else if (st === 'enchanting') this.ui.closeEnchanting();
     else if (st === 'anvil') this.ui.closeAnvil();
+    else if (st === 'smithing') this.ui.closeSmithing();
     else this.ui.closeChest();
     this.ui.showHud(true);
     this.resumeFromOverlay();
@@ -2493,6 +2499,55 @@ class Game {
     return true;
   }
 
+  smithingState() {
+    const st = this.chestState();
+    return st && st.kind === 'smithing' ? st : null;
+  }
+
+  currentSmithingQuote() {
+    const st = this.smithingState();
+    return st ? smithingQuote(st.slots[SMITHING_SLOTS.TEMPLATE], st.slots[SMITHING_SLOTS.BASE], st.slots[SMITHING_SLOTS.ADDITION])
+      : { valid: false, cost: 0, result: null, reason: 'Åbn et smithing table' };
+  }
+
+  smithingSlotClick(index) {
+    const st = this.smithingState();
+    if (!st) return;
+    if (index === SMITHING_SLOTS.OUTPUT) { this.takeSmithingResult(); return; }
+    if (![SMITHING_SLOTS.TEMPLATE, SMITHING_SLOTS.BASE, SMITHING_SLOTS.ADDITION].includes(index)) return;
+    const cur = this.ui.cursorStack;
+    if (cur) {
+      const valid = index === SMITHING_SLOTS.TEMPLATE ? cur.id === I.NETHERITE_UPGRADE
+        : index === SMITHING_SLOTS.BASE ? !!smithingUpgradeId(cur.id) : cur.id === I.NETHERITE_INGOT;
+      if (!valid) {
+        this.ui.toastMsg(index === SMITHING_SLOTS.TEMPLATE ? 'Kun Netherite Upgrade-skabeloner passer her'
+          : index === SMITHING_SLOTS.BASE ? 'Kun diamond-gear kan opgraderes' : 'Kun netherite-barrer passer her');
+        return;
+      }
+    }
+    this.ui.slotClick(st.slots, index, () => this.ui.buildSmithing());
+    this.ui.refreshHotbar();
+  }
+
+  takeSmithingResult() {
+    const st = this.smithingState(), quote = this.currentSmithingQuote();
+    if (!st || !quote.valid) { this.ui.toastMsg(quote.reason || 'Ingen gyldig smithing-operation'); return false; }
+    if (this.ui.cursorStack) { this.ui.toastMsg('Læg cursor-itemet før du tager resultatet'); return false; }
+    for (const index of [SMITHING_SLOTS.TEMPLATE, SMITHING_SLOTS.BASE, SMITHING_SLOTS.ADDITION]) {
+      const slot = st.slots[index];
+      slot.count--;
+      if (slot.count <= 0) st.slots[index] = null;
+    }
+    st.slots[SMITHING_SLOTS.OUTPUT] = null;
+    this.ui.cursorStack = cloneStack(quote.result);
+    this.ui.cursorStack.count = 1;
+    this.sfx.pickup();
+    this.ui.refreshHotbar();
+    this.ui.buildSmithing();
+    this.ui.updateCursorEl();
+    return true;
+  }
+
   tickBrews(dt) {
     if (!this.world || !this.player) return;
     const px = this.player.pos[0], pz = this.player.pos[2];
@@ -2642,7 +2697,7 @@ class Game {
       // 1) Træk fra ovenover. Brewing blokerer kun denne side, ikke et gyldigt
       // push nedad. Kilden forbruges først når hele item-et er indsat.
       let pulled = null, pullContainer = null, pullIndex = -1, pullFurnace = false;
-      if (above && !['brewing', 'enchanting', 'anvil'].includes(above.kind)) {
+      if (above && !['brewing', 'enchanting', 'anvil', 'smithing'].includes(above.kind)) {
         const order = above.kind === 'crafter' ? [9, 0, 1, 2, 3, 4, 5, 6, 7, 8] : above.slots.map((_, i) => i);
         for (const i of order) {
           const s = above.slots[i];
@@ -2669,7 +2724,7 @@ class Game {
 
       // 2) Skub ét item nedad. En brewing stand under hopperen stopper kun
       // pushet; træk fra en almindelig container ovenover virker stadig.
-      if (!below || !['brewing', 'enchanting', 'anvil'].includes(below.kind)) {
+      if (!below || !['brewing', 'enchanting', 'anvil', 'smithing'].includes(below.kind)) {
         const belowId = w.getBlock(x, y - 1, z);
         const belowFurnace = w.furnaces.get(belowKey);
         for (let i = 0; i < c.slots.length; i++) {

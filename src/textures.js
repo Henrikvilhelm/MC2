@@ -466,6 +466,24 @@ const PAINTERS = {
     p.speckle(null, 30, [C(220, 255, 100), C(80, 180, 60), C(255, 240, 130)]);
     p.blob(7, 7, 3, C(230, 255, 140));
   },
+  ancient_debris: (p) => {
+    p.fill(C(74, 60, 52)); p.vary(0.12);
+    p.speckle(null, 24, [C(45, 38, 35), C(110, 91, 76), C(85, 70, 62)]);
+    p.rect(1, 3, 14, 3, C(125, 105, 88)); p.rect(4, 10, 11, 3, C(105, 85, 70));
+  },
+  netherite_block: (p) => {
+    p.fill(C(65, 52, 62)); p.vary(0.08);
+    p.speckle(null, 22, [C(42, 34, 43), C(95, 78, 90), C(120, 105, 115)]);
+    p.rect(0, 0, 16, 2, C(115, 98, 110)); p.rect(0, 14, 16, 2, C(40, 32, 40));
+  },
+  smithing_table_top: (p) => {
+    PAINTERS.planks(p); p.rect(2, 2, 12, 3, C(65, 52, 62));
+    p.rect(4, 7, 8, 2, C(130, 120, 115)); p.rect(7, 6, 2, 7, C(75, 65, 70));
+  },
+  smithing_table_side: (p) => {
+    PAINTERS.planks(p); p.rect(1, 2, 3, 12, C(65, 52, 62)); p.rect(12, 2, 3, 12, C(65, 52, 62));
+    p.rect(5, 4, 2, 8, C(160, 155, 150)); p.rect(9, 3, 2, 9, C(120, 115, 110));
+  },
   // Crack-stadier til at vise ødelæggelses-fremskridt (gennemsigtig baggrund)
   crack0: (p) => crackStage(p, 0.25),
   crack1: (p) => crackStage(p, 0.5),

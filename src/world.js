@@ -14,12 +14,13 @@ import { stackToSave, stackFromSave } from './save.js';
 // Container-blokke: blok-id -> antal slots
 export const CONTAINER_SIZES = {
   [B.CHEST]: 27, [B.CRAFTER]: 10, [B.HOPPER]: 5, [B.BREWING_STAND]: 5,
-  [B.ENCHANTING_TABLE]: 2, [B.ANVIL]: 3,
+  [B.ENCHANTING_TABLE]: 2, [B.ANVIL]: 3, [B.SMITHING_TABLE]: 4,
 };
 export function createContainer(blockId) {
   if (blockId === B.BREWING_STAND) return createBrewingState();
   const kind = blockId === B.CRAFTER ? 'crafter' : blockId === B.HOPPER ? 'hopper'
-    : blockId === B.ENCHANTING_TABLE ? 'enchanting' : blockId === B.ANVIL ? 'anvil' : 'chest';
+    : blockId === B.ENCHANTING_TABLE ? 'enchanting' : blockId === B.ANVIL ? 'anvil'
+      : blockId === B.SMITHING_TABLE ? 'smithing' : 'chest';
   return { kind, blockId, slots: new Array(CONTAINER_SIZES[blockId] || 27).fill(null), powered: false };
 }
 

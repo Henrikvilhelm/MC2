@@ -50,6 +50,11 @@ export const I = {
   SPLASH_POTION_HEALING_ENHANCED: 378, SPLASH_POTION_SWIFTNESS_ENHANCED: 379,
   SPLASH_POTION_POISON_ENHANCED: 380, SPLASH_POTION_REGENERATION_ENHANCED: 381,
   OAK_BOAT: 382, JUNGLE_BOAT: 383, SPRUCE_BOAT: 384, ACACIA_BOAT: 385, SWAMP_BOAT: 386,
+  NETHERITE_SCRAP: 388, NETHERITE_INGOT: 389, NETHERITE_UPGRADE: 392,
+  NETHERITE_PICKAXE: 393, NETHERITE_AXE: 394, NETHERITE_SHOVEL: 395,
+  NETHERITE_SWORD: 396, NETHERITE_HOE: 397,
+  NETHERITE_HELMET: 398, NETHERITE_CHESTPLATE: 399,
+  NETHERITE_LEGGINGS: 400, NETHERITE_BOOTS: 401,
 };
 
 export const TIERS = {
@@ -57,8 +62,9 @@ export const TIERS = {
   stone: { speed: 4, damage: 3, durability: 132, color: '#8a8a8a', name: 'Sten' },
   iron: { speed: 6, damage: 4, durability: 250, color: '#d8d8d8', name: 'Jern' },
   diamond: { speed: 8, damage: 5, durability: 1561, color: '#5de0d0', name: 'Diamant' },
+  netherite: { speed: 9, damage: 6, durability: 2031, color: '#4a3b45', name: 'Netherite' },
 };
-export const TIER_ORDER = { wood: 0, stone: 1, iron: 2, diamond: 3 };
+export const TIER_ORDER = { wood: 0, stone: 1, iron: 2, diamond: 3, netherite: 4 };
 
 export const ITEMS = {};
 function def(id, name, o) {
@@ -72,6 +78,9 @@ def(I.IRON_INGOT, 'Jernbarre', { icon: 'ingot', color: '#d8d8d8' });
 def(I.GOLD_INGOT, 'Guldbarre', { icon: 'ingot', color: '#f5d040' });
 def(I.RAW_COPPER, 'Rå kobber', { icon: 'raw_metal', color: '#d87a4a' });
 def(I.COPPER_INGOT, 'Kobberbarre', { icon: 'ingot', color: '#d87a4a' });
+def(I.NETHERITE_SCRAP, 'Netherite scrap', { icon: 'netherite_scrap', color: '#6f5b50' });
+def(I.NETHERITE_INGOT, 'Netherite-barre', { icon: 'ingot', color: '#4a3b45' });
+def(I.NETHERITE_UPGRADE, 'Netherite Upgrade-skabelon', { icon: 'smithing_template', color: '#4a3b45' });
 def(I.DIAMOND, 'Diamant', { icon: 'diamond' });
 def(I.EMERALD, 'Smaragd', { icon: 'emerald' });
 def(I.FLINT, 'Flint', { icon: 'flint' });
@@ -245,6 +254,10 @@ const ARMOR_ITEMS = [
   [I.DIAMOND_CHESTPLATE, 'Diantrustning', 'chestplate', 8, 528, I.DIAMOND, '#5de0d0'],
   [I.DIAMOND_LEGGINGS, 'Diamantbukser', 'leggings', 6, 495, I.DIAMOND, '#5de0d0'],
   [I.DIAMOND_BOOTS, 'Diamantstøvler', 'boots', 3, 429, I.DIAMOND, '#5de0d0'],
+  [I.NETHERITE_HELMET, 'Netherite-hjelm', 'helmet', 3, 407, I.NETHERITE_INGOT, '#4a3b45'],
+  [I.NETHERITE_CHESTPLATE, 'Netherite-rustning', 'chestplate', 8, 592, I.NETHERITE_INGOT, '#4a3b45'],
+  [I.NETHERITE_LEGGINGS, 'Netherite-bukser', 'leggings', 6, 555, I.NETHERITE_INGOT, '#4a3b45'],
+  [I.NETHERITE_BOOTS, 'Netherite-støvler', 'boots', 3, 481, I.NETHERITE_INGOT, '#4a3b45'],
 ];
 for (const [id, name, slot, points, durability, repairItem, color] of ARMOR_ITEMS) {
   def(id, name, {
@@ -276,10 +289,18 @@ for (const [tier, t] of Object.entries(TIERS)) {
         durability: t.durability,
       },
       color: t.color, stack: 1,
-      repairItem: { wood: B.PLANKS, stone: B.COBBLE, iron: I.IRON_INGOT, diamond: I.DIAMOND }[tier],
+      repairItem: { wood: B.PLANKS, stone: B.COBBLE, iron: I.IRON_INGOT, diamond: I.DIAMOND, netherite: I.NETHERITE_INGOT }[tier],
     });
   }
 }
+
+export const NETHERITE_TOOL_IDS = [
+  I.NETHERITE_PICKAXE, I.NETHERITE_AXE, I.NETHERITE_SHOVEL, I.NETHERITE_SWORD, I.NETHERITE_HOE,
+];
+export const NETHERITE_ARMOR_IDS = [
+  I.NETHERITE_HELMET, I.NETHERITE_CHESTPLATE, I.NETHERITE_LEGGINGS, I.NETHERITE_BOOTS,
+];
+export const NETHERITE_GEAR_IDS = [...NETHERITE_TOOL_IDS, ...NETHERITE_ARMOR_IDS];
 
 // Samlet opslag: blokke og items i ét interface. ITEMS har prioritet, men nye
 // blok-ID'er må også være >=100 så længe de ikke kolliderer med et item-ID.
@@ -385,6 +406,7 @@ for (const type of BOAT_TYPES) {
   def(type.item, type.name, { icon: 'boat', stack: 1, boat: type.key, tile: type.tile, color: type.color });
   CREATIVE_ITEMS.push(type.item);
 }
+CREATIVE_ITEMS.push(I.NETHERITE_SCRAP, I.NETHERITE_INGOT, I.NETHERITE_UPGRADE, ...NETHERITE_GEAR_IDS);
 
 // ---- Ikon-tegning (48x48 canvas, pixel-art stil) ----
 export function drawItemIcon(canvas, itemDef) {
@@ -731,6 +753,18 @@ export function drawItemIcon(canvas, itemDef) {
       R(5, 4, 6, 8, '#c83a3a'); R(4, 6, 8, 4, '#c83a3a'); R(6, 3, 4, 1, '#e86a5a');
       R(7, 6, 3, 3, '#3a1a1a'); R(6, 5, 1, 1, '#ffb0a0');
       break;
+    case 'netherite_scrap': {
+      const col = d.color || '#6f5b50';
+      R(4, 4, 8, 8, shade(col, -25)); R(5, 5, 6, 6, col); R(6, 6, 4, 4, shade(col, 30));
+      R(3, 7, 2, 3, shade(col, 15)); R(11, 6, 2, 4, shade(col, -10));
+      break;
+    }
+    case 'smithing_template': {
+      const col = d.color || '#4a3b45';
+      R(3, 2, 10, 12, shade(col, -20)); R(4, 3, 8, 10, '#d8d0c0');
+      R(5, 5, 6, 2, col); R(5, 9, 6, 2, col); R(7, 4, 2, 8, shade(col, 25));
+      break;
+    }
     case 'boat': {
       const col = d.color || '#b58a50', dark = shade(col, -35);
       R(2, 7, 12, 3, dark); R(3, 10, 10, 2, col); R(4, 12, 8, 1, dark);

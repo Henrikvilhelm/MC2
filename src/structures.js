@@ -171,6 +171,41 @@ function placeStronghold(gen, chunk, s) {
   }
 }
 
+export function getBastionCenter(gen) {
+  if (gen._bastionCenter) return gen._bastionCenter;
+  const seed = gen.seed >>> 0;
+  gen._bastionCenter = { x: 64 + (seed % 64), y: 32, z: -64 - ((seed >>> 6) % 64) };
+  return gen._bastionCenter;
+}
+
+function placeBastion(gen, chunk, center) {
+  const { x, y, z } = center;
+  for (let dx = -3; dx <= 3; dx++) for (let dz = -3; dz <= 3; dz++) {
+    put(gen, chunk, x + dx, y, z + dz, B.NETHER_BRICKS);
+    for (let yy = 1; yy <= 4; yy++) put(gen, chunk, x + dx, y + yy, z + dz, 0);
+    const edge = Math.abs(dx) === 3 || Math.abs(dz) === 3;
+    if (edge) for (let yy = 1; yy <= 3; yy++) {
+      if (dx === 0 && dz === 3 && yy <= 2) continue;
+      put(gen, chunk, x + dx, y + yy, z + dz, B.NETHER_BRICKS);
+    }
+    put(gen, chunk, x + dx, y + 4, z + dz, B.NETHER_BRICKS);
+  }
+  for (const [dx, dz] of [[-2, -2], [2, -2], [-2, 2], [2, 2]]) {
+    put(gen, chunk, x + dx, y + 3, z + dz, B.GLOWSTONE);
+  }
+  const slots = new Array(27).fill(null);
+  slots[0] = { id: I.NETHERITE_UPGRADE, count: 1 };
+  slots[1] = { id: I.NETHERITE_INGOT, count: 1 };
+  slots[2] = { id: I.GOLD_INGOT, count: 4 };
+  slots[3] = { id: B.ANCIENT_DEBRIS, count: 2 };
+  putLoot(gen, chunk, x, y + 1, z, slots);
+}
+
+export function decorateNetherStructures(gen, chunk) {
+  const center = getBastionCenter(gen);
+  if (nearChunk(chunk, center.x, center.z, 4)) placeBastion(gen, chunk, center);
+}
+
 export function decorateStructures(gen, chunk) {
   const village = getVillageCenter(gen);
   if (nearChunk(chunk, village.x, village.z, 12)) placeVillage(gen, chunk, village);

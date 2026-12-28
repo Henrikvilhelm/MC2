@@ -170,10 +170,19 @@ shapeless([B.EXPOSED_COPPER, I.HONEYCOMB], B.WAXED_EXPOSED_COPPER);
 shapeless([B.WEATHERED_COPPER, I.HONEYCOMB], B.WAXED_WEATHERED_COPPER);
 shapeless([B.OXIDIZED_COPPER, I.HONEYCOMB], B.WAXED_OXIDIZED_COPPER);
 for (const type of BOAT_TYPES) shaped(['X.X', 'XXX'], { X: type.ingredient }, type.item);
+shapeless([
+  I.NETHERITE_SCRAP, I.NETHERITE_SCRAP, I.NETHERITE_SCRAP, I.NETHERITE_SCRAP,
+  I.GOLD_INGOT, I.GOLD_INGOT, I.GOLD_INGOT, I.GOLD_INGOT,
+], I.NETHERITE_INGOT);
+shaped(['NNN', 'NNN', 'NNN'], { N: I.NETHERITE_INGOT }, B.NETHERITE_BLOCK);
+shapeless([B.NETHERITE_BLOCK], I.NETHERITE_INGOT, 9);
+shaped(['DND', 'DTD', 'DDD'], { D: I.DIAMOND, N: B.NETHERRACK, T: I.NETHERITE_UPGRADE }, I.NETHERITE_UPGRADE, 2);
+shaped(['II', 'PP', 'PP'], { I: I.IRON_INGOT, P: B.PLANKS }, B.SMITHING_TABLE);
 
 // ---- Smelting (ovn) ----
 // SMELTING[inputId] = { result, count, xp } · FUELS[id] = brændetid i sekunder
 export const SMELTING = {
+  [B.ANCIENT_DEBRIS]: { result: I.NETHERITE_SCRAP, count: 1, xp: 2 },
   [B.IRON_ORE]: { result: I.IRON_INGOT, count: 1, xp: 0.7 },
   [B.GOLD_ORE]: { result: I.GOLD_INGOT, count: 1, xp: 1 },
   [B.COPPER_ORE]: { result: I.COPPER_INGOT, count: 1, xp: 0.7 },
@@ -213,6 +222,7 @@ export const FUELS = {
   [I.WOOD_PICKAXE]: 10, [I.WOOD_AXE]: 10, [I.WOOD_SHOVEL]: 10, [I.WOOD_SWORD]: 10,
 };
 for (const type of BOAT_TYPES) FUELS[type.item] = 60;
+FUELS[B.SMITHING_TABLE] = 15;
 
 export const COOK_TIME = 6; // sekunder pr. item
 

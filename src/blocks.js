@@ -56,6 +56,7 @@ export const B = {
   EXPOSED_COPPER: 360, WEATHERED_COPPER: 361, OXIDIZED_COPPER: 362,
   WAXED_COPPER_BLOCK: 363, WAXED_EXPOSED_COPPER: 364,
   WAXED_WEATHERED_COPPER: 365, WAXED_OXIDIZED_COPPER: 366,
+  ANCIENT_DEBRIS: 387, NETHERITE_BLOCK: 390, SMITHING_TABLE: 391,
 };
 
 // solid: kollision · opaque: culler nabo-flader & blokerer lys · liquid: væske-pass
@@ -533,6 +534,19 @@ export function observerId(on) { return on ? B.OBSERVER_ON : B.OBSERVER; }
 export const MAX_BLOCK_ID = BLOCKS.length - 1;
 
 // Alle blokke der kan ligge i kreativ-inventory
+def(B.ANCIENT_DEBRIS, 'Ancient debris', {
+  tiles: { top: 'ancient_debris' }, hardness: 30, toolKind: 'pickaxe', toolRequired: 'pickaxe',
+  toolTier: 'diamond', drop: B.ANCIENT_DEBRIS, blastResistance: 1200,
+});
+def(B.NETHERITE_BLOCK, 'Netherite-blok', {
+  tiles: { top: 'netherite_block' }, hardness: 50, toolKind: 'pickaxe', toolRequired: 'pickaxe',
+  toolTier: 'diamond', blastResistance: 1200,
+});
+def(B.SMITHING_TABLE, 'Smithing table', {
+  tiles: { top: 'smithing_table_top', side: 'smithing_table_side', bottom: 'planks' },
+  hardness: 2.5, toolKind: 'axe', interactive: 'smithing',
+});
+
 export const CREATIVE_BLOCKS = [
   B.GRASS, B.DIRT, B.STONE, B.COBBLE, B.SAND, B.SANDSTONE, B.GRAVEL, B.LOG, B.PLANKS,
   B.LEAVES, B.GLASS, B.BRICKS, B.SNOW, B.SNOW_GRASS, B.CACTUS, B.GLOWSTONE,
@@ -553,6 +567,7 @@ export const CREATIVE_BLOCKS = [
   B.ENCHANTING_TABLE, B.ANVIL, B.LAPIS_ORE, B.LAPIS_BLOCK, B.IRON_BLOCK,
   B.COMPARATOR, B.OBSERVER, B.PISTON, B.STICKY_PISTON,
   B.END_PORTAL_FRAME, B.END_CRYSTAL, ...BIOME_BLOCK_IDS,
+  B.ANCIENT_DEBRIS, B.NETHERITE_BLOCK, B.SMITHING_TABLE,
 ];
 
 // Redstone-komponenter (registreres i world.redstoneComponents)

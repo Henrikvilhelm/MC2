@@ -16,7 +16,7 @@ import {
 } from './redstone.js';
 import {
   I, ITEMS, getItemDef, TIER_ORDER, toolMaxDur, SPLASH_POTION_BY_BASE, SPLASH_POTION_ITEMS,
-  BOAT_TYPES, BOAT_ITEMS,
+  BOAT_TYPES, BOAT_ITEMS, NETHERITE_GEAR_IDS,
 } from './items.js';
 import { detectPortalFrame, detectEndPortalFrame } from './portal.js';
 import {
@@ -56,6 +56,8 @@ import {
   createBoat, boatAABB, boatRenderParts, canPlaceBoat, boatSurface, tickBoat, damageBoat,
   raycastBoats, findBoatDismount, serializeBoat, deserializeBoat, canMobBoardBoat,
 } from './boats.js';
+import { SMITHING_SLOTS, SMITHING_UPGRADES, smithingQuote, smithingUpgradeId } from './smithing.js';
+import { getBastionCenter } from './structures.js';
 
 export function runTests(game) {
   const results = [];
@@ -2080,7 +2082,7 @@ export function runTests(game) {
 
   test('Enchanting: registry, opskrifter, tilbud og 15-bookshelf-cap', () => {
     assert(B.ENCHANTING_TABLE === 235 && B.IRON_BLOCK === 239 && I.LAPIS_LAZULI === 270 && I.LEATHER_BOOTS === 275, 'nye ID-er');
-    assert(RECIPES.length === 142, '137 tidligere + fem appended båd-opskrifter: ' + RECIPES.length);
+    assert(RECIPES.length === 147, '142 tidligere + fem appended netherite-opskrifter: ' + RECIPES.length);
     for (const id of [B.ENCHANTING_TABLE, B.ANVIL, B.LAPIS_ORE, B.LAPIS_BLOCK, B.IRON_BLOCK])
       assert(BLOCKS[id] && tileIndex[BLOCKS[id].tiles.top] !== undefined, 'mangler tekstur: ' + id);
     const P = id => ({ id, count: 1 });
@@ -2649,7 +2651,7 @@ export function runTests(game) {
   test('Boats: registry, appended opskrifter, fuel og kreativ fane', () => {
     assert(I.OAK_BOAT === 382 && I.JUNGLE_BOAT === 383 && I.SPRUCE_BOAT === 384 &&
       I.ACACIA_BOAT === 385 && I.SWAMP_BOAT === 386 && BOAT_ITEMS.length === 5, 'båd-ID-er 382–386');
-    assert(RECIPES.length === 142 && RECIPES[136].result === B.WAXED_OXIDIZED_COPPER &&
+    assert(RECIPES.length === 147 && RECIPES[136].result === B.WAXED_OXIDIZED_COPPER &&
       RECIPES[137].result === I.OAK_BOAT, 'båd-opskrifter skal appendes uden at flytte gamle indekser');
     const P = id => ({ id, count: 1 });
     for (const type of BOAT_TYPES) {
@@ -2858,6 +2860,166 @@ export function runTests(game) {
       game.tickBoats(0.1, {});
       assert(boat.submerged && !game.ridingBoat && !boat.playerRiding && cow.boatId == null,
         'underwater båd skal frigive både spiller og mob');
+    } finally { for (const k of keys) game[k] = saved[k]; }
+  });
+
+  test('Netherite: registry, gear, appended recipes og creative', () => {
+    assert(B.ANCIENT_DEBRIS === 387 && I.NETHERITE_SCRAP === 388 && I.NETHERITE_INGOT === 389 &&
+      B.NETHERITE_BLOCK === 390 && B.SMITHING_TABLE === 391 && I.NETHERITE_UPGRADE === 392 &&
+      I.NETHERITE_BOOTS === 401, 'netherite-ID-er 387–401');
+    assert(RECIPES.length === 147 && RECIPES[137].result === I.OAK_BOAT &&
+      RECIPES[142].result === I.NETHERITE_INGOT && RECIPES[146].result === B.SMITHING_TABLE,
+    'netherite-opskrifter skal appendes efter båd-opskrifterne');
+    for (const id of [B.ANCIENT_DEBRIS, B.NETHERITE_BLOCK, B.SMITHING_TABLE]) {
+      assert(BLOCKS[id] && tileIndex[BLOCKS[id].tiles.top] !== undefined, 'mangler netherite-tekstur: ' + id);
+    }
+    assert(tileIndex.smithing_table_side !== undefined, 'smithing table side-tekstur');
+    assert(NETHERITE_GEAR_IDS.length === 9 && new Set(NETHERITE_GEAR_IDS).size === 9, 'ni netherite-gear-items');
+    const sharedIds = [B.ANCIENT_DEBRIS, I.NETHERITE_SCRAP, I.NETHERITE_INGOT, B.NETHERITE_BLOCK,
+      B.SMITHING_TABLE, I.NETHERITE_UPGRADE, ...NETHERITE_GEAR_IDS];
+    assert(new Set(sharedIds).size === sharedIds.length, 'netherite må ikke kollidere i shared blok/item-namespace');
+    const pick = getItemDef(I.NETHERITE_PICKAXE);
+    assert(pick.tool.tier === 'netherite' && pick.tool.speed === 9 && pick.tool.durability === 2031 &&
+      TIER_ORDER.netherite > TIER_ORDER.diamond && pick.repairItem === I.NETHERITE_INGOT, 'netherite tool-tier');
+    const armor = [I.NETHERITE_HELMET, I.NETHERITE_CHESTPLATE, I.NETHERITE_LEGGINGS, I.NETHERITE_BOOTS];
+    assert(JSON.stringify(armor.map(toolMaxDur)) === JSON.stringify([407, 592, 555, 481]), 'netherite armor-durability');
+    assert(armor.every(id => getItemDef(id).repairItem === I.NETHERITE_INGOT), 'netherite armor-reparation');
+    const P = (id, count = 1) => ({ id, count });
+    const ingot = [P(I.NETHERITE_SCRAP), P(I.NETHERITE_SCRAP), P(I.NETHERITE_SCRAP), P(I.NETHERITE_SCRAP),
+      P(I.GOLD_INGOT), P(I.GOLD_INGOT), P(I.GOLD_INGOT), P(I.GOLD_INGOT)];
+    assert(matchRecipe(ingot, 3)?.result === I.NETHERITE_INGOT, '4 scrap + 4 gold skal give netherite ingot');
+    assert(matchRecipe(ingot.slice(1), 3)?.result !== I.NETHERITE_INGOT, 'forkert ingredient-count må ikke give ingot');
+    assert(matchRecipe(Array.from({ length: 9 }, () => P(I.NETHERITE_INGOT)), 3)?.result === B.NETHERITE_BLOCK,
+      'ni ingots skal pakkes til netherite-blok');
+    assert(matchRecipe([P(B.NETHERITE_BLOCK)], 2)?.count === 9, 'netherite-blok skal pakkes ud til ni ingots');
+    const template = [P(I.DIAMOND), P(B.NETHERRACK), P(I.DIAMOND), P(I.DIAMOND), P(I.NETHERITE_UPGRADE), P(I.DIAMOND),
+      P(I.DIAMOND), P(I.DIAMOND), P(I.DIAMOND)];
+    assert(matchRecipe(template, 3)?.result === I.NETHERITE_UPGRADE && matchRecipe(template, 3)?.count === 2,
+      'template-duplikering skal give to templates');
+    const table = [P(I.IRON_INGOT), P(I.IRON_INGOT), P(B.PLANKS), P(B.PLANKS), P(B.PLANKS), P(B.PLANKS)];
+    assert(matchRecipe(table, 2)?.result === B.SMITHING_TABLE, 'smithing table-opskrift');
+    assert(SMELTING[B.ANCIENT_DEBRIS].result === I.NETHERITE_SCRAP && SMELTING[B.ANCIENT_DEBRIS].xp === 2 &&
+      FUELS[B.SMITHING_TABLE] === 15, 'debris-smelting og smithing-table-fuel');
+    const ui = game.ui, tab = ui.ccTab, search = ui.ccSearch;
+    try {
+      ui.ccSearch = '';
+      ui.ccTab = 12; assert(BOAT_ITEMS.every(id => ui.ccIds().includes(id)), 'Transport skal forblive fane 12');
+      ui.ccTab = 13;
+      const ids = ui.ccIds();
+      assert(NETHERITE_GEAR_IDS.every(id => ids.includes(id)) && [B.ANCIENT_DEBRIS, I.NETHERITE_SCRAP,
+        I.NETHERITE_INGOT, B.NETHERITE_BLOCK, B.SMITHING_TABLE, I.NETHERITE_UPGRADE].every(id => ids.includes(id)),
+      'den appended Netherite-fane skal indeholde hele systemet');
+    } finally { ui.ccTab = tab; ui.ccSearch = search; }
+  });
+
+  test('Netherite: ancient debris-generering og bastion-loot er deterministisk', () => {
+    const seed = 9123;
+    const makeWorld = () => {
+      const w = new World(seed, 'nether'); w.tileIndex = tileIndex;
+      for (let cx = 0; cx < 4; cx++) for (let cz = 0; cz < 4; cz++) w.ensureChunk(cx, cz);
+      return w;
+    };
+    const countDebris = w => {
+      let count = 0, minY = Infinity, maxY = -Infinity;
+      for (let x = 0; x < 64; x++) for (let z = 0; z < 64; z++) for (let y = 1; y < WORLD_H - 1; y++) {
+        if (w.getBlock(x, y, z) !== B.ANCIENT_DEBRIS) continue;
+        count++; minY = Math.min(minY, y); maxY = Math.max(maxY, y);
+      }
+      return { count, minY, maxY };
+    };
+    const w = makeWorld(), first = countDebris(w), second = countDebris(makeWorld());
+    assert(first.count > 0 && first.minY >= 8 && first.maxY <= 119, 'ancient debris skal genereres i vanilla-niveauer');
+    assert(second.count === first.count && second.minY === first.minY && second.maxY === first.maxY,
+      'samme seed skal give identisk debris-generering');
+    const center = getBastionCenter(w.gen);
+    w.ensureChunk(Math.floor(center.x / CHUNK), Math.floor(center.z / CHUNK));
+    const key = World.posKey(center.x, center.y + 1, center.z), container = w.containers.get(key);
+    assert(w.getBlock(center.x, center.y, center.z) === B.NETHER_BRICKS &&
+      w.getBlock(center.x, center.y + 1, center.z) === B.CHEST && container?.kind === 'chest',
+    'bastion skal have platform og treasure-kiste');
+    assert(container.slots.some(s => s && s.id === I.NETHERITE_UPGRADE) &&
+      container.slots.some(s => s && s.id === I.NETHERITE_INGOT) &&
+      container.slots.some(s => s && s.id === B.ANCIENT_DEBRIS), 'bastion-loot skal starte netherite-progression');
+  });
+
+  test('Smithing: quote, metadata, transaktion og container-save', () => {
+    assert(Object.keys(SMITHING_UPGRADES).length === 9, 'alle ni diamond-gear maps');
+    for (const [from, to] of Object.entries(SMITHING_UPGRADES)) {
+      const base = { id: Number(from), count: 1, dur: 123, ench: { unbreaking: 2 }, priorWork: 3 };
+      const quote = smithingQuote({ id: I.NETHERITE_UPGRADE, count: 1 }, base, { id: I.NETHERITE_INGOT, count: 1 });
+      assert(quote.valid && quote.cost === 0 && quote.result.id === to && quote.result.dur === 123 &&
+        quote.result.ench.unbreaking === 2 && quote.result.priorWork === 3 && smithingUpgradeId(Number(from)) === to,
+      'smithing skal bevare metadata for ' + from);
+    }
+    const base = { id: I.DIAMOND_PICKAXE, count: 1, dur: 100 };
+    assert(!smithingQuote({ id: I.BOOK, count: 1 }, base, { id: I.NETHERITE_INGOT, count: 1 }).valid &&
+      !smithingQuote({ id: I.NETHERITE_UPGRADE, count: 1 }, { id: I.IRON_PICKAXE, count: 1 }, { id: I.NETHERITE_INGOT, count: 1 }).valid &&
+      !smithingQuote({ id: I.NETHERITE_UPGRADE, count: 1 }, base, { id: I.GOLD_INGOT, count: 1 }).valid &&
+      !smithingQuote({ id: I.NETHERITE_UPGRADE, count: 1 }, { ...base, count: 2 }, { id: I.NETHERITE_INGOT, count: 1 }).valid,
+    'ugyldige smithing-kombinationer skal afvises');
+    const keys = ['world', 'player', 'inventory', 'ui', 'state', 'chestOpen', 'sfx'];
+    const saved = {}; for (const k of keys) saved[k] = game[k];
+    try {
+      const w = flatMobWorld(8130), p = new Player(w), inv = new Inventory('survival');
+      p.mode = 'survival'; p.xpTotal = 0; p.recomputeXp();
+      game.world = w; game.player = p; game.inventory = inv; game.state = 'playing'; game.sfx = { pickup() {} };
+      game.ui = {
+        cursorStack: null, toastMsg() {}, refreshHotbar() {}, buildSmithing() {}, updateCursorEl() {}, openSmithing() {},
+        slotClick(slots, index, done) { const cur = this.cursorStack; this.cursorStack = slots[index]; slots[index] = cur; done(); },
+      };
+      const st = createContainer(B.SMITHING_TABLE), key = World.posKey(5, 40, 5);
+      assert(st.kind === 'smithing' && st.slots.length === 4, 'smithing container skal have fire slots');
+      w.containers.set(key, st);
+      game.openContainerUI({ x: 5, y: 40, z: 5 }, 'smithing');
+      assert(game.state === 'smithing' && game.chestOpen === key, 'smithing table skal åbne via container-flowet');
+      game.ui.cursorStack = { id: I.GOLD_INGOT, count: 1 }; game.smithingSlotClick(SMITHING_SLOTS.ADDITION);
+      assert(!st.slots[SMITHING_SLOTS.ADDITION] && game.ui.cursorStack.id === I.GOLD_INGOT, 'forkert materiale skal afvises i slot');
+      game.ui.cursorStack = { id: I.NETHERITE_UPGRADE, count: 2 }; game.smithingSlotClick(SMITHING_SLOTS.TEMPLATE);
+      game.ui.cursorStack = { id: I.DIAMOND_PICKAXE, count: 1, dur: 123, ench: { unbreaking: 2 }, priorWork: 3 };
+      game.smithingSlotClick(SMITHING_SLOTS.BASE);
+      game.ui.cursorStack = { id: I.NETHERITE_INGOT, count: 2 }; game.smithingSlotClick(SMITHING_SLOTS.ADDITION);
+      assert(game.currentSmithingQuote().valid, 'korrekte slots skal give gyldigt preview');
+      const restored = new World(8131); restored.loadContainers(JSON.parse(JSON.stringify(w.serializeContainers())));
+      const savedContainer = restored.containers.get(key);
+      assert(savedContainer.kind === 'smithing' && savedContainer.slots[0].id === I.NETHERITE_UPGRADE &&
+        savedContainer.slots[1].ench.unbreaking === 2, 'smithing-slots og metadata skal overleve container-save');
+      assert(game.takeSmithingResult() && game.ui.cursorStack.id === I.NETHERITE_PICKAXE &&
+        game.ui.cursorStack.dur === 123 && game.ui.cursorStack.ench.unbreaking === 2 && p.xpTotal === 0,
+      'output skal være netherite med bevaret data og uden XP-kost');
+      assert(st.slots[0].count === 1 && !st.slots[1] && st.slots[2].count === 1,
+        'template, base og materiale skal forbruges én ad gangen');
+      st.slots[0] = { id: I.NETHERITE_UPGRADE, count: 1 };
+      st.slots[1] = { id: I.DIAMOND_PICKAXE, count: 1, dur: 100 };
+      st.slots[2] = { id: I.NETHERITE_INGOT, count: 1 };
+      game.ui.cursorStack = { id: B.STONE, count: 1 };
+      assert(!game.takeSmithingResult() && st.slots[0]?.id === I.NETHERITE_UPGRADE,
+        'optaget cursor skal blokere output uden at forbruge slots');
+    } finally { for (const k of keys) game[k] = saved[k]; }
+  });
+
+  test('Netherite: debris kræver diamond-tier og overlever eksplosioner', () => {
+    const keys = ['world', 'player', 'inventory', 'mobs', 'boats', 'ui', 'sfx', 'renderer', 'pendingTasks', 'elapsed'];
+    const saved = {}; for (const k of keys) saved[k] = game[k];
+    try {
+      const w = flatMobWorld(8132), p = new Player(w), inv = new Inventory('survival');
+      p.mode = 'survival'; p.teleport(20.5, 40.02, 20.5); inv.selected = 0;
+      game.world = w; game.player = p; game.inventory = inv; game.renderer = null;
+      game.mobs = { mobs: [] }; game.boats = []; game.pendingTasks = []; game.elapsed = 10;
+      game.ui = { toastMsg() {}, refreshHotbar() {} }; game.sfx = { explosion() {}, pickup() {}, breakBlock() {} };
+      inv.hotbar[0] = { id: I.IRON_PICKAXE, count: 1, dur: 100 };
+      assert(!game.breakInfo(BLOCKS[B.ANCIENT_DEBRIS]).canDrop, 'iron-hakke må ikke droppe ancient debris');
+      inv.hotbar[0] = { id: I.DIAMOND_PICKAXE, count: 1, dur: 100 };
+      const diamondTime = game.breakInfo(BLOCKS[B.ANCIENT_DEBRIS]).time;
+      assert(game.breakInfo(BLOCKS[B.ANCIENT_DEBRIS]).canDrop, 'diamond-hakke skal droppe debris');
+      inv.hotbar[0] = { id: I.NETHERITE_PICKAXE, count: 1, dur: 100 };
+      assert(game.breakInfo(BLOCKS[B.ANCIENT_DEBRIS]).time < diamondTime, 'netherite-hakke skal være hurtigere');
+      w.setBlockRaw(8, 40, 8, B.ANCIENT_DEBRIS); game.breakBlock({ x: 8, y: 40, z: 8 });
+      assert(w.getBlock(8, 40, 8) === 0 && inv.countItem(B.ANCIENT_DEBRIS) === 1 && BLOCKS[B.ANCIENT_DEBRIS].drop === B.ANCIENT_DEBRIS,
+        'korrekt hakke skal droppe debris-blokken selv');
+      w.setBlockRaw(5, 40, 5, B.ANCIENT_DEBRIS); w.setBlockRaw(6, 40, 5, B.STONE); w.setBlockRaw(5, 40, 6, B.NETHERITE_BLOCK);
+      game.explode(5, 40, 5, 2);
+      assert(w.getBlock(5, 40, 5) === B.ANCIENT_DEBRIS && w.getBlock(5, 40, 6) === B.NETHERITE_BLOCK &&
+        w.getBlock(6, 40, 5) === 0, 'debris/netherite skal overleve mens almindelig sten ødelægges');
     } finally { for (const k of keys) game[k] = saved[k]; }
   });
 
@@ -3241,7 +3403,7 @@ export function runTests(game) {
     const P = id => ({ id, count: 1 }), G = P(B.GLASS);
     const recipe = [G, G, G, G, P(I.EYE_OF_ENDER), G, G, P(I.GHAST_TEAR), G];
     assert(matchRecipe(recipe, 3)?.result === B.END_CRYSTAL, 'end-crystal-opskrift');
-    assert(RECIPES.length === 142, 'structure-opskriftstæller');
+    assert(RECIPES.length === 147, 'structure-opskriftstæller');
     // Gamle saves gemmer unlocked som indekser. Den nye opskrift skal derfor
     // ligge sidst, så v4/v5-saves ikke pludselig låser andre opskrifter op.
     assert(RECIPES[76]?.result === B.DIORITE && RECIPES[77]?.result === B.ANDESITE &&

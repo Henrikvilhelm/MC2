@@ -5,7 +5,9 @@
 import { Perlin, makeRNG, hash3 } from './noise.js';
 import { B, BLOCKS } from './blocks.js';
 import { CHUNK, WORLD_H, SEA_LEVEL } from './chunk.js';
-import { decorateStructures, decorateEndCrystals, getVillageCenter, getStrongholdCenter } from './structures.js';
+import {
+  decorateStructures, decorateEndCrystals, decorateNetherStructures, getVillageCenter, getStrongholdCenter,
+} from './structures.js';
 
 export class Generator {
   constructor(seed, dim = 'overworld') {
@@ -401,6 +403,27 @@ export class Generator {
     };
     netherVein(B.QUARTZ_ORE, 14, 5);
     netherVein(B.MAGMA_BLOCK, 8, 4);
+    const debrisCluster = (minY, maxY, size) => {
+      let x = Math.floor(rng() * CHUNK), z = Math.floor(rng() * CHUNK);
+      let y = minY + Math.floor(rng() * (maxY - minY + 1));
+      for (let i = 0; i < size; i++) {
+        if (x >= 0 && x < CHUNK && z >= 0 && z < CHUNK && y >= 1 && y < WORLD_H - 3 &&
+            chunk.get(x, y, z) === B.NETHERRACK) {
+          let exposed = false;
+          for (const [dx, dy, dz] of [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]]) {
+            const nx = x + dx, ny = y + dy, nz = z + dz;
+            if (nx < 0 || nx >= CHUNK || ny < 0 || ny >= WORLD_H || nz < 0 || nz >= CHUNK) continue;
+            if (chunk.get(nx, ny, nz) === 0) { exposed = true; break; }
+          }
+          if (!exposed) chunk.set(x, y, z, B.ANCIENT_DEBRIS);
+        }
+        x += Math.floor(rng() * 3) - 1;
+        y = Math.max(minY, Math.min(maxY, y + Math.floor(rng() * 3) - 1));
+        z += Math.floor(rng() * 3) - 1;
+      }
+    };
+    if (rng() < 0.55) debrisCluster(8, 24, 1 + Math.floor(rng() * 3));
+    if (rng() < 0.45) debrisCluster(8, 119, 1 + Math.floor(rng() * 2));
     // Nether wart vokser på eksponerede soul sand-blocks nær lava-niveau.
     for (let i = 0; i < 40; i++) {
       const x = Math.floor(rng() * CHUNK), z = Math.floor(rng() * CHUNK);
@@ -410,6 +433,7 @@ export class Generator {
         chunk.set(x, y + 1, z, B.NETHER_WART);
       }
     }
+    decorateNetherStructures(this, chunk);
   }
 
   // ================= END =================

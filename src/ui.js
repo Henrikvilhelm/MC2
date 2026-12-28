@@ -3,7 +3,7 @@
 import { BLOCKS, B, BIOME_BLOCK_IDS } from './blocks.js';
 import { drawBlockIcon } from './textures.js';
 import { HOTBAR_SIZE, STORAGE_SIZE, MAX_STACK } from './inventory.js';
-import { getItemDef, drawItemIcon, I, ITEMS, toolMaxDur, ARMOR_ITEM_IDS, SPLASH_POTION_ITEMS, BOAT_ITEMS } from './items.js';
+import { getItemDef, drawItemIcon, I, ITEMS, toolMaxDur, ARMOR_ITEM_IDS, SPLASH_POTION_ITEMS, BOAT_ITEMS, NETHERITE_GEAR_IDS } from './items.js';
 import { COOK_TIME, RECIPES } from './recipes.js';
 import { EFFECT_DEFS } from './effects.js';
 import { BREW_TIME, BREWING_SLOTS } from './brewing.js';
@@ -34,7 +34,7 @@ const HUNGER_PX = [
 // Splash-tekster til hovedmenuen (som Minecrafts gule roterede tekst)
 const SPLASHES = [
   'Nu med TNT!', '100% procedurel!', 'Ingen build-step!', 'WebGL2 power!',
-  'Også med redstone!', 'Free look!', '136 tests bestået!', 'Nu med Vibrant Visuals!', 'Nu med landbrug!', 'Nu med brygning!', 'Nu med pistons!', 'Nu med strongholds!',
+  'Også med redstone!', 'Free look!', '140 tests bestået!', 'Nu med Vibrant Visuals!', 'Nu med landbrug!', 'Nu med brygning!', 'Nu med pistons!', 'Nu med strongholds!',
   'Nu med enchanting!', 'Ambolten virker!', 'Blokken er større!', 'Husk at spise!', 'Nether venter!', 'Crafting since 2025!',
   'Armen er 3D!', 'Lavet fra bunden!', 'Ingen eksterne assets!',
 ];
@@ -107,6 +107,10 @@ const CREATIVE_TABS = [
     ],
   },
   { name: 'Transport', icon: I.OAK_BOAT, ids: [...BOAT_ITEMS] },
+  { name: 'Netherite', icon: I.NETHERITE_INGOT, ids: [
+    B.ANCIENT_DEBRIS, I.NETHERITE_SCRAP, I.NETHERITE_INGOT, B.NETHERITE_BLOCK,
+    B.SMITHING_TABLE, I.NETHERITE_UPGRADE, ...NETHERITE_GEAR_IDS,
+  ] },
 ];
 
 export class UI {
@@ -1202,6 +1206,49 @@ export class UI {
     status.textContent = quote.valid ? `Cost: ${quote.cost} levels · Level: ${game.player.xpLevel}` : quote.reason;
     body.appendChild(status);
     this.buildPlayerInv(body, () => this.buildAnvil());
+    this.updateCursorEl();
+  }
+
+  openSmithing() {
+    this.cursorEl.style.display = 'none';
+    this.buildSmithing();
+    document.getElementById('anvil').classList.remove('hidden');
+    this.showHud(false);
+  }
+
+  closeSmithing() {
+    this.cursorEl.style.display = 'none';
+    document.getElementById('anvil').classList.add('hidden');
+    this.showHud(true);
+    this.refreshHotbar();
+  }
+
+  buildSmithing() {
+    const game = this.game, st = game.smithingState(), quote = game.currentSmithingQuote();
+    const body = document.getElementById('anvil-body');
+    if (!st || !body) return;
+    body.innerHTML = '';
+    const row = document.createElement('div');
+    row.className = 'craft-row';
+    for (const [index, label] of [[0, 'Template'], [1, 'Diamond gear'], [2, 'Netherite ingot']]) {
+      const wrap = document.createElement('div');
+      const lbl = document.createElement('div');
+      lbl.className = 'inv-label'; lbl.textContent = label;
+      wrap.appendChild(lbl);
+      wrap.appendChild(this.makeSlotEl(st.slots[index], () => game.smithingSlotClick(index)));
+      row.appendChild(wrap);
+    }
+    const arrow = document.createElement('div');
+    arrow.className = 'craft-arrow'; arrow.textContent = '→'; row.appendChild(arrow);
+    const out = this.makeSlotEl(quote.result, () => game.smithingSlotClick(3));
+    if (quote.valid) out.style.borderColor = '#7ddf64';
+    row.appendChild(out);
+    body.appendChild(row);
+    const status = document.createElement('div');
+    status.className = 'anvil-status';
+    status.textContent = quote.valid ? 'No XP cost · durability and enchantments preserved' : quote.reason;
+    body.appendChild(status);
+    this.buildPlayerInv(body, () => this.buildSmithing());
     this.updateCursorEl();
   }
 
