@@ -4,6 +4,9 @@ import { vec3 } from './math.js';
 import { BLOCKS, B, isSolid } from './blocks.js';
 import { WORLD_H, CHUNK } from './chunk.js';
 import { I } from './items.js';
+import {
+  createEffect, EFFECT_DEFS, speedMultiplier, serializeEffects, deserializeEffects,
+} from './effects.js';
 
 export function mobDropCount(drop, rng = Math.random) {
   if (!drop) return 0;
@@ -347,6 +350,7 @@ export class Mob {
     this.scale = 1;           // bruges af slime-unger og babyer
     this.loveTimer = 0;       // avl: kærlighedstilstand efter fodring
     this.breedCd = 0;         // avl: cooldown efter parring
+    this.effects = new Map();
     this.isBaby = false;      // avl: baby der vokser
     this.growthTimer = 0;     // avl: baby-vækst (120s til voksen)
     this.profession = type === 'villager' ? 'farmer' : null;
@@ -360,6 +364,42 @@ export class Mob {
       min: [this.pos[0] - w, this.pos[1], this.pos[2] - w],
       max: [this.pos[0] + w, this.pos[1] + h, this.pos[2] + w],
     };
+  }
+
+  applyEffect(type, duration, amplifier = 0) {
+    const effect = createEffect(type, duration, amplifier);
+    if (!effect) return null;
+    const existing = this.effects.get(type);
+    if (existing && existing.time > 0 && existing.amplifier > effect.amplifier) return existing;
+    this.effects.set(type, effect);
+    return effect;
+  }
+
+  hasEffect(type) { return this.effects.has(type) && this.effects.get(type).time > 0; }
+
+  moveSpeed() {
+    return this.def.speed * speedMultiplier(this.effects.get('speed'));
+  }
+
+  tickEffects(dt) {
+    for (const [type, effect] of this.effects) {
+      effect.time -= dt;
+      if (effect.time <= 0) {
+        this.effects.delete(type);
+        continue;
+      }
+      const def = EFFECT_DEFS[type];
+      if (!def || !def.interval) continue;
+      effect.timer = (effect.timer || 0) + dt;
+      const interval = def.interval / (effect.amplifier + 1);
+      if (effect.timer < interval) continue;
+      effect.timer -= interval;
+      if (type === 'poison' && this.health > def.minHealth) {
+        this.health = Math.max(def.minHealth, this.health - def.damage);
+      } else if (type === 'regeneration') {
+        this.health = Math.min(this.def.health * this.scale, this.health + def.heal);
+      }
+    }
   }
 
   moveAxis(world, dt, axis) {
@@ -401,6 +441,8 @@ export class Mob {
 
   update(dt, game) {
     const world = game.world, player = game.player;
+    this.tickEffects(dt);
+    const baseSpeed = this.moveSpeed();
     const day = game.sky ? game.sky.day : 1;
     if (this.hurtTime > 0) this.hurtTime -= dt;
     if (this.attackCd > 0) this.attackCd -= dt;
@@ -432,8 +474,8 @@ export class Mob {
         if (partner) {
           const dx = partner.pos[0] - this.pos[0], dz = partner.pos[2] - this.pos[2];
           if (bestD > 0.01) this.yaw = Math.atan2(dx, -dz);
-          this.vel[0] = Math.sin(this.yaw) * this.def.speed;
-          this.vel[2] = -Math.cos(this.yaw) * this.def.speed;
+          this.vel[0] = Math.sin(this.yaw) * baseSpeed;
+          this.vel[2] = -Math.cos(this.yaw) * baseSpeed;
           if (bestD < 1.6 && this.breedCd <= 0 && partner.breedCd <= 0) {
             const baby = new Mob(this.type,
               (this.pos[0] + partner.pos[0]) / 2, this.pos[1] + 0.1, (this.pos[2] + partner.pos[2]) / 2);
@@ -450,7 +492,7 @@ export class Mob {
           // Ingen partner i nærheden: vandr roligt mens kærligheden varer
           this.wanderTimer -= dt;
           if (this.wanderTimer <= 0) { this.wanderTimer = 2 + Math.random() * 3; this.yaw = Math.random() * Math.PI * 2; this.idle = Math.random() < 0.3; }
-          const speed = this.idle ? 0 : this.def.speed * 0.6;
+          const speed = this.idle ? 0 : baseSpeed * 0.6;
           this.vel[0] = Math.sin(this.yaw) * speed;
           this.vel[2] = -Math.cos(this.yaw) * speed;
         }
@@ -460,7 +502,7 @@ export class Mob {
         const dx = this.pos[0] - player.pos[0], dz = this.pos[2] - player.pos[2];
         const dist = Math.hypot(dx, dz);
         if (dist > 0.01) this.yaw = Math.atan2(dx, -dz);
-        const speed = this.def.speed * 1.9;
+        const speed = baseSpeed * 1.9;
         this.vel[0] = Math.sin(this.yaw) * speed;
         this.vel[2] = -Math.cos(this.yaw) * speed;
       } else {
@@ -475,7 +517,7 @@ export class Mob {
       const ahead = world.getBlock(
         Math.floor(this.pos[0] + fx * 0.9), Math.floor(this.pos[1] + 0.2), Math.floor(this.pos[2] + fz * 0.9));
       if (ahead === B.WATER) this.yaw += Math.PI * (0.5 + Math.random() * 0.5);
-      const speed = this.idle ? 0 : this.def.speed;
+      const speed = this.idle ? 0 : baseSpeed;
       this.vel[0] = Math.sin(this.yaw) * speed;
       this.vel[2] = -Math.cos(this.yaw) * speed;
       }
@@ -485,7 +527,7 @@ export class Mob {
       const dist = Math.hypot(dx, dz);
       if (dist < 20 && dist > 0.01) {
         this.yaw = Math.atan2(dx, -dz);
-        const speed = dist < 3.5 ? this.def.speed * 0.35 : this.def.speed;
+        const speed = dist < 3.5 ? baseSpeed * 0.35 : baseSpeed;
         this.vel[0] = Math.sin(this.yaw) * speed;
         this.vel[2] = -Math.cos(this.yaw) * speed;
         if (dist < 3.2 && Math.abs(player.pos[1] - this.pos[1]) < 2.5) {
@@ -504,8 +546,8 @@ export class Mob {
       } else {
         this.wanderTimer -= dt;
         if (this.wanderTimer <= 0) { this.wanderTimer = 3 + Math.random() * 3; this.yaw = Math.random() * Math.PI * 2; }
-        this.vel[0] = Math.sin(this.yaw) * this.def.speed * 0.3;
-        this.vel[2] = -Math.cos(this.yaw) * this.def.speed * 0.3;
+        this.vel[0] = Math.sin(this.yaw) * baseSpeed * 0.3;
+        this.vel[2] = -Math.cos(this.yaw) * baseSpeed * 0.3;
         this.fuseTimer = Math.max(0, this.fuseTimer - dt);
       }
     } else if (this.type === 'spider') {
@@ -516,8 +558,8 @@ export class Mob {
       const hostile = this.hostileTimer > 0 || day < 0.35;
       if (hostile && dist < 22 && dist > 0.01) {
         this.yaw = Math.atan2(dx, -dz);
-        this.vel[0] = Math.sin(this.yaw) * this.def.speed;
-        this.vel[2] = -Math.cos(this.yaw) * this.def.speed;
+        this.vel[0] = Math.sin(this.yaw) * baseSpeed;
+        this.vel[2] = -Math.cos(this.yaw) * baseSpeed;
         if (dist < 1.9 && this.attackCd <= 0 && Math.abs(player.pos[1] - this.pos[1]) < 2) {
           this.attackCd = 1.0;
           player.damage(2, 'spider');
@@ -525,7 +567,7 @@ export class Mob {
       } else {
         this.wanderTimer -= dt;
         if (this.wanderTimer <= 0) { this.wanderTimer = 2 + Math.random() * 3; this.yaw = Math.random() * Math.PI * 2; this.idle = Math.random() < 0.4; }
-        const speed = this.idle ? 0 : this.def.speed * 0.4;
+        const speed = this.idle ? 0 : baseSpeed * 0.4;
         this.vel[0] = Math.sin(this.yaw) * speed;
         this.vel[2] = -Math.cos(this.yaw) * speed;
       }
@@ -546,8 +588,8 @@ export class Mob {
           const td = Math.hypot(tx, tz);
           if (td > 0.01) {
             this.yaw = Math.atan2(tx, -tz);
-            this.vel[0] = Math.sin(this.yaw) * this.def.speed;
-            this.vel[2] = -Math.cos(this.yaw) * this.def.speed;
+            this.vel[0] = Math.sin(this.yaw) * baseSpeed;
+            this.vel[2] = -Math.cos(this.yaw) * baseSpeed;
             if (td < 1.7 && this.attackCd <= 0) {
               this.attackCd = 1.2;
               target.damage(4, game, [tx / td, 0, tz / td]);
@@ -555,13 +597,13 @@ export class Mob {
           }
         } else if (dist > 4 && dist < 30 && dist > 0.01) {
           this.yaw = Math.atan2(dx, -dz);
-          this.vel[0] = Math.sin(this.yaw) * this.def.speed;
-          this.vel[2] = -Math.cos(this.yaw) * this.def.speed;
+          this.vel[0] = Math.sin(this.yaw) * baseSpeed;
+          this.vel[2] = -Math.cos(this.yaw) * baseSpeed;
         } else { this.vel[0] = 0; this.vel[2] = 0; }
       } else if (this.hostileTimer > 0 && dist < 20 && dist > 0.01) {
         this.yaw = Math.atan2(dx, -dz);
-        this.vel[0] = Math.sin(this.yaw) * this.def.speed;
-        this.vel[2] = -Math.cos(this.yaw) * this.def.speed;
+        this.vel[0] = Math.sin(this.yaw) * baseSpeed;
+        this.vel[2] = -Math.cos(this.yaw) * baseSpeed;
         if (dist < 1.7 && this.attackCd <= 0 && Math.abs(player.pos[1] - this.pos[1]) < 2) {
           this.attackCd = 1.2;
           player.damage(3, 'wolf');
@@ -569,7 +611,7 @@ export class Mob {
       } else {
         this.wanderTimer -= dt;
         if (this.wanderTimer <= 0) { this.wanderTimer = 2 + Math.random() * 4; this.yaw = Math.random() * Math.PI * 2; this.idle = Math.random() < 0.4; }
-        const speed = this.idle ? 0 : this.def.speed * 0.4;
+        const speed = this.idle ? 0 : baseSpeed * 0.4;
         this.vel[0] = Math.sin(this.yaw) * speed;
         this.vel[2] = -Math.cos(this.yaw) * speed;
       }
@@ -581,8 +623,8 @@ export class Mob {
         this.yaw = Math.random() * Math.PI * 2;
         this.flyTargetY = this.pos[1] + (Math.random() - 0.5) * 3;
       }
-      this.vel[0] = Math.sin(this.yaw) * this.def.speed;
-      this.vel[2] = -Math.cos(this.yaw) * this.def.speed;
+      this.vel[0] = Math.sin(this.yaw) * baseSpeed;
+      this.vel[2] = -Math.cos(this.yaw) * baseSpeed;
       const dy = (this.flyTargetY ?? this.pos[1]) - this.pos[1];
       this.vel[1] = Math.max(-2, Math.min(2, dy * 2));
     } else if (this.def.passive) {
@@ -601,8 +643,8 @@ export class Mob {
       const dist = Math.hypot(dx, dz);
       if (this.hostileTimer > 0 && dist < 24 && dist > 0.01) {
         this.yaw = Math.atan2(dx, -dz);
-        this.vel[0] = Math.sin(this.yaw) * this.def.speed;
-        this.vel[2] = -Math.cos(this.yaw) * this.def.speed;
+        this.vel[0] = Math.sin(this.yaw) * baseSpeed;
+        this.vel[2] = -Math.cos(this.yaw) * baseSpeed;
         if (dist < 1.8 && this.attackCd <= 0 && Math.abs(player.pos[1] - this.pos[1]) < 3) {
           this.attackCd = 1.5;
           player.damage(4, 'enderman');
@@ -614,7 +656,7 @@ export class Mob {
           this.yaw = Math.random() * Math.PI * 2;
           this.idle = Math.random() < 0.4;
         }
-        const speed = this.idle ? 0 : this.def.speed * 0.4;
+        const speed = this.idle ? 0 : baseSpeed * 0.4;
         this.vel[0] = Math.sin(this.yaw) * speed;
         this.vel[2] = -Math.cos(this.yaw) * speed;
       }
@@ -625,8 +667,8 @@ export class Mob {
       this.hopTimer = (this.hopTimer || 0) - dt;
       if (dist < 28 && dist > 0.01) {
         this.yaw = Math.atan2(dx, -dz);
-        this.vel[0] = Math.sin(this.yaw) * this.def.speed;
-        this.vel[2] = -Math.cos(this.yaw) * this.def.speed;
+        this.vel[0] = Math.sin(this.yaw) * baseSpeed;
+        this.vel[2] = -Math.cos(this.yaw) * baseSpeed;
         if (this.onGround && this.hopTimer <= 0) {
           this.hopTimer = 0.7 + Math.random() * 0.5;
           this.vel[1] = 7.5;
@@ -661,11 +703,11 @@ export class Mob {
       if (dist < 16 && dist > 0.01 && day < 0.6) {
         this.yaw = Math.atan2(dx, -dz);
         if (dist < 5) {
-          this.vel[0] = -Math.sin(this.yaw) * this.def.speed * 0.6;
-          this.vel[2] = Math.cos(this.yaw) * this.def.speed * 0.6;
+          this.vel[0] = -Math.sin(this.yaw) * baseSpeed * 0.6;
+          this.vel[2] = Math.cos(this.yaw) * baseSpeed * 0.6;
         } else if (dist > 10) {
-          this.vel[0] = Math.sin(this.yaw) * this.def.speed;
-          this.vel[2] = -Math.cos(this.yaw) * this.def.speed;
+          this.vel[0] = Math.sin(this.yaw) * baseSpeed;
+          this.vel[2] = -Math.cos(this.yaw) * baseSpeed;
         } else { this.vel[0] = 0; this.vel[2] = 0; }
         // Skyd pil kun med frit sigte
         if (this.shootTimer <= 0 && game.spawnProjectile) {
@@ -682,8 +724,8 @@ export class Mob {
       } else {
         this.wanderTimer -= dt;
         if (this.wanderTimer <= 0) { this.wanderTimer = 3 + Math.random() * 3; this.yaw = Math.random() * Math.PI * 2; }
-        this.vel[0] = Math.sin(this.yaw) * this.def.speed * 0.35;
-        this.vel[2] = -Math.cos(this.yaw) * this.def.speed * 0.35;
+        this.vel[0] = Math.sin(this.yaw) * baseSpeed * 0.35;
+        this.vel[2] = -Math.cos(this.yaw) * baseSpeed * 0.35;
       }
     } else if (this.type === 'blaze') {
       // Blaze: svæver, holder afstand og skyder salvoer på 3 små ildkugler
@@ -696,8 +738,8 @@ export class Mob {
         this.yaw = Math.atan2(dx, -dz);
         const targetY = player.pos[1] + 1.2 + Math.sin(game.elapsed * 2 + this.id) * 0.4;
         this.vel[1] = Math.max(-3, Math.min(3, (targetY - this.pos[1]) * 2));
-        if (dist < 5) { this.vel[0] = -Math.sin(this.yaw) * this.def.speed; this.vel[2] = Math.cos(this.yaw) * this.def.speed; }
-        else if (dist > 9) { this.vel[0] = Math.sin(this.yaw) * this.def.speed; this.vel[2] = -Math.cos(this.yaw) * this.def.speed; }
+        if (dist < 5) { this.vel[0] = -Math.sin(this.yaw) * baseSpeed; this.vel[2] = Math.cos(this.yaw) * baseSpeed; }
+        else if (dist > 9) { this.vel[0] = Math.sin(this.yaw) * baseSpeed; this.vel[2] = -Math.cos(this.yaw) * baseSpeed; }
         else { this.vel[0] = 0; this.vel[2] = 0; }
         if (this.burstCount > 0 && this.burstTimer <= 0 && game.spawnProjectile) {
           this.burstCount--;
@@ -725,8 +767,8 @@ export class Mob {
           this.yaw = Math.random() * Math.PI * 2;
           this.flyTargetY = this.pos[1] + (Math.random() - 0.5) * 2;
         }
-        this.vel[0] = Math.sin(this.yaw) * this.def.speed * 0.4;
-        this.vel[2] = -Math.cos(this.yaw) * this.def.speed * 0.4;
+        this.vel[0] = Math.sin(this.yaw) * baseSpeed * 0.4;
+        this.vel[2] = -Math.cos(this.yaw) * baseSpeed * 0.4;
         const dy = (this.flyTargetY ?? this.pos[1]) - this.pos[1];
         this.vel[1] = Math.max(-2, Math.min(2, dy * 2));
       }
@@ -739,8 +781,8 @@ export class Mob {
         this.yaw = Math.atan2(dx, -dz);
         const targetY = player.pos[1] + 3.5 + Math.sin(game.elapsed * 0.8 + this.id) * 0.8;
         this.vel[1] = Math.max(-2, Math.min(2, (targetY - this.pos[1]) * 1.5));
-        if (dist < 10) { this.vel[0] = -Math.sin(this.yaw) * this.def.speed; this.vel[2] = Math.cos(this.yaw) * this.def.speed; }
-        else if (dist > 16) { this.vel[0] = Math.sin(this.yaw) * this.def.speed * 0.7; this.vel[2] = -Math.cos(this.yaw) * this.def.speed * 0.7; }
+        if (dist < 10) { this.vel[0] = -Math.sin(this.yaw) * baseSpeed; this.vel[2] = Math.cos(this.yaw) * baseSpeed; }
+        else if (dist > 16) { this.vel[0] = Math.sin(this.yaw) * baseSpeed * 0.7; this.vel[2] = -Math.cos(this.yaw) * baseSpeed * 0.7; }
         else { this.vel[0] = 0; this.vel[2] = 0; }
         if (this.shootTimer <= 0 && game.spawnProjectile) {
           const eye = [this.pos[0], this.pos[1] + 1.2, this.pos[2]];
@@ -758,8 +800,8 @@ export class Mob {
           this.yaw = Math.random() * Math.PI * 2;
           this.flyTargetY = this.pos[1] + (Math.random() - 0.5) * 3;
         }
-        this.vel[0] = Math.sin(this.yaw) * this.def.speed * 0.4;
-        this.vel[2] = -Math.cos(this.yaw) * this.def.speed * 0.4;
+        this.vel[0] = Math.sin(this.yaw) * baseSpeed * 0.4;
+        this.vel[2] = -Math.cos(this.yaw) * baseSpeed * 0.4;
         const dy = (this.flyTargetY ?? this.pos[1]) - this.pos[1];
         this.vel[1] = Math.max(-2, Math.min(2, dy * 2));
       }
@@ -770,8 +812,8 @@ export class Mob {
       const dist = Math.hypot(dx, dz);
       if (this.hostileTimer > 0 && dist < 24 && dist > 0.01) {
         this.yaw = Math.atan2(dx, -dz);
-        this.vel[0] = Math.sin(this.yaw) * this.def.speed;
-        this.vel[2] = -Math.cos(this.yaw) * this.def.speed;
+        this.vel[0] = Math.sin(this.yaw) * baseSpeed;
+        this.vel[2] = -Math.cos(this.yaw) * baseSpeed;
         if (dist < 1.7 && this.attackCd <= 0 && Math.abs(player.pos[1] - this.pos[1]) < 2.2) {
           this.attackCd = 1.0;
           player.damage(3, 'zombified_piglin');
@@ -779,7 +821,7 @@ export class Mob {
       } else {
         this.wanderTimer -= dt;
         if (this.wanderTimer <= 0) { this.wanderTimer = 3 + Math.random() * 4; this.yaw = Math.random() * Math.PI * 2; this.idle = Math.random() < 0.4; }
-        const speed = this.idle ? 0 : this.def.speed * 0.35;
+        const speed = this.idle ? 0 : baseSpeed * 0.35;
         this.vel[0] = Math.sin(this.yaw) * speed;
         this.vel[2] = -Math.cos(this.yaw) * speed;
       }
@@ -796,17 +838,17 @@ export class Mob {
         const ty = player.pos[1] + 8;
         const ddx = tx - this.pos[0], ddy = ty - this.pos[1], ddz = tz - this.pos[2];
         const dl = Math.hypot(ddx, ddy, ddz) || 1;
-        this.vel[0] = ddx / dl * this.def.speed;
-        this.vel[1] = ddy / dl * this.def.speed;
-        this.vel[2] = ddz / dl * this.def.speed;
+        this.vel[0] = ddx / dl * baseSpeed;
+        this.vel[1] = ddy / dl * baseSpeed;
+        this.vel[2] = ddz / dl * baseSpeed;
         this.yaw = Math.atan2(this.vel[0], -this.vel[2]);
         if (this.swoopTimer <= 0 && dist < 30) { this.swoopState = 'dive'; this.swoopTimer = 2.5; }
       } else if (this.swoopState === 'dive') {
         const ddx = player.pos[0] - this.pos[0], ddy = (player.pos[1] + 1) - this.pos[1], ddz = player.pos[2] - this.pos[2];
         const dl = Math.hypot(ddx, ddy, ddz) || 1;
-        this.vel[0] = ddx / dl * this.def.speed * 1.6;
-        this.vel[1] = ddy / dl * this.def.speed * 1.6;
-        this.vel[2] = ddz / dl * this.def.speed * 1.6;
+        this.vel[0] = ddx / dl * baseSpeed * 1.6;
+        this.vel[1] = ddy / dl * baseSpeed * 1.6;
+        this.vel[2] = ddz / dl * baseSpeed * 1.6;
         this.yaw = Math.atan2(this.vel[0], -this.vel[2]);
         if (dist < 3.5 && this.attackCd <= 0 && Math.abs(player.pos[1] + 1 - this.pos[1]) < 3) {
           this.attackCd = 1.5;
@@ -836,7 +878,7 @@ export class Mob {
       const dist = Math.hypot(dx, dz);
       if (dist < 24 && dist > 0.01 && day < 0.6) {
         this.yaw = Math.atan2(dx, -dz);
-        const speed = dist < 12 ? this.def.speed * 1.2 : this.def.speed;
+        const speed = dist < 12 ? baseSpeed * 1.2 : baseSpeed;
         this.vel[0] = Math.sin(this.yaw) * speed;
         this.vel[2] = -Math.cos(this.yaw) * speed;
         if (dist < 1.6 && this.attackCd <= 0 && Math.abs(player.pos[1] - this.pos[1]) < 2.2) {
@@ -852,8 +894,8 @@ export class Mob {
           this.wanderTimer = 3 + Math.random() * 3;
           this.yaw = Math.random() * Math.PI * 2;
         }
-        this.vel[0] = Math.sin(this.yaw) * this.def.speed * 0.35;
-        this.vel[2] = -Math.cos(this.yaw) * this.def.speed * 0.35;
+        this.vel[0] = Math.sin(this.yaw) * baseSpeed * 0.35;
+        this.vel[2] = -Math.cos(this.yaw) * baseSpeed * 0.35;
       }
     }
 
@@ -937,8 +979,9 @@ export class Mob {
     return false;
   }
 
-  damage(amount, game, knockDir) {
+  damage(amount, game, knockDir, cause = '') {
     if (this.dead) return;
+    if (this.hasEffect('fire_resistance') && ['fire', 'lava', 'fireball', 'small_fireball'].includes(cause)) return;
     this.health -= amount;
     this.hurtTime = 0.35;
     if (game.sfx && game.sfx.mobSound) game.sfx.mobSound('hurt', this.type);
@@ -984,6 +1027,7 @@ export class Mob {
 export function serializeMob(m) {
   return {
     type: m.type, pos: [m.pos[0], m.pos[1], m.pos[2]], health: m.health,
+    ...(m.effects?.size ? { effects: serializeEffects(m.effects) } : {}),
     ...(m.profession ? { profession: m.profession } : {}),
     ...(Number.isFinite(m.tradeIndex) ? { tradeIndex: m.tradeIndex } : {}),
   };
@@ -993,6 +1037,7 @@ export function deserializeMob(o) {
   if (!o || !MOB_TYPES[o.type]) return null;
   const m = new Mob(o.type, o.pos[0], o.pos[1], o.pos[2]);
   m.health = o.health ?? m.def.health;
+  if (o.effects) m.effects = deserializeEffects(o.effects);
   if (typeof o.profession === 'string') m.profession = o.profession;
   if (Number.isFinite(o.tradeIndex)) m.tradeIndex = Math.max(0, Math.floor(o.tradeIndex));
   return m;

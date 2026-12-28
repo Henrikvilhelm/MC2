@@ -1,7 +1,7 @@
 // brewing.js — ren brewing stand-logik uden DOM/WebGL.
 
 import { B } from './blocks.js';
-import { I } from './items.js';
+import { I, SPLASH_POTION_BY_BASE } from './items.js';
 
 export const BREW_TIME = 20; // sekunder pr. operation (400 game ticks i vanilla)
 export const BREWING_FUEL_BATCHES = 20;
@@ -23,6 +23,20 @@ const RECIPES = [
   { ingredient: I.GLOWSTONE_DUST, from: I.POTION_POISON, to: I.POTION_POISON_ENHANCED },
   { ingredient: I.GLOWSTONE_DUST, from: I.POTION_REGENERATION, to: I.POTION_REGENERATION_ENHANCED },
 ];
+
+for (const [from, to] of Object.entries(SPLASH_POTION_BY_BASE)) {
+  RECIPES.push({ ingredient: I.GUNPOWDER, from: Number(from), to });
+}
+for (const [ingredient, from, to] of [
+  [I.REDSTONE_DUST, I.SPLASH_POTION_SWIFTNESS, I.SPLASH_POTION_SWIFTNESS_EXTENDED],
+  [I.REDSTONE_DUST, I.SPLASH_POTION_FIRE_RESISTANCE, I.SPLASH_POTION_FIRE_RESISTANCE_EXTENDED],
+  [I.REDSTONE_DUST, I.SPLASH_POTION_POISON, I.SPLASH_POTION_POISON_EXTENDED],
+  [I.REDSTONE_DUST, I.SPLASH_POTION_REGENERATION, I.SPLASH_POTION_REGENERATION_EXTENDED],
+  [I.GLOWSTONE_DUST, I.SPLASH_POTION_HEALING, I.SPLASH_POTION_HEALING_ENHANCED],
+  [I.GLOWSTONE_DUST, I.SPLASH_POTION_SWIFTNESS, I.SPLASH_POTION_SWIFTNESS_ENHANCED],
+  [I.GLOWSTONE_DUST, I.SPLASH_POTION_POISON, I.SPLASH_POTION_POISON_ENHANCED],
+  [I.GLOWSTONE_DUST, I.SPLASH_POTION_REGENERATION, I.SPLASH_POTION_REGENERATION_ENHANCED],
+]) RECIPES.push({ ingredient, from, to });
 
 export function brewedPotion(ingredientId, bottleId) {
   const recipe = RECIPES.find(r => r.ingredient === ingredientId && r.from === bottleId);

@@ -3,7 +3,7 @@
 import { BLOCKS, B, BIOME_BLOCK_IDS } from './blocks.js';
 import { drawBlockIcon } from './textures.js';
 import { HOTBAR_SIZE, STORAGE_SIZE, MAX_STACK } from './inventory.js';
-import { getItemDef, drawItemIcon, I, ITEMS, toolMaxDur, ARMOR_ITEM_IDS } from './items.js';
+import { getItemDef, drawItemIcon, I, ITEMS, toolMaxDur, ARMOR_ITEM_IDS, SPLASH_POTION_ITEMS } from './items.js';
 import { COOK_TIME, RECIPES } from './recipes.js';
 import { EFFECT_DEFS } from './effects.js';
 import { BREW_TIME, BREWING_SLOTS } from './brewing.js';
@@ -34,7 +34,7 @@ const HUNGER_PX = [
 // Splash-tekster til hovedmenuen (som Minecrafts gule roterede tekst)
 const SPLASHES = [
   'Nu med TNT!', '100% procedurel!', 'Ingen build-step!', 'WebGL2 power!',
-  'Også med redstone!', 'Free look!', '118 tests bestået!', 'Nu med Vibrant Visuals!', 'Nu med landbrug!', 'Nu med brygning!', 'Nu med pistons!', 'Nu med strongholds!',
+  'Også med redstone!', 'Free look!', '122 tests bestået!', 'Nu med Vibrant Visuals!', 'Nu med landbrug!', 'Nu med brygning!', 'Nu med pistons!', 'Nu med strongholds!',
   'Nu med enchanting!', 'Ambolten virker!', 'Blokken er større!', 'Husk at spise!', 'Nether venter!', 'Crafting since 2025!',
   'Armen er 3D!', 'Lavet fra bunden!', 'Ingen eksterne assets!',
 ];
@@ -81,6 +81,7 @@ const CREATIVE_TABS = [
       I.POTION_SWIFTNESS, I.POTION_FIRE_RESISTANCE, I.POTION_POISON, I.POTION_REGENERATION,
       I.POTION_SWIFTNESS_EXTENDED, I.POTION_FIRE_RESISTANCE_EXTENDED, I.POTION_POISON_EXTENDED, I.POTION_REGENERATION_EXTENDED,
       I.POTION_HEALING_ENHANCED, I.POTION_SWIFTNESS_ENHANCED, I.POTION_POISON_ENHANCED, I.POTION_REGENERATION_ENHANCED,
+      ...SPLASH_POTION_ITEMS,
       I.SUGAR, I.MELON_SLICE, I.GLISTERING_MELON, I.SPIDER_EYE,
     ],
   },

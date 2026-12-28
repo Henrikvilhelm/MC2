@@ -1,6 +1,8 @@
 // save.js — gem/load af verden(er) + spiller i localStorage.
 // Format v5 udvides bagudkompatibelt med bl.a. containere, mobs, opskrifter og vejr.
 
+import { serializeEffects } from './effects.js';
+
 const KEY = 'mc2-save-v2';
 
 // Fælles stack-format til transient UI-data (cursor og crafting-grids).
@@ -53,6 +55,7 @@ export function saveGame(game) {
           type: m.type,
           pos: [m.pos[0], m.pos[1], m.pos[2]],
           health: m.health,
+          ...(m.effects?.size ? { effects: serializeEffects(m.effects) } : {}),
           ...(m.profession ? { profession: m.profession } : {}),
           ...(Number.isFinite(m.tradeIndex) ? { tradeIndex: m.tradeIndex } : {}),
         }));

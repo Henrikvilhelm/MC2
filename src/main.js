@@ -26,6 +26,7 @@ import {
   tickFarmlandMoisture, farmlandTrampleChance, sugarCaneBaseY, sugarCaneHeight, sugarCaneHasWater,
 } from './farming.js';
 import { isCopperBlock, waxCopperBlock, scrapeCopperBlock, tickCopperOxidation } from './copper.js';
+import { scaledSplashEffect, distanceToAABB, isUndeadMob } from './splash.js';
 import {
   tickBrewing, isBrewingIngredient, isBrewingFuel, isBrewingBottle,
   BREW_TIME, BREWING_SLOTS,
@@ -107,8 +108,9 @@ class Game {
     this.unlockTimer = 0;
     this.furnaceOpen = null;      // posKey på åben ovn (state 'furnace')
     this.chestOpen = null;        // posKey på åben kiste (state 'chest')
-    this.projectiles = [];        // pile/ildkugler i flugt
+    this.projectiles = [];        // pile/ildkugler/splash potions i flugt
     this.bowCooldown = 0;
+    this.splashCooldown = 0;
     this.eatCooldown = 0;
     this.furnaceUiTimer = 0;
     this.brewingUiTimer = 0;
@@ -202,6 +204,7 @@ class Game {
     this.pendingContainers = (save && save.containers) || null;
     this.pendingRedstoneStates = (save && save.redstoneStates) || null;
     this.projectiles = [];
+    this.splashCooldown = 0;
     this.dim = (save && save.dim) || 'overworld';
     this.dimPositions = (save && save.dimPositions) || {};
     this.world = this.getOrCreateWorld(this.dim);
@@ -949,7 +952,7 @@ class Game {
         const md = Math.hypot(m.pos[0] - x, m.pos[1] - y, m.pos[2] - z);
         if (md < R * 1.6) {
           if (playerCredit) m.lastPlayerHitTime = this.elapsed;
-          m.damage(20 * (1 - md / (R * 1.6)), this, [0, 1, 0]);
+          m.damage(20 * (1 - md / (R * 1.6)), this, [0, 1, 0], cause);
         }
       }
     }
@@ -1235,6 +1238,22 @@ class Game {
     return true;
   }
 
+  throwSplashPotion(held, heldDef) {
+    if (!held || !heldDef.splashPotion || this.splashCooldown > 0) return false;
+    this.inventory.consumeSelected();
+    const eye = this.player.getEye(), dir = this.player.getLookDir();
+    const from = [eye[0] + dir[0] * 0.5, eye[1] + dir[1] * 0.5 - 0.1, eye[2] + dir[2] * 0.5];
+    const to = [eye[0] + dir[0] * 20, eye[1] + dir[1] * 20, eye[2] + dir[2] * 20];
+    this.spawnProjectile('splash_potion', from, to, true, {
+      potion: { ...heldDef.splashPotion }, color: heldDef.color,
+    });
+    this.splashCooldown = 0.45;
+    this.sfx.splash();
+    this.player.swing = 1;
+    this.ui.refreshHotbar();
+    return true;
+  }
+
   onRightClick() {
     const hit = this.target;
     const held = this.inventory ? this.inventory.selectedItem() : null;
@@ -1308,6 +1327,7 @@ class Game {
     // Flasker og potions (efter blok-interaktion, så brewing stand stadig kan åbnes)
     if (!this.targetMob && heldDef) {
       if (heldDef.id === I.GLASS_BOTTLE) { this.tryFillBottle(); return; }
+      if (heldDef.splashPotion) { this.throwSplashPotion(held, heldDef); return; }
       if (heldDef.potion) { this.drinkPotion(held, heldDef); return; }
     }
     // Spis mad (virker også når man ikke sigter på en blok)
@@ -1577,7 +1597,7 @@ class Game {
     else if (heldDef && heldDef.tool) dmg = 2.5;
     if (this.player.mode !== 'creative') dmg += sharpnessBonus(held);
     mob.lastPlayerHitTime = this.elapsed;
-    mob.damage(dmg, this, dir);
+    mob.damage(dmg, this, dir, 'player');
     this.useToolDurability(true);
     this.player.swing = 1;
     this.sfx.dig('stone');
@@ -2330,18 +2350,49 @@ class Game {
     }
   }
 
-  // Affyr et projektil ('arrow' | 'fireball') fra from mod to
-  spawnProjectile(kind, from, to, fromPlayer) {
+  // Affyr et projektil ('arrow' | 'fireball' | 'splash_potion') fra from mod to
+  spawnProjectile(kind, from, to, fromPlayer, data = {}) {
     const dx = to[0] - from[0], dy = to[1] - from[1], dz = to[2] - from[2];
     const len = Math.hypot(dx, dy, dz) || 1;
-    const speed = kind === 'fireball' ? 8 : (kind === 'small_fireball' ? 12 : 22);
+    const speed = kind === 'splash_potion' ? 14 : (kind === 'fireball' ? 8 : (kind === 'small_fireball' ? 12 : 22));
     this.projectiles.push({
       kind, fromPlayer,
       pos: [from[0], from[1], from[2]],
       vel: [dx / len * speed, dy / len * speed, dz / len * speed],
       life: 5,
-      damage: kind === 'arrow' ? 5 : (kind === 'small_fireball' ? 4 : 6),
+      damage: kind === 'arrow' ? 5 : (kind === 'small_fireball' ? 4 : (kind === 'fireball' ? 6 : 0)),
+      ...data,
     });
+  }
+
+  splashPotionImpact(p, directEntity = null) {
+    if (!p.potion) return 0;
+    let affected = 0;
+    const apply = (entity, player) => {
+      const direct = directEntity === entity;
+      const distance = direct ? 0 : distanceToAABB(p.pos, entity.aabb());
+      const effect = scaledSplashEffect(p.potion, distance, direct);
+      if (!effect) return;
+      const undead = !player && isUndeadMob(entity.type);
+      if (undead && (effect.effect === 'poison' || effect.effect === 'regeneration')) return;
+      if (effect.instantHeal) {
+        if (player) entity.health = Math.min(entity.maxHealth, entity.health + effect.instantHeal);
+        else if (undead) {
+          if (p.fromPlayer) entity.lastPlayerHitTime = this.elapsed;
+          entity.damage(effect.instantHeal, this, [0, 0, 0], 'splash_potion');
+        } else entity.health = Math.min(entity.def.health * entity.scale, entity.health + effect.instantHeal);
+      } else entity.applyEffect(effect.effect, effect.duration, effect.amplifier);
+      affected++;
+    };
+    apply(this.player, true);
+    if (this.mobs) for (const mob of this.mobs.mobs) {
+      if (!mob.dead) apply(mob, false);
+    }
+    this.sfx.splash();
+    if (this.renderer) this.renderer.spawnBreakParticles(p.pos[0], p.pos[1], p.pos[2], B.GLASS, 16);
+    if (this.ui.refreshHearts) this.ui.refreshHearts();
+    if (this.ui.refreshEffects) this.ui.refreshEffects();
+    return affected;
   }
 
   updateProjectiles(dt) {
@@ -2352,6 +2403,11 @@ class Game {
       p.life -= dt;
       if (p.life <= 0) { this.projectiles.splice(i, 1); continue; }
       if (p.kind === 'arrow') p.vel[1] -= 9 * dt; // tyngdekraft på pile
+      else if (p.kind === 'splash_potion') {
+        const drag = Math.pow(0.99, dt * 20);
+        p.vel[0] *= drag; p.vel[2] *= drag;
+        p.vel[1] = p.vel[1] * drag - 18 * dt;
+      }
       const steps = Math.max(1, Math.ceil(Math.hypot(p.vel[0], p.vel[1], p.vel[2]) * dt / 0.25));
       let removed = false;
       for (let s = 0; s < steps && !removed; s++) {
@@ -2361,7 +2417,8 @@ class Game {
         const bx = Math.floor(p.pos[0]), by = Math.floor(p.pos[1]), bz = Math.floor(p.pos[2]);
         const bid = w.getBlock(bx, by, bz);
         if (bid && BLOCKS[bid].solid) {
-          if (p.kind === 'fireball') this.explode(bx, by, bz, 2, 'fireball', p.fromPlayer);
+          if (p.kind === 'splash_potion') this.splashPotionImpact(p);
+          else if (p.kind === 'fireball') this.explode(bx, by, bz, 2, 'fireball', p.fromPlayer);
           else if (this.renderer) this.renderer.spawnBreakParticles(p.pos[0], p.pos[1], p.pos[2], p.kind === 'small_fireball' ? B.GLOWSTONE : B.STONE, 4);
           this.projectiles.splice(i, 1); removed = true; break;
         }
@@ -2369,20 +2426,31 @@ class Game {
           if (this.mobs) for (const m of this.mobs.mobs) {
             if (m.dead) continue;
             const a = m.aabb();
-            if (p.pos[0] > a.min[0] && p.pos[0] < a.max[0] &&
-                p.pos[1] > a.min[1] && p.pos[1] < a.max[1] &&
-                p.pos[2] > a.min[2] && p.pos[2] < a.max[2]) {
+            const margin = p.kind === 'splash_potion' ? 0.3 : 0;
+            if (p.pos[0] > a.min[0] - margin && p.pos[0] < a.max[0] + margin &&
+                p.pos[1] > a.min[1] - margin && p.pos[1] < a.max[1] + margin &&
+                p.pos[2] > a.min[2] - margin && p.pos[2] < a.max[2] + margin) {
+              if (p.kind === 'splash_potion') {
+                this.splashPotionImpact(p, m);
+                this.projectiles.splice(i, 1); removed = true; break;
+              }
               m.lastPlayerHitTime = this.elapsed;
-              m.damage(p.damage, this, [p.vel[0] * 0.1, 0, p.vel[2] * 0.1]);
+              m.damage(p.damage, this, [p.vel[0] * 0.1, 0, p.vel[2] * 0.1], p.kind);
               this.projectiles.splice(i, 1); removed = true; break;
             }
           }
         } else {
           const pl = this.player;
           const pw = pl.width / 2;
-          if (Math.abs(p.pos[0] - pl.pos[0]) < pw + 0.15 &&
-              p.pos[1] > pl.pos[1] - 0.1 && p.pos[1] < pl.pos[1] + pl.height + 0.1 &&
-              Math.abs(p.pos[2] - pl.pos[2]) < pw + 0.15) {
+          const margin = p.kind === 'splash_potion' ? 0.3 : 0.15;
+          const verticalMargin = p.kind === 'splash_potion' ? 0.3 : 0.1;
+          if (Math.abs(p.pos[0] - pl.pos[0]) < pw + margin &&
+              p.pos[1] > pl.pos[1] - verticalMargin && p.pos[1] < pl.pos[1] + pl.height + verticalMargin &&
+              Math.abs(p.pos[2] - pl.pos[2]) < pw + margin) {
+            if (p.kind === 'splash_potion') {
+              this.splashPotionImpact(p, pl);
+              this.projectiles.splice(i, 1); removed = true; break;
+            }
             const fireImmune = this.player.hasEffect('fire_resistance') &&
               (p.kind === 'fireball' || p.kind === 'small_fireball');
             if (!fireImmune) pl.damage(p.damage, p.kind);
@@ -2906,6 +2974,7 @@ class Game {
       const input = this.readInput();
       if (this.eatCooldown > 0) this.eatCooldown -= dt;
       if (this.bowCooldown > 0) this.bowCooldown -= dt;
+      if (this.splashCooldown > 0) this.splashCooldown -= dt;
       // Survival: sult, regenerering og udsultning
       if (this.player.tickSurvival(dt, this.sprinting)) {
         this.ui.refreshHearts();

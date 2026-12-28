@@ -43,6 +43,12 @@ export const I = {
   FISHING_ROD: 335, RAW_COD: 336, COOKED_COD: 337, RAW_SALMON: 338, COOKED_SALMON: 339,
   TROPICAL_FISH: 340, PUFFERFISH: 341, INK_SAC: 342, SADDLE: 343, NAME_TAG: 344, EMERALD: 345,
   RAW_COPPER: 367, COPPER_INGOT: 368,
+  SPLASH_POTION_HEALING: 369, SPLASH_POTION_SWIFTNESS: 370,
+  SPLASH_POTION_FIRE_RESISTANCE: 371, SPLASH_POTION_POISON: 372, SPLASH_POTION_REGENERATION: 373,
+  SPLASH_POTION_SWIFTNESS_EXTENDED: 374, SPLASH_POTION_FIRE_RESISTANCE_EXTENDED: 375,
+  SPLASH_POTION_POISON_EXTENDED: 376, SPLASH_POTION_REGENERATION_EXTENDED: 377,
+  SPLASH_POTION_HEALING_ENHANCED: 378, SPLASH_POTION_SWIFTNESS_ENHANCED: 379,
+  SPLASH_POTION_POISON_ENHANCED: 380, SPLASH_POTION_REGENERATION_ENHANCED: 381,
 };
 
 export const TIERS = {
@@ -185,6 +191,31 @@ def(I.POTION_POISON_ENHANCED, 'Bryg af gift II', {
 def(I.POTION_REGENERATION_ENHANCED, 'Bryg af regenerering II', {
   icon: 'potion', color: '#ff6a8a', stack: 1, potion: { effect: 'regeneration', duration: 22.5, amplifier: 1 },
 });
+export const SPLASH_POTION_BY_BASE = {};
+export const SPLASH_POTION_ITEMS = [];
+for (const [splashId, baseId] of [
+  [I.SPLASH_POTION_HEALING, I.POTION_HEALING],
+  [I.SPLASH_POTION_SWIFTNESS, I.POTION_SWIFTNESS],
+  [I.SPLASH_POTION_FIRE_RESISTANCE, I.POTION_FIRE_RESISTANCE],
+  [I.SPLASH_POTION_POISON, I.POTION_POISON],
+  [I.SPLASH_POTION_REGENERATION, I.POTION_REGENERATION],
+  [I.SPLASH_POTION_SWIFTNESS_EXTENDED, I.POTION_SWIFTNESS_EXTENDED],
+  [I.SPLASH_POTION_FIRE_RESISTANCE_EXTENDED, I.POTION_FIRE_RESISTANCE_EXTENDED],
+  [I.SPLASH_POTION_POISON_EXTENDED, I.POTION_POISON_EXTENDED],
+  [I.SPLASH_POTION_REGENERATION_EXTENDED, I.POTION_REGENERATION_EXTENDED],
+  [I.SPLASH_POTION_HEALING_ENHANCED, I.POTION_HEALING_ENHANCED],
+  [I.SPLASH_POTION_SWIFTNESS_ENHANCED, I.POTION_SWIFTNESS_ENHANCED],
+  [I.SPLASH_POTION_POISON_ENHANCED, I.POTION_POISON_ENHANCED],
+  [I.SPLASH_POTION_REGENERATION_ENHANCED, I.POTION_REGENERATION_ENHANCED],
+]) {
+  const base = ITEMS[baseId];
+  def(splashId, base.name.replace(/bryg/i, 'Splash-bryg'), {
+    icon: 'splash_potion', color: base.color, stack: 1,
+    splashPotion: { ...base.potion }, basePotion: baseId,
+  });
+  SPLASH_POTION_BY_BASE[baseId] = splashId;
+  SPLASH_POTION_ITEMS.push(splashId);
+}
 def(I.SUGAR, 'Sukker', { icon: 'sugar' });
 def(I.MELON_SLICE, 'Melonskive', { icon: 'melon_slice', food: { hunger: 2 } });
 def(I.GLISTERING_MELON, 'Glimrende melon', { icon: 'glistering_melon' });
@@ -294,6 +325,7 @@ export const CREATIVE_ITEMS = [
   I.POTION_POISON, I.POTION_REGENERATION,
   I.POTION_SWIFTNESS_EXTENDED, I.POTION_FIRE_RESISTANCE_EXTENDED, I.POTION_POISON_EXTENDED, I.POTION_REGENERATION_EXTENDED,
   I.POTION_HEALING_ENHANCED, I.POTION_SWIFTNESS_ENHANCED, I.POTION_POISON_ENHANCED, I.POTION_REGENERATION_ENHANCED,
+  ...SPLASH_POTION_ITEMS,
   I.SUGAR, I.MELON_SLICE, I.GLISTERING_MELON, I.SPIDER_EYE,
   ...ARMOR_ITEM_IDS,
 ];
@@ -648,12 +680,16 @@ export function drawItemIcon(canvas, itemDef) {
       R(4, 6, 8, 7, '#e8f4ff55'); R(4, 6, 1, 7, '#f4f8ff'); R(11, 6, 1, 7, '#f4f8ff');
       R(5, 13, 6, 1, '#f4f8ff'); R(6, 5, 1, 6, '#ffffff');
       break;
+    case 'splash_potion':
     case 'potion': {
       const col = d.color || '#8a5aa8';
       R(6, 1, 4, 2, '#8a6236'); R(5, 3, 6, 2, '#e8f4ff'); R(4, 5, 8, 8, '#e8f4ff55');
       R(5, 7, 6, 5, col); R(4, 9, 8, 3, col); R(4, 5, 1, 8, '#f4f8ff');
       R(11, 5, 1, 8, '#f4f8ff'); R(5, 13, 6, 1, '#f4f8ff'); R(6, 4, 1, 7, '#ffffff');
       R(6, 8, 2, 1, shade(col, 45));
+      if (d.icon === 'splash_potion') {
+        R(2, 3, 3, 3, '#d85aff'); R(11, 2, 3, 3, '#7df0a0'); R(2, 11, 2, 2, '#d85aff');
+      }
       break;
     }
     case 'blaze_powder':

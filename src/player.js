@@ -341,6 +341,8 @@ export class Player {
   applyEffect(type, duration, amplifier = 0) {
     const effect = createEffect(type, duration, amplifier);
     if (!effect) return null;
+    const existing = this.effects.get(type);
+    if (existing && existing.time > 0 && existing.amplifier > effect.amplifier) return existing;
     this.effects.set(type, effect);
     return effect;
   }

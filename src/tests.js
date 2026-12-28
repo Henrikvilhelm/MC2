@@ -14,7 +14,9 @@ import {
   recomputeRedstone, tickRedstone, containerSignal, prepareComponent,
   directionFromLook, toggleComparator,
 } from './redstone.js';
-import { I, ITEMS, getItemDef, TIER_ORDER, toolMaxDur } from './items.js';
+import {
+  I, ITEMS, getItemDef, TIER_ORDER, toolMaxDur, SPLASH_POTION_BY_BASE, SPLASH_POTION_ITEMS,
+} from './items.js';
 import { detectPortalFrame, detectEndPortalFrame } from './portal.js';
 import { createFurnaceState, tickFurnace } from './furnace.js';
 import {
@@ -27,6 +29,9 @@ import {
   COPPER_STAGES, WAXED_COPPER_STAGES, COPPER_OXIDATION_CHANCE,
   copperInfo, waxCopperBlock, scrapeCopperBlock, tickCopperOxidation,
 } from './copper.js';
+import {
+  splashPotionInfo, splashEffectScale, scaledSplashEffect, distanceToAABB, isUndeadMob,
+} from './splash.js';
 import { saveGame, loadGame, weatherFromSave, stackToSave, stackFromSave } from './save.js';
 import {
   BREW_TIME, BREWING_SLOTS, brewedPotion, brewingRecipeKey, createBrewingState, tickBrewing,
@@ -1943,7 +1948,10 @@ export function runTests(game) {
     try {
       const mock = {
         worlds: {}, baseSeed: 42, dim: 'overworld', dimPositions: {},
-        mobsByDim: { overworld: { mobs: [{ type: 'villager', pos: [1.5, 40, 1.5], health: 20, dead: false, profession: 'librarian', tradeIndex: 2 }] } },
+        mobsByDim: { overworld: { mobs: [{
+          type: 'villager', pos: [1.5, 40, 1.5], health: 20, dead: false, profession: 'librarian', tradeIndex: 2,
+          effects: new Map([['speed', { type: 'speed', time: 12, duration: 20, amplifier: 1, timer: 0 }]]),
+        }] } },
         timeOfDay: 0.3, renderDist: 4, unlocked: new Set(),
         weather: { mode: 'rain', timer: 42, intensity: 0.8, thunderTimer: 9 },
         player: { serialize: () => ({ mode: 'survival' }) },
@@ -1959,6 +1967,8 @@ export function runTests(game) {
       const restoredMob = deserializeMob(savedMob);
       assert(savedMob.profession === 'librarian' && savedMob.tradeIndex === 2, 'save skal bevare profession og tradeIndex');
       assert(restoredMob.profession === 'librarian' && restoredMob.tradeIndex === 2, 'villager-handel skal genindlæses');
+      assert(savedMob.effects?.[0]?.time === 12 && restoredMob.hasEffect('speed') &&
+        restoredMob.effects.get('speed').amplifier === 1, 'mob-effekter skal overleve det faktiske save-format');
     } finally {
       if (previous === null) localStorage.removeItem(key);
       else localStorage.setItem(key, previous);
@@ -2901,6 +2911,156 @@ export function runTests(game) {
       w.setBlock(6, 40, 5, 0);
       game.tickCopper(1, () => 0.99);
       assert(!w.copper.has('6,40,5'), 'fjernet kobber skal slettes fra registry');
+    } finally {
+      for (const k of keys) game[k] = saved[k];
+    }
+  });
+
+  test('Splash potions: item-mapping og brewing i begge rækkefølger', () => {
+    assert(SPLASH_POTION_ITEMS.length === 13 && SPLASH_POTION_ITEMS.every((id, i) => id === 369 + i),
+      '13 splash-items skal bruge ID 369–381');
+    for (const [baseRaw, splash] of Object.entries(SPLASH_POTION_BY_BASE)) {
+      const base = Number(baseRaw), baseDef = getItemDef(base), splashDef = getItemDef(splash);
+      assert(splashDef.stack === 1 && splashDef.icon === 'splash_potion' && splashDef.basePotion === base,
+        'forkert splash-registry: ' + splash);
+      assert(!splashDef.potion && JSON.stringify(splashDef.splashPotion) === JSON.stringify(baseDef.potion),
+        'splash må ikke drikkes og skal bevare base-effekten: ' + splash);
+      assert(splashPotionInfo(splash).baseId === base && brewedPotion(I.GUNPOWDER, base) === splash,
+        'gunpowder skal brygge matching splash: ' + base);
+    }
+    for (const [ingredient, from, to] of [
+      [I.REDSTONE_DUST, I.SPLASH_POTION_SWIFTNESS, I.SPLASH_POTION_SWIFTNESS_EXTENDED],
+      [I.REDSTONE_DUST, I.SPLASH_POTION_FIRE_RESISTANCE, I.SPLASH_POTION_FIRE_RESISTANCE_EXTENDED],
+      [I.REDSTONE_DUST, I.SPLASH_POTION_POISON, I.SPLASH_POTION_POISON_EXTENDED],
+      [I.REDSTONE_DUST, I.SPLASH_POTION_REGENERATION, I.SPLASH_POTION_REGENERATION_EXTENDED],
+      [I.GLOWSTONE_DUST, I.SPLASH_POTION_HEALING, I.SPLASH_POTION_HEALING_ENHANCED],
+      [I.GLOWSTONE_DUST, I.SPLASH_POTION_SWIFTNESS, I.SPLASH_POTION_SWIFTNESS_ENHANCED],
+      [I.GLOWSTONE_DUST, I.SPLASH_POTION_POISON, I.SPLASH_POTION_POISON_ENHANCED],
+      [I.GLOWSTONE_DUST, I.SPLASH_POTION_REGENERATION, I.SPLASH_POTION_REGENERATION_ENHANCED],
+    ]) assert(brewedPotion(ingredient, from) === to, 'modifier skal også virke efter gunpowder: ' + from);
+    assert(brewedPotion(I.REDSTONE_DUST, I.SPLASH_POTION_SWIFTNESS_EXTENDED) === null &&
+      brewedPotion(I.GLOWSTONE_DUST, I.SPLASH_POTION_SWIFTNESS_ENHANCED) === null,
+      'splash-modifiers må ikke kædes');
+    const st = createBrewingState();
+    st.slots[BREWING_SLOTS.INGREDIENT] = { id: I.GUNPOWDER, count: 2 };
+    st.slots[BREWING_SLOTS.FUEL] = { id: I.BLAZE_POWDER, count: 1 };
+    st.slots[2] = { id: I.POTION_HEALING, count: 1 };
+    st.slots[3] = { id: I.POTION_SWIFTNESS, count: 1 };
+    st.slots[4] = { id: I.POTION_POISON, count: 1 };
+    const result = tickBrewing(st, BREW_TIME);
+    assert(result.completed && st.slots[2].id === I.SPLASH_POTION_HEALING &&
+      st.slots[3].id === I.SPLASH_POTION_SWIFTNESS && st.slots[4].id === I.SPLASH_POTION_POISON,
+      'én gunpowder skal brygge alle gyldige flasker');
+    assert(st.slots[BREWING_SLOTS.INGREDIENT].count === 1 && st.fuel === 19,
+      'splash-brygning skal forbruge ingredient og fuel én gang');
+  });
+
+  test('Splash potions: afstand, direkte hit og effekt-skalering', () => {
+    assert(splashEffectScale(0) === 1 && splashEffectScale(2) === 0.5 && splashEffectScale(4) === 0 &&
+      splashEffectScale(20, true) === 1, 'splash-scale og direkte hit');
+    const box = { min: [0, 0, 0], max: [1, 2, 1] };
+    assert(distanceToAABB([0.5, 1, 0.5], box) === 0, 'punkt inde i AABB skal have afstand 0');
+    approx(distanceToAABB([5, 1, 0.5], box), 4, 1e-12, 'afstand skal måles til nærmeste AABB-punkt');
+    const speed = scaledSplashEffect({ effect: 'speed', duration: 180, amplifier: 1 }, 2);
+    assert(speed.duration === 90 && speed.amplifier === 1 && speed.effect === 'speed',
+      'continuous effect skal halve varigheden men bevare niveau');
+    assert(scaledSplashEffect({ effect: 'poison', duration: 2, amplifier: 0 }, 2) === null,
+      'continuous effect på 1 sekund eller mindre skal droppes');
+    approx(scaledSplashEffect({ instantHeal: 8 }, 2).instantHeal, 4, 1e-12, 'instant effect skal skaleres lineært');
+    assert(scaledSplashEffect({ instantHeal: 8 }, 4) === null &&
+      scaledSplashEffect({ instantHeal: 8 }, 20, true).instantHeal === 8,
+      'instant effect skal stoppe ved 4 blocks undtagen ved direkte hit');
+    assert(isUndeadMob('zombie') && isUndeadMob('skeleton') && isUndeadMob('zombified_piglin') && !isUndeadMob('pig'),
+      'undead-klassifikation');
+  });
+
+  test('Mob-effekter: speed, gift, regenerering, fire-resistance og save', () => {
+    const pig = new Mob('pig', 0, 40, 0);
+    const baseSpeed = pig.def.speed;
+    pig.applyEffect('speed', 10, 1);
+    approx(pig.moveSpeed(), baseSpeed * 1.4, 1e-12, 'Swiftness II skal øge mob-hastighed');
+    pig.tickEffects(1);
+    approx(pig.effects.get('speed').time, 9, 1e-12, 'mob-effekt skal tælle ned');
+    pig.applyEffect('speed', 30, 0);
+    assert(pig.effects.get('speed').time === 9 && pig.effects.get('speed').amplifier === 1,
+      'lavere amplifier må ikke nedgradere en aktiv effekt');
+    pig.applyEffect('poison', 10, 0);
+    pig.tickEffects(2);
+    assert(pig.health === 9, 'gift skal skade mob periodisk');
+    pig.effects.delete('poison');
+    pig.applyEffect('regeneration', 10, 0);
+    pig.tickEffects(3);
+    assert(pig.health === 10, 'regenerering skal helbrede mob periodisk');
+    pig.applyEffect('fire_resistance', 10, 0);
+    const beforeFire = pig.health;
+    pig.damage(5, { sfx: null }, null, 'fireball');
+    assert(pig.health === beforeFire, 'fire-resistance skal blokere ildskade');
+    pig.damage(2, { sfx: null }, null, 'player');
+    assert(pig.health === beforeFire - 2, 'fire-resistance må ikke blokere almindelig skade');
+    const restored = deserializeMob(JSON.parse(JSON.stringify(serializeMob(pig))));
+    assert(restored.hasEffect('speed') && restored.hasEffect('fire_resistance') &&
+      restored.effects.get('speed').amplifier === 1, 'mob-effekter skal overleve serialize/deserialize');
+    approx(restored.moveSpeed(), baseSpeed * 1.4, 1e-12, 'genindlæst speed-effekt skal virke');
+  });
+
+  test('Splash potions: kast, area-impact, undead og projektil-kollision', () => {
+    const keys = ['world', 'player', 'inventory', 'ui', 'sfx', 'renderer', 'projectiles', 'mobs', 'splashCooldown', 'elapsed'];
+    const saved = {}; for (const k of keys) saved[k] = game[k];
+    try {
+      const w = flatMobWorld(2032);
+      game.world = w;
+      game.player = new Player(w); game.player.mode = 'survival';
+      game.player.teleport(5.5, 40, 5.5); game.player.health = 10;
+      game.inventory = new Inventory('survival');
+      game.ui = { toastMsg() {}, refreshHotbar() {}, refreshHearts() {}, refreshEffects() {} };
+      game.sfx = { splash() {} }; game.renderer = null;
+      game.projectiles = []; game.mobs = { mobs: [] }; game.splashCooldown = 0; game.elapsed = 10;
+      game.player.applyEffect('speed', 20, 1);
+      game.player.applyEffect('speed', 30, 0);
+      assert(game.player.effects.get('speed').time === 20 && game.player.effects.get('speed').amplifier === 1,
+        'spillerens stærkere effekt må heller ikke nedgraderes');
+      game.player.effects.clear();
+      const held = { id: I.SPLASH_POTION_HEALING, count: 1 };
+      game.inventory.hotbar[0] = held;
+      assert(game.throwSplashPotion(held, getItemDef(held.id)), 'splash potion skal kunne kastes');
+      assert(game.projectiles.length === 1 && game.projectiles[0].kind === 'splash_potion' &&
+        game.projectiles[0].potion.instantHeal === 4, 'kast skal oprette splash-projektil med potion-data');
+      assert(game.inventory.hotbar[0] === null && game.inventory.countItem(I.GLASS_BOTTLE) === 0 && game.splashCooldown > 0,
+        'flasken skal forbruges uden glass-retur og starte cooldown');
+      assert(!game.throwSplashPotion(held, getItemDef(held.id)) && game.projectiles.length === 1,
+        'cooldown skal forhindre øjeblikkeligt dobbeltkast');
+      const impact = game.projectiles[0];
+      impact.pos = [5.5, 40, 5.5];
+      const pig = new Mob('pig', 5.5, 40, 5.5); pig.health = 5;
+      const zombie = new Mob('zombie', 5.5, 40, 5.5); zombie.health = 20;
+      const far = new Mob('pig', 20.5, 40, 20.5); far.health = 5;
+      game.mobs.mobs.push(pig, zombie, far);
+      const affected = game.splashPotionImpact(impact);
+      assert(affected === 3 && game.player.health === 14 && pig.health === 9 && zombie.health === 16 && far.health === 5,
+        'area-healing skal ramme spiller/living og skade undead men ikke fjerne mobs');
+      game.splashPotionImpact({ pos: [0, 40, 0], fromPlayer: true, potion: { effect: 'speed', duration: 180, amplifier: 0 } }, far);
+      assert(far.hasEffect('speed') && far.effects.get('speed').time === 180 && !game.player.hasEffect('speed'),
+        'direkte entity-hit skal give fuld effekt uanset afstand');
+      game.splashPotionImpact({ pos: [5.5, 40, 5.5], fromPlayer: true, potion: { effect: 'poison', duration: 45, amplifier: 0 } }, zombie);
+      assert(!zombie.hasEffect('poison') && pig.hasEffect('poison'), 'undead skal være immune over for splash poison');
+      const collisionTarget = new Mob('pig', 8.5, 40, 5.5);
+      game.mobs.mobs = [collisionTarget];
+      game.projectiles = [{
+        kind: 'splash_potion', fromPlayer: true, pos: [7.85, 40.5, 5.5], vel: [0, 0, 0], life: 5, damage: 0,
+        potion: { effect: 'speed', duration: 180, amplifier: 0 },
+      }];
+      game.updateProjectiles(0.01);
+      assert(game.projectiles.length === 0 && collisionTarget.hasEffect('speed') &&
+        collisionTarget.effects.get('speed').time === 180, 'splash-kollision skal bruge udvidet entity-hitbox');
+      game.player.health = 10;
+      w.setBlock(5, 41, 5, B.STONE);
+      game.projectiles = [{
+        kind: 'splash_potion', fromPlayer: true, pos: [5.5, 41.5, 5.5], vel: [0, 0, 0], life: 5, damage: 0,
+        potion: { instantHeal: 4 },
+      }];
+      game.updateProjectiles(0.1);
+      assert(game.projectiles.length === 0 && game.player.health === 14,
+        'projektil mod blok skal splashe og fjerne sig selv');
     } finally {
       for (const k of keys) game[k] = saved[k];
     }

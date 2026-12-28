@@ -456,6 +456,11 @@ const PAINTERS = {
     p.speckle(null, 40, [C(255, 230, 150), C(214, 160, 70), C(255, 240, 190)]);
     p.blob(4, 4, 2, C(255, 240, 180)); p.blob(11, 10, 2.5, C(255, 236, 160));
   },
+  splash_potion: (p) => {
+    p.fill(C(91, 48, 130)); p.vary(0.08);
+    p.speckle(null, 28, [C(216, 90, 255), C(125, 240, 160), C(240, 180, 255)]);
+    p.rect(2, 2, 13, 3, C(220, 210, 235)); p.rect(2, 12, 13, 13, C(160, 130, 190));
+  },
   // Crack-stadier til at vise ødelæggelses-fremskridt (gennemsigtig baggrund)
   crack0: (p) => crackStage(p, 0.25),
   crack1: (p) => crackStage(p, 0.5),

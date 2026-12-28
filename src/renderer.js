@@ -1042,7 +1042,7 @@ export class Renderer {
       gl.uniform1f(cup.uniforms.uFogEnabled, 0);
     }
 
-    // --- Projektiler (pile og ildkugler) ---
+    // --- Projektiler (pile, ildkugler og splash potions) ---
     if (game.projectiles && game.projectiles.length) {
       const cup = this.cubeProg;
       gl.useProgram(cup.prog);
@@ -1060,7 +1060,10 @@ export class Renderer {
       gl.depthMask(true);
       for (const p of game.projectiles) {
         const isFire = p.kind === 'fireball' || p.kind === 'small_fireball';
-        const mesh = this.getMobMesh(isFire ? 'proj_fire' : 'proj_arrow', 0, { tile: isFire ? 'glowstone' : 'planks' });
+        const isSplash = p.kind === 'splash_potion';
+        const mesh = this.getMobMesh(isSplash ? 'proj_splash' : (isFire ? 'proj_fire' : 'proj_arrow'), 0, {
+          tile: isSplash ? 'splash_potion' : (isFire ? 'glowstone' : 'planks'),
+        });
         const speed = Math.hypot(p.vel[0], p.vel[1], p.vel[2]) || 1;
         const yaw = Math.atan2(p.vel[0], p.vel[2]);
         const pitch = Math.asin(Math.max(-1, Math.min(1, p.vel[1] / speed)));
@@ -1068,10 +1071,11 @@ export class Renderer {
         mat4.translate(m, m, p.pos[0], p.pos[1], p.pos[2]);
         mat4.rotateY(m, m, yaw);
         mat4.rotateX(m, m, -pitch);
-        if (p.kind === 'small_fireball') mat4.scale(m, m, 0.2, 0.2, 0.2);
+        if (isSplash) mat4.scale(m, m, 0.25, 0.25, 0.25);
+        else if (p.kind === 'small_fireball') mat4.scale(m, m, 0.2, 0.2, 0.2);
         else if (isFire) mat4.scale(m, m, 0.35, 0.35, 0.35);
         else mat4.scale(m, m, 0.06, 0.06, 0.7);
-        gl.uniform1f(cup.uniforms.uBrightness, isFire ? 1.6 : 0.9);
+        gl.uniform1f(cup.uniforms.uBrightness, isFire ? 1.6 : (isSplash ? 1.25 : 0.9));
         gl.uniform1f(cup.uniforms.uHurt, 0);
         gl.uniformMatrix4fv(cup.uniforms.uModel, false, m);
         gl.bindVertexArray(mesh.vao);
