@@ -34,7 +34,7 @@ const HUNGER_PX = [
 // Splash-tekster til hovedmenuen (som Minecrafts gule roterede tekst)
 const SPLASHES = [
   'Nu med TNT!', '100% procedurel!', 'Ingen build-step!', 'WebGL2 power!',
-  'Også med redstone!', 'Free look!', '145 tests bestået!', 'Nu med Vibrant Visuals!', 'Nu med landbrug!', 'Nu med brygning!', 'Nu med pistons!', 'Nu med strongholds!',
+  'Også med redstone!', 'Free look!', '149 tests bestået!', 'Nu med Vibrant Visuals!', 'Nu med landbrug!', 'Nu med brygning!', 'Nu med pistons!', 'Nu med strongholds!',
   'Nu med enchanting!', 'Ambolten virker!', 'Blokken er større!', 'Husk at spise!', 'Nether venter!', 'Crafting since 2025!',
   'Armen er 3D!', 'Lavet fra bunden!', 'Ingen eksterne assets!',
 ];
@@ -144,6 +144,7 @@ export class UI {
       menuMain: document.getElementById('menu-main'),
     };
     this.slots = [];
+    this.offhandSlot = null;
     this.heartEls = [];
     this.hungerEls = [];
     this.ccTab = 0;        // kreativ-fane
@@ -174,6 +175,19 @@ export class UI {
       this.el.hotbar.appendChild(d);
       this.slots.push({ div: d, canvas: cv, count, dur });
     }
+    const offhand = document.createElement('div');
+    offhand.className = 'slot offhand-slot';
+    offhand.title = 'Offhand (Q)';
+    const offhandCanvas = document.createElement('canvas');
+    offhandCanvas.width = offhandCanvas.height = 48;
+    const offhandCount = document.createElement('span');
+    offhandCount.className = 'count';
+    const offhandDur = document.createElement('div');
+    offhandDur.className = 'durbar hidden';
+    offhandDur.appendChild(document.createElement('div'));
+    offhand.appendChild(offhandCanvas); offhand.appendChild(offhandCount); offhand.appendChild(offhandDur);
+    this.el.hotbar.appendChild(offhand);
+    this.offhandSlot = { div: offhand, canvas: offhandCanvas, count: offhandCount, dur: offhandDur };
     // Hjerter
     for (let i = 0; i < 10; i++) {
       const cv = document.createElement('canvas');
@@ -279,6 +293,17 @@ export class UI {
       // Holdbarheds-bjælke på værktøj
       this.updateDurBar(s.dur, stack);
       s.div.classList.toggle('selected', i === inv.selected);
+      s.div.classList.toggle('enchanted', !!(stack && stack.ench && Object.keys(stack.ench).length));
+    }
+    if (this.offhandSlot) {
+      const s = this.offhandSlot, stack = inv.offhand;
+      const ctx = s.canvas.getContext('2d');
+      ctx.clearRect(0, 0, 48, 48);
+      if (stack) {
+        this.drawStackIcon(s.canvas, stack);
+        s.count.textContent = (stack.count !== Infinity && stack.count > 1) ? stack.count : '';
+      } else s.count.textContent = '';
+      this.updateDurBar(s.dur, stack);
       s.div.classList.toggle('enchanted', !!(stack && stack.ench && Object.keys(stack.ench).length));
     }
     this.updateHand();
@@ -781,6 +806,7 @@ export class UI {
       }
       hb.appendChild(row);
       body.appendChild(hb);
+      this.buildOffhandSlot(body);
     } else {
       const panel = this.el.inventory.querySelector('.panel');
       if (panel) panel.classList.remove('cc-full');
@@ -793,6 +819,7 @@ export class UI {
       rbBtn.addEventListener('click', () => { this.rbOpen = !this.rbOpen; this.game.sfx.click(); this.buildInventory(); });
       body.appendChild(rbBtn);
       this.buildArmorSlots(body);
+      this.buildOffhandSlot(body);
       // Lager
       const st = document.createElement('div');
       st.className = 'inv-section';
@@ -1272,6 +1299,19 @@ export class UI {
     body.appendChild(section);
   }
 
+  buildOffhandSlot(body, refreshFn) {
+    const inv = this.game.inventory;
+    const section = document.createElement('div');
+    section.className = 'inv-section offhand-section';
+    const label = document.createElement('div');
+    label.className = 'inv-label';
+    label.textContent = 'Offhand (Q)';
+    const slot = this.makeSlotEl(inv.offhand, () => this.slotClick(inv.offhandSlots, 0, refreshFn));
+    if (!inv.offhand) slot.title = 'Offhand (Q)';
+    section.appendChild(label); section.appendChild(slot);
+    body.appendChild(section);
+  }
+
   // Fælles spiller-inventory sektion til container-overlays
   buildPlayerInv(body, refreshFn) {
     const inv = this.game.inventory;
@@ -1301,6 +1341,7 @@ export class UI {
     }
     body.appendChild(storageGrid);
     body.appendChild(hotbarRow);
+    this.buildOffhandSlot(body, refreshFn);
   }
 
   // ---- Recipe book sidepanel ----

@@ -3191,6 +3191,137 @@ export function runTests(game) {
       'underwater båd skal bruge slipperiness 0.45');
   });
 
+  test('Offhand: swap, metadata, mode og save-roundtrip', () => {
+    const inv = new Inventory('survival');
+    const pick = withEnchantment({ id: I.DIAMOND_PICKAXE, count: 1, dur: 7, priorWork: 2 }, 'mending', 1);
+    inv.hotbar[0] = pick;
+    inv.offhand = { id: I.COOKED_BEEF, count: 3 };
+    assert(inv.swapOffhand() && inv.selectedItem().id === I.COOKED_BEEF && inv.offhand === pick,
+      'swap skal bytte selected slot og offhand uden at klone stacks');
+    assert(inv.offhand.dur === 7 && inv.offhand.priorWork === 2 && inv.offhand.ench.mending === 1,
+      'swap skal bevare durability og metadata');
+    assert(inv.swapOffhand() && inv.selectedItem() === pick && inv.offhand.id === I.COOKED_BEEF,
+      'andet swap skal genoprette begge slots');
+    inv.setMode('creative');
+    assert(inv.offhand.count === Infinity && inv.offhand._survivalCount === 3 && inv.selectedItem().count === Infinity,
+      'creative skal konvertere offhand på samme måde som hotbar');
+    inv.setMode('survival');
+    assert(inv.offhand.count === 3 && inv.selectedItem().count === 1,
+      'survival-roundtrip skal genoprette offhand-count');
+    const restored = new Inventory('survival');
+    restored.deserialize(JSON.parse(JSON.stringify(inv.serialize())));
+    assert(restored.offhand.id === I.COOKED_BEEF && restored.offhand.count === 3 &&
+      restored.selectedItem().dur === 7 && restored.selectedItem().ench.mending === 1,
+    'offhand og main hand skal overleve inventory-save');
+    const legacy = new Inventory('survival');
+    legacy.deserialize({ mode: 'survival', hotbar: [], storage: [] });
+    assert(legacy.offhand === null, 'gamle saves skal få en tom offhand-slot');
+    const arrows = new Inventory('survival');
+    arrows.offhand = { id: I.ARROW, count: 2 };
+    assert(arrows.countItem(I.ARROW) === 2 && arrows.removeItem(I.ARROW, 1) === 0 && arrows.offhand.count === 1,
+      'count/remove skal kunne bruge offhand-items');
+    const keys = ['inventory', 'ui', 'state'], saved = {};
+    for (const k of keys) saved[k] = game[k];
+    try {
+      let refreshed = 0, built = 0, shown = 0;
+      game.inventory = inv; game.state = 'inventory';
+      game.ui = { refreshHotbar() { refreshed++; }, buildInventory() { built++; }, showSelName() { shown++; } };
+      assert(game.swapOffhand() && inv.selectedItem().id === I.COOKED_BEEF && inv.offhand.id === I.DIAMOND_PICKAXE &&
+        refreshed === 1 && built === 1 && shown === 1, 'Q-entrypointet skal swappe og opdatere inventory/HUD');
+    } finally { for (const k of keys) game[k] = saved[k]; }
+    assert(!new Inventory('survival').swapOffhand(), 'to tomme slots skal ikke rapportere et swap');
+  });
+
+  test('Offhand: højreklik fallback placerer blok og bevarer main hand', () => {
+    const keys = ['world', 'player', 'inventory', 'ui', 'sfx', 'renderer', 'target', 'targetMob',
+      'targetBoat', 'ridingBoat', 'keys', 'state'];
+    const saved = {}; for (const k of keys) saved[k] = game[k];
+    try {
+      const w = flatMobWorld(8140), p = new Player(w), inv = new Inventory('survival');
+      p.mode = 'survival'; p.teleport(8.5, 40.02, 8.5); inv.selected = 0;
+      const mainStick = { id: I.STICK, count: 1 };
+      inv.hotbar[0] = mainStick; inv.offhand = { id: B.STONE, count: 2 };
+      game.world = w; game.player = p; game.inventory = inv; game.renderer = null;
+      game.target = { x: 5, y: 39, z: 5, nx: 0, ny: 1, nz: 0, id: B.STONE };
+      game.targetMob = null; game.targetBoat = null; game.ridingBoat = null; game.keys = {}; game.state = 'playing';
+      game.ui = { refreshHotbar() {}, toastMsg() {}, showSelName() {}, buildInventory() {} };
+      game.sfx = { place() {}, click() {}, dig() {}, pickup() {}, breakBlock() {} };
+      assert(game.onRightClick() === true && w.getBlock(5, 40, 5) === B.STONE && inv.hotbar[0] === mainStick &&
+        inv.offhand.id === B.STONE && inv.offhand.count === 1,
+      'offhand-blok skal placeres og resten skal tilbage til offhand');
+      inv.hotbar[0] = { id: B.PLANKS, count: 1 }; inv.offhand = { id: B.STONE, count: 1 };
+      game.target = { x: 6, y: 39, z: 5, nx: 0, ny: 1, nz: 0, id: B.STONE };
+      assert(game.onRightClick() === true && w.getBlock(6, 40, 5) === B.PLANKS && !inv.hotbar[0] &&
+        inv.offhand.id === B.STONE && inv.offhand.count === 1,
+      'en handling i main hand skal have prioritet over offhand');
+      const offhandStick = { id: I.STICK, count: 1 };
+      inv.hotbar[0] = mainStick; inv.offhand = offhandStick; game.target = null;
+      assert(game.onRightClick() === false && inv.hotbar[0] === mainStick && inv.offhand === offhandStick,
+        'et mislykket offhand-forsøg skal genoprette begge stacks');
+    } finally { for (const k of keys) game[k] = saved[k]; }
+  });
+
+  test('Offhand: mad, potion og værktøjsdurability bruger korrekt slot', () => {
+    const keys = ['world', 'player', 'inventory', 'ui', 'sfx', 'renderer', 'target', 'targetMob',
+      'targetBoat', 'ridingBoat', 'keys', 'state', 'eatCooldown', 'bowCooldown', 'splashCooldown'];
+    const saved = {}; for (const k of keys) saved[k] = game[k];
+    try {
+      const w = flatMobWorld(8141), p = new Player(w), inv = new Inventory('survival');
+      p.mode = 'survival'; p.hunger = 10; p.health = 10; inv.selected = 0;
+      const mainStick = { id: I.STICK, count: 1 }; inv.hotbar[0] = mainStick;
+      game.world = w; game.player = p; game.inventory = inv; game.renderer = null;
+      game.target = null; game.targetMob = null; game.targetBoat = null; game.ridingBoat = null;
+      game.keys = {}; game.state = 'playing'; game.eatCooldown = 0; game.bowCooldown = 0; game.splashCooldown = 0;
+      game.ui = { refreshHotbar() {}, refreshHunger() {}, refreshHearts() {}, refreshEffects() {},
+        toastMsg() {}, showSelName() {}, buildInventory() {} };
+      game.sfx = { eat() {}, splash() {}, place() {}, breakBlock() {}, click() {}, dig() {}, pickup() {}, tone() {} };
+      inv.offhand = { id: I.COOKED_BEEF, count: 2 };
+      const hunger = p.hunger;
+      assert(game.onRightClick() === true && p.hunger > hunger && inv.hotbar[0] === mainStick &&
+        inv.offhand.id === I.COOKED_BEEF && inv.offhand.count === 1,
+      'offhand-mad skal forbruges uden at ændre main hand');
+      inv.offhand = { id: I.POTION_HEALING, count: 1 }; p.health = 10;
+      assert(game.onRightClick() === true && p.health > 10 && inv.hotbar[0] === mainStick &&
+        inv.offhand.id === I.GLASS_BOTTLE && inv.offhand.count === 1,
+      'offhand-potion skal efterlade glasflasken i offhand');
+      inv.offhand = { id: I.WOOD_HOE, count: 1, dur: 1 };
+      w.setBlockRaw(5, 39, 5, B.DIRT); w.setBlockRaw(5, 40, 5, 0);
+      game.target = { x: 5, y: 39, z: 5, nx: 0, ny: 1, nz: 0, id: B.DIRT };
+      assert(game.onRightClick() === true && w.getBlock(5, 39, 5) === B.FARMLAND &&
+        inv.hotbar[0] === mainStick && inv.offhand === null,
+      'et offhand-værktøj der går i stykker skal ikke slette main hand');
+    } finally { for (const k of keys) game[k] = saved[k]; }
+  });
+
+  test('Offhand: Mending vælger og reparerer den korrekte hånd', () => {
+    const keys = ['player', 'inventory', 'ui'];
+    const saved = {}; for (const k of keys) saved[k] = game[k];
+    const random = Math.random;
+    try {
+      const p = new Player(flatMobWorld(8142)), inv = new Inventory('survival');
+      p.mode = 'survival'; p.xpTotal = 0; p.recomputeXp();
+      inv.hotbar[0] = withEnchantment({ id: I.DIAMOND_PICKAXE, count: 1, dur: 10 }, 'mending', 1);
+      inv.offhand = withEnchantment({ id: I.DIAMOND_PICKAXE, count: 1, dur: 10 }, 'mending', 1);
+      game.player = p; game.inventory = inv;
+      game.ui = { refreshHotbar() {}, refreshArmor() {} };
+      Math.random = () => 0.99;
+      game.collectXpOrb(2);
+      assert(inv.hotbar[0].dur === 10 && inv.offhand.dur === 14 && p.xpTotal === 0,
+        'Mending skal kunne vælge offhand og reparere med to durability pr. XP');
+      Math.random = () => 0;
+      game.collectXpOrb(2);
+      assert(inv.hotbar[0].dur === 14 && inv.offhand.dur === 14 && p.xpTotal === 0,
+        'Mending skal stadig kunne vælge main hand');
+      const restored = new Inventory('survival');
+      restored.deserialize(JSON.parse(JSON.stringify(inv.serialize())));
+      assert(restored.offhand.dur === 14 && restored.offhand.ench.mending === 1,
+        'repareret offhand-metadata skal overleve save');
+    } finally {
+      Math.random = random;
+      for (const k of keys) game[k] = saved[k];
+    }
+  });
+
   test('Redstone: dør følger power uden at overskrive manuel betjening', () => {
     const w = flatMobWorld(8117), y = 40, z = 5;
     w.setBlockRaw(4, y, z, B.LEVER_OFF);

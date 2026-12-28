@@ -665,6 +665,7 @@ class Game {
       else if (e.code === 'Escape' && this.state === 'crafting') { this.closeCrafting(); }
       else if (e.code === 'Escape' && this.state === 'furnace') { this.closeFurnace(); }
       else if (e.code === 'Escape' && (this.state === 'chest' || this.state === 'crafter' || this.state === 'hopper' || this.state === 'brewing' || this.state === 'enchanting' || this.state === 'anvil' || this.state === 'smithing')) { this.closeContainerUI(); }
+      else if (e.code === 'KeyQ' && (this.state === 'playing' || this.state === 'inventory')) this.swapOffhand();
       else if (e.code === 'KeyF' && this.state === 'playing' && this.player && this.player.mode === 'creative') {
         this.player.flying = !this.player.flying;
         this.player.vel[1] = 0;
@@ -794,6 +795,15 @@ class Game {
     }
   }
 
+  swapOffhand() {
+    if (!this.inventory || !this.inventory.swapOffhand()) return false;
+    this.ui.refreshHotbar();
+    if (this.state === 'inventory') this.ui.buildInventory();
+    const stack = this.inventory.offhand;
+    if (stack) this.ui.showSelName(getItemDef(stack.id).name);
+    return true;
+  }
+
   readInput() {
     const k = this.keys;
     return {
@@ -833,7 +843,8 @@ class Game {
 
   collectXpOrb(points) {
     if (this.player.mode !== 'survival') return false;
-    const stacks = [this.inventory ? this.inventory.selectedItem() : null, ...Object.values(this.player.armor || {})];
+    const stacks = [this.inventory ? this.inventory.selectedItem() : null, this.inventory ? this.inventory.offhand : null,
+      ...Object.values(this.player.armor || {})];
     const result = applyMending(stacks, points);
     if (result.repaired > 0) {
       if (this.ui.refreshHotbar) this.ui.refreshHotbar();
@@ -1595,14 +1606,31 @@ class Game {
   }
 
   onRightClick() {
+    const result = this.onRightClickHand();
+    if (result !== false || !this.inventory || !this.inventory.offhand) return result;
+    const inv = this.inventory, index = inv.selected;
+    const main = inv.hotbar[index];
+    inv.hotbar[index] = inv.offhand;
+    inv.offhand = main;
+    try {
+      return this.onRightClickHand();
+    } finally {
+      const remaining = inv.hotbar[index];
+      inv.hotbar[index] = inv.offhand;
+      inv.offhand = remaining;
+      this.ui.refreshHotbar();
+    }
+  }
+
+  onRightClickHand() {
     const hit = this.target;
     const held = this.inventory ? this.inventory.selectedItem() : null;
     const heldDef = held ? getItemDef(held.id) : null;
     const sneaking = !!(this.keys['ShiftLeft'] || this.keys['ShiftRight']);
-    if (this.ridingBoat) return;
+    if (this.ridingBoat) return true;
     if (this.targetBoat && !this.targetMob) {
       if (!sneaking) this.mountBoat(this.targetBoat);
-      return;
+      return true;
     }
     // Spawn-æg (creative): højreklik spawner den pågældende mob
     if (heldDef && heldDef.spawnMob && this.player.mode === 'creative') {
@@ -1617,15 +1645,15 @@ class Game {
       this.sfx.click();
       this.ui.toastMsg('Spawnede: ' + (MOB_TYPES[heldDef.spawnMob] ? MOB_TYPES[heldDef.spawnMob].name : heldDef.spawnMob));
       this.player.swing = 1;
-      return;
+      return true;
     }
     if (heldDef && heldDef.boat && hit && !this.targetMob) {
       this.placeBoat(held.id, hit);
-      return;
+      return true;
     }
     if (this.targetMob && this.targetMob.type === 'villager') {
       this.tradeWithVillager(this.targetMob);
-      return;
+      return true;
     }
     // Tæm ulv med ben (højreklik på ulven)
     if (this.targetMob && heldDef && heldDef.id === I.BONE && this.targetMob.type === 'wolf' && !this.targetMob.tamed) {
@@ -1641,7 +1669,7 @@ class Game {
         this.ui.toastMsg('Ulven accepterede ikke benet — prøv igen');
         wolf.hostileTimer = 6;
       }
-      return;
+      return true;
     }
     // Avl: højreklik et dyr med hvede for at starte kærlighedstilstand
     if (this.targetMob && heldDef && heldDef.id === I.WHEAT &&
@@ -1649,7 +1677,7 @@ class Game {
       const mob = this.targetMob;
       if (mob.breedCd > 0) {
         this.ui.toastMsg(mob.def.name + ' er ikke klar endnu');
-        return;
+        return true;
       }
       this.inventory.consumeSelected();
       this.player.swing = 1;
@@ -1659,36 +1687,36 @@ class Game {
       if (this.renderer) this.renderer.spawnBreakParticles(
         mob.pos[0], mob.pos[1] + mob.def.height + 0.4, mob.pos[2], B.REDSTONE_BLOCK, 8);
       this.ui.refreshHotbar();
-      return;
+      return true;
     }
     // Armor udrustes med højreklik; det gamle stykke byttes direkte til hotbar.
-    if (!this.targetMob && heldDef && heldDef.armor && this.equipArmor(held)) return;
+    if (!this.targetMob && heldDef && heldDef.armor && this.equipArmor(held)) return true;
     // Landbrug har prioritet over almindelig blokplacering.
     if (hit && !this.targetMob && held && heldDef) {
-      if (this.tryCopperInteraction(hit, held, heldDef)) return;
-      if (heldDef.tool && heldDef.tool.kind === 'hoe' && this.tillSoil(hit, held)) return;
-      if (heldDef.crop && this.plantCrop(hit, heldDef)) return;
+      if (this.tryCopperInteraction(hit, held, heldDef)) return true;
+      if (heldDef.tool && heldDef.tool.kind === 'hoe' && this.tillSoil(hit, held)) return true;
+      if (heldDef.crop && this.plantCrop(hit, heldDef)) return true;
     }
     // Interaktion med blok foran (ovn, crafting-bord, håndtag, portal...) har prioritet
     if (hit && !this.targetMob && BLOCKS[hit.id].interactive && (!heldDef || !heldDef.isBlock || sneaking)) {
-      if (this.interact(hit)) return;
+      if (this.interact(hit)) return true;
     }
     // Flasker og potions (efter blok-interaktion, så brewing stand stadig kan åbnes)
     if (!this.targetMob && heldDef) {
-      if (heldDef.id === I.GLASS_BOTTLE) { this.tryFillBottle(); return; }
-      if (heldDef.splashPotion) { this.throwSplashPotion(held, heldDef); return; }
-      if (heldDef.potion) { this.drinkPotion(held, heldDef); return; }
+      if (heldDef.id === I.GLASS_BOTTLE) return this.tryFillBottle();
+      if (heldDef.splashPotion) return this.throwSplashPotion(held, heldDef);
+      if (heldDef.potion) return this.drinkPotion(held, heldDef);
     }
     // Spis mad (virker også når man ikke sigter på en blok)
     if (heldDef && heldDef.food && this.player.mode === 'survival' && this.eatCooldown <= 0 && !this.targetMob) {
       if (this.player.hunger >= this.player.maxHunger) {
         this.eatCooldown = 0.6;
         this.ui.toastMsg('Du er ikke sulten');
-        return;
+        return true;
       }
       this.eatCooldown = 0.9;
       if (heldDef.food.containerItem) {
-        if (!this.consumeSelectedForItem(heldDef.food.containerItem)) return;
+        if (!this.consumeSelectedForItem(heldDef.food.containerItem)) return true;
       } else this.inventory.consumeSelected();
       this.player.eat(heldDef.food.hunger, heldDef.food.heal || 0);
       if (heldDef.food.poisonChance && Math.random() < heldDef.food.poisonChance) {
@@ -1699,16 +1727,16 @@ class Game {
       this.player.swing = 1;
       this.ui.refreshHotbar();
       this.ui.refreshHunger();
-      return;
+      return true;
     }
     if (heldDef && heldDef.tool && heldDef.tool.kind === 'fishing_rod' && !this.targetMob) {
       this.useFishingRod(held);
-      return;
+      return true;
     }
     // Bue: højreklik skyder en pil (kræver pile i inventory)
     if (heldDef && heldDef.tool && heldDef.tool.kind === 'bow' && !this.targetMob) {
-      if (this.bowCooldown > 0) return;
-      if (this.inventory.countItem(I.ARROW) <= 0) { this.ui.toastMsg('Du har ingen pile'); return; }
+      if (this.bowCooldown > 0) return true;
+      if (this.inventory.countItem(I.ARROW) <= 0) { this.ui.toastMsg('Du har ingen pile'); return true; }
       this.bowCooldown = 0.7;
       this.inventory.removeItem(I.ARROW, 1);
       const eye = this.player.getEye();
@@ -1719,10 +1747,10 @@ class Game {
       this.slideDur(held);
       this.sfx.tone({ freq: 900, dur: 0.1, gain: 0.08, slideTo: 300 });
       this.player.swing = 1;
-      return;
+      return true;
     }
-    if (!hit || this.targetMob || !this.inventory) return;
-    this.placeBlock();
+    if (!hit || this.targetMob || !this.inventory) return false;
+    return this.placeBlock();
   }
 
   interact(hit) {
@@ -1891,25 +1919,25 @@ class Game {
 
   placeBlock() {
     const hit = this.target;
-    if (!hit || !this.inventory || this.targetMob) return;
+    if (!hit || !this.inventory || this.targetMob) return false;
     const px = hit.x + hit.nx, py = hit.y + hit.ny, pz = hit.z + hit.nz;
-    if (py < 0 || py >= WORLD_H) return;
+    if (py < 0 || py >= WORLD_H) return false;
     const existing = this.world.getBlock(px, py, pz);
-    if (existing !== 0 && !BLOCKS[existing].liquid) return;
+    if (existing !== 0 && !BLOCKS[existing].liquid) return false;
     const item = this.inventory.selectedItem();
-    if (!item) return;
-    if (!isPlaceableBlock(item.id)) return;
+    if (!item) return false;
+    if (!isPlaceableBlock(item.id)) return false;
     const def = BLOCKS[item.id];
-    if (!def || !def.placeable) return;
+    if (!def || !def.placeable) return false;
     if (def.solid) {
       const a = this.player.aabb();
       if (a.max[0] > px && a.min[0] < px + 1 &&
           a.max[1] > py && a.min[1] < py + 1 &&
-          a.max[2] > pz && a.min[2] < pz + 1) return;
+          a.max[2] > pz && a.min[2] < pz + 1) return false;
     }
-    if (item.id === B.SUGAR_CANE && !this.canPlaceSugarCane(px, py, pz)) return;
+    if (item.id === B.SUGAR_CANE && !this.canPlaceSugarCane(px, py, pz)) return false;
     // Cross/wire-blokke kræver fast støtte nedenunder
-    if (def.needsSupport && item.id !== B.SUGAR_CANE && !BLOCKS[this.world.getBlock(px, py - 1, pz)].solid) return;
+    if (def.needsSupport && item.id !== B.SUGAR_CANE && !BLOCKS[this.world.getBlock(px, py - 1, pz)].solid) return false;
     // Repeatere placeres med output rettet væk fra spilleren
     let placeId = item.id;
     if (isRepeater(item.id)) {
@@ -1923,7 +1951,8 @@ class Game {
       const dir = directionFromLook(this.player.getLookDir(), item.id === B.COMPARATOR);
       prepareComponent(this.world, px, py, pz, item.id, dir);
     }
-    if (this.world.setBlock(px, py, pz, placeId)) {
+    const placed = this.world.setBlock(px, py, pz, placeId);
+    if (placed) {
       if (item.id === B.FURNACE) {
         this.world.furnaces.set(World.posKey(px, py, pz), createFurnaceState());
       }
@@ -1938,6 +1967,7 @@ class Game {
     } else if (directional) {
       this.world.redstoneStates.delete(World.posKey(px, py, pz));
     }
+    return placed;
   }
 
   attackMob(mob, dir) {
