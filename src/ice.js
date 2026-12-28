@@ -6,6 +6,19 @@ export function isIceBlock(id) {
   return id === B.ICE || id === B.PACKED_ICE || id === B.BLUE_ICE;
 }
 
+export function iceSlipperiness(id) {
+  if (id === B.ICE || id === B.PACKED_ICE) return 0.98;
+  if (id === B.BLUE_ICE) return 0.989;
+  return null;
+}
+
+export function slideMomentum(previous, desired, dt, slipperiness, response = 0) {
+  const step = Number.isFinite(dt) ? Math.max(0, dt) : 0;
+  const base = previous * Math.pow(slipperiness, step * 20);
+  const blend = Math.min(1, Math.max(0, response) * step);
+  return base + (desired - base) * blend;
+}
+
 export function iceBreakReplacement(world, x, y, z, dim = 'overworld') {
   if (dim === 'nether') return 0;
   const below = world.getBlock(x, y - 1, z);

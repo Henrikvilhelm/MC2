@@ -9,6 +9,7 @@ import {
 import { stackToSave, stackFromSave } from './save.js';
 import { xpForLevel, xpProgress, reduceIncomingDamage, rollDurability, armorStats } from './enchanting.js';
 import { getItemDef } from './items.js';
+import { iceSlipperiness, slideMomentum } from './ice.js';
 
 const GRAVITY = 28;
 const JUMP_VEL = 8.6;
@@ -51,6 +52,7 @@ export class Player {
     this.inLava = false;
     this.onHoney = false;
     this.onSlime = false;
+    this.onIce = false;
     this.didBounce = false;
     this.blocking = false;
     this.blockingActive = false;
@@ -182,6 +184,7 @@ export class Player {
     this.onGround = false;
     this.onHoney = false;
     this.onSlime = false;
+    this.onIce = false;
     this.didBounce = false;
     if (this.hurtCooldown > 0) this.hurtCooldown -= dt;
     if (this.swing > 0) this.swing = Math.max(0, this.swing - dt * 3.2);
@@ -219,8 +222,15 @@ export class Player {
     } else {
       // Lidt glidende acceleration for bedre følelse
       const accel = this.onGround || wasGround ? 14 : 4;
-      this.vel[0] += (wx * speed - this.vel[0]) * Math.min(1, accel * dt);
-      this.vel[2] += (wz * speed - this.vel[2]) * Math.min(1, accel * dt);
+      const slipperiness = iceSlipperiness(belowBlock);
+      if (wasGround && slipperiness !== null) {
+        const response = wl > 0 ? accel * 0.35 : 0;
+        this.vel[0] = slideMomentum(this.vel[0], wx * speed, dt, slipperiness, response);
+        this.vel[2] = slideMomentum(this.vel[2], wz * speed, dt, slipperiness, response);
+      } else {
+        this.vel[0] += (wx * speed - this.vel[0]) * Math.min(1, accel * dt);
+        this.vel[2] += (wz * speed - this.vel[2]) * Math.min(1, accel * dt);
+      }
       this.vel[1] -= GRAVITY * dt;
       if (this.vel[1] < -MAX_FALL) this.vel[1] = -MAX_FALL;
       if (this.onLadder && !this.flying) {
@@ -250,6 +260,7 @@ export class Player {
     this.headInWater = headBlock === 8;
     this.inLava = feetBlock === 41 || headBlock === 41;
     const groundBlock = this.world.getBlock(Math.floor(this.pos[0]), Math.floor(this.pos[1] - 0.2), Math.floor(this.pos[2]));
+    this.onIce = !this.flying && this.onGround && iceSlipperiness(groundBlock) !== null;
     this.onHoney = !this.flying && (groundBlock === B.HONEY_BLOCK || feetBlock === B.HONEY_BLOCK || bodyBlock === B.HONEY_BLOCK);
     this.onSlime = this.onSlime || groundBlock === B.SLIME_BLOCK || feetBlock === B.SLIME_BLOCK;
 

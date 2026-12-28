@@ -57,7 +57,7 @@ import {
   raycastBoats, findBoatDismount, serializeBoat, deserializeBoat, canMobBoardBoat,
 } from './boats.js';
 import { SMITHING_SLOTS, SMITHING_UPGRADES, smithingQuote, smithingUpgradeId } from './smithing.js';
-import { isIceBlock, iceBreakReplacement, iceMeltReplacement, meltIceBlock } from './ice.js';
+import { isIceBlock, iceSlipperiness, slideMomentum, iceBreakReplacement, iceMeltReplacement, meltIceBlock } from './ice.js';
 import { getBastionCenter } from './structures.js';
 
 export function runTests(game) {
@@ -3222,6 +3222,52 @@ export function runTests(game) {
       assert(iceMeltReplacement(w, 5, 40, 5, 'nether') === 0 && meltIceBlock(w, 5, 40, 5, 'nether') &&
         w.getBlock(5, 40, 5) === 0, 'smeltet is i Nether skal efterlade luft');
     } finally { for (const k of keys) game[k] = saved[k]; }
+  });
+
+  test('Ice physics: slipperiness og delt momentum-funktion', () => {
+    assert(iceSlipperiness(B.ICE) === 0.98 && iceSlipperiness(B.PACKED_ICE) === 0.98 &&
+      iceSlipperiness(B.BLUE_ICE) === 0.989 && iceSlipperiness(B.STONE) === null,
+    'kun isvarianterne skal have entity-slipperiness');
+    approx(slideMomentum(10, 0, 1, 0.98), 10 * Math.pow(0.98, 20), 1e-12, 'is-momentum efter ét sekund');
+    approx(slideMomentum(10, 0, 1, 0.989), 10 * Math.pow(0.989, 20), 1e-12, 'blue-ice-momentum efter ét sekund');
+    assert(slideMomentum(10, 0, 1, 0.989) > slideMomentum(10, 0, 1, 0.98),
+      'blue ice skal bevare mere momentum end almindelig is');
+    approx(slideMomentum(0, 4, 0.1, 0.98, 4.9), 1.96, 1e-12, 'input skal accelerere kontrolleret på is');
+    assert(slideMomentum(3, 2, 0, 0.98, 4.9) === 3, 'zero dt må ikke ændre momentum');
+  });
+
+  test('Ice physics: Player glider længere på is og blue ice', () => {
+    const make = (id, seed) => {
+      const w = flatMobWorld(seed);
+      for (let x = 0; x < 16; x++) for (let z = 0; z < 16; z++) w.setBlockRaw(x, 39, z, id);
+      const p = new Player(w); p.mode = 'survival'; p.teleport(5.5, 40.02, 5.5);
+      p.onGround = true; p.vel[2] = -4;
+      for (let i = 0; i < 10; i++) p.update(0.1, {});
+      return p;
+    };
+    const land = make(B.STONE, 8140), ice = make(B.ICE, 8141), blue = make(B.BLUE_ICE, 8142);
+    approx(land.vel[2], 0, 1e-6, 'normalt underlag skal stoppe spillerens gamle acceleration');
+    approx(ice.vel[2], -4 * Math.pow(0.98, 20), 1e-5, 'spillerens resthastighed på is');
+    approx(blue.vel[2], -4 * Math.pow(0.989, 20), 1e-5, 'spillerens resthastighed på blue ice');
+    assert(ice.pos[2] < land.pos[2] && blue.pos[2] < ice.pos[2] && ice.onIce && blue.onIce && !land.onIce,
+      'spilleren skal glide længere på is og længst på blue ice');
+  });
+
+  test('Ice physics: Mob bevarer momentum når AI stopper', () => {
+    const make = (id, seed) => {
+      const w = flatMobWorld(seed);
+      for (let x = 0; x < 16; x++) for (let z = 0; z < 16; z++) w.setBlockRaw(x, 39, z, id);
+      const g = mockMobGame(w, 0.8); g.player.pos = [15.5, 40.02, 15.5];
+      const mob = new Mob('pig', 5.5, 40.02, 5.5);
+      mob.onGround = true; mob.vel[2] = -2; mob.idle = true; mob.wanderTimer = 100;
+      for (let i = 0; i < 10; i++) mob.update(0.1, g);
+      return mob;
+    };
+    const land = make(B.STONE, 8143), ice = make(B.PACKED_ICE, 8144);
+    approx(land.vel[2], 0, 1e-6, 'mob-AI skal stadig stoppe normalt på land');
+    approx(ice.vel[2], -2 * Math.pow(0.98, 20), 1e-5, 'mobbens resthastighed på packed ice');
+    assert(ice.pos[2] < land.pos[2] && ice.onIce && !land.onIce,
+      'en idle mob skal glide videre på packed ice');
   });
 
   test('Boats: is, blå is, blandet underlag og underwater-friktion', () => {

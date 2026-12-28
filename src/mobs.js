@@ -7,6 +7,7 @@ import { I } from './items.js';
 import {
   createEffect, EFFECT_DEFS, speedMultiplier, serializeEffects, deserializeEffects,
 } from './effects.js';
+import { iceSlipperiness, slideMomentum } from './ice.js';
 
 export function mobDropCount(drop, rng = Math.random) {
   if (!drop) return 0;
@@ -335,6 +336,7 @@ export class Mob {
     this.yaw = Math.random() * Math.PI * 2;
     this.health = this.def.health;
     this.onGround = false;
+    this.onIce = false;
     this.fallPeak = this.pos[1];
     this.walkPhase = Math.random() * 10;
     this.moveAmount = 0;
@@ -442,6 +444,9 @@ export class Mob {
 
   update(dt, game) {
     const world = game.world, player = game.player;
+    const previousVelX = this.vel[0], previousVelZ = this.vel[2];
+    const groundBlock = world.getBlock(Math.floor(this.pos[0]), Math.floor(this.pos[1] - 0.2), Math.floor(this.pos[2]));
+    const slipperiness = !this.def.flying && this.onGround ? iceSlipperiness(groundBlock) : null;
     this.tickEffects(dt);
     const baseSpeed = this.moveSpeed();
     const day = game.sky ? game.sky.day : 1;
@@ -905,6 +910,13 @@ export class Mob {
       }
     }
 
+    if (slipperiness !== null) {
+      const desiredX = this.vel[0], desiredZ = this.vel[2];
+      const response = Math.hypot(desiredX, desiredZ) > 0.001 ? 4 : 0;
+      this.vel[0] = slideMomentum(previousVelX, desiredX, dt, slipperiness, response);
+      this.vel[2] = slideMomentum(previousVelZ, desiredZ, dt, slipperiness, response);
+    }
+
     // Tyngdekraft (ikke for flyvende mobs som flagermus)
     if (!this.def.flying) {
       this.vel[1] -= 28 * dt;
@@ -920,6 +932,8 @@ export class Mob {
     this.moveAxis(world, dt, 0);
     this.moveAxis(world, dt, 1);
     this.moveAxis(world, dt, 2);
+    const currentGroundBlock = world.getBlock(Math.floor(this.pos[0]), Math.floor(this.pos[1] - 0.2), Math.floor(this.pos[2]));
+    this.onIce = !this.def.flying && this.onGround && iceSlipperiness(currentGroundBlock) !== null;
 
     if (this.def.flying) this.fallPeak = this.pos[1];
     else if (!this.onGround) {
