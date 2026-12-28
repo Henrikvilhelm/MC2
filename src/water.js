@@ -7,6 +7,23 @@ export const WATER_TICK_INTERVAL = 0.25;
 export const WATER_MAX_LEVEL = 7;
 export const WATER_TICK_RADIUS = 64;
 export const WATER_MAX_CELLS_PER_TICK = 512;
+export const WATER_SWIM_UP_SPEED = 4.2;
+export const WATER_SWIM_DOWN_SPEED = 3.5;
+export const WATER_SINK_SPEED = 0.8;
+export const WATER_SURFACE_BUOYANCY_SPEED = 0.6;
+
+const WATER_ACTIVE_RESPONSE = 12;
+const WATER_IDLE_RESPONSE = 4;
+
+export function waterVerticalVelocity(current, dt, input = {}) {
+  const step = Math.max(0, Number.isFinite(dt) ? dt : 0);
+  const active = !!(input.jump || input.sneak);
+  const target = input.jump ? WATER_SWIM_UP_SPEED :
+    input.sneak ? -WATER_SWIM_DOWN_SPEED :
+      input.headInWater ? -WATER_SINK_SPEED : WATER_SURFACE_BUOYANCY_SPEED;
+  const response = active ? WATER_ACTIVE_RESPONSE : WATER_IDLE_RESPONSE;
+  return current + (target - current) * Math.min(1, step * response);
+}
 
 const HORIZONTAL = [[1, 0], [-1, 0], [0, 1], [0, -1]];
 const DIRECTIONS = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]];

@@ -78,7 +78,10 @@ import {
   canPlaceMinecart, tickMinecart, damageMinecart, raycastMinecarts, findMinecartDismount,
   serializeMinecart, deserializeMinecart,
 } from './minecarts.js';
-import { WATER_TICK_INTERVAL, tickWaterFlow } from './water.js';
+import {
+  WATER_TICK_INTERVAL, tickWaterFlow, waterVerticalVelocity,
+  WATER_SWIM_UP_SPEED, WATER_SWIM_DOWN_SPEED, WATER_SINK_SPEED, WATER_SURFACE_BUOYANCY_SPEED,
+} from './water.js';
 
 export function runTests(game) {
   const results = [];
@@ -5521,6 +5524,77 @@ export function runTests(game) {
     for (let i = 0; i < 3; i++) tickWaterFlow(w, [15.5, 5.5]);
     assert(w.getBlock(16, 40, 5) === B.FLOWING_WATER_1 && w.water.has(World.posKey(16, 40, 5)),
       'kantvand skal schedules igen når nabochunken indlæses');
+  });
+
+  test('Water physics: fælles vertikale svømmehastigheder', () => {
+    approx(waterVerticalVelocity(1, 0, { jump: true }), 1, 1e-12, 'zero-dt må ikke ændre hastigheden');
+    approx(waterVerticalVelocity(0, 1, { jump: true, headInWater: true }), WATER_SWIM_UP_SPEED, 1e-12,
+      'jump skal svømme opad');
+    approx(waterVerticalVelocity(0, 1, { sneak: true, headInWater: true }), -WATER_SWIM_DOWN_SPEED, 1e-12,
+      'sneak skal svømme nedad');
+    approx(waterVerticalVelocity(0, 1, { headInWater: true }), -WATER_SINK_SPEED, 1e-12,
+      'idle under vand skal synke langsomt');
+    approx(waterVerticalVelocity(0, 1, { headInWater: false }), WATER_SURFACE_BUOYANCY_SPEED, 1e-12,
+      'idle ved overfladen skal give buoyancy');
+  });
+
+  test('Water physics: spiller synker langsomt og kan dykke med sneak', () => {
+    const input = { forward: false, back: false, left: false, right: false, jump: false, sneak: false, sprint: false };
+    const makeWorld = seed => {
+      const w = flatMobWorld(seed);
+      for (let y = 40; y <= 45; y++) w.setBlockRaw(5, y, 5, B.WATER);
+      return w;
+    };
+    const idle = new Player(makeWorld(8260)); idle.teleport(5.5, 43, 5.5);
+    for (let i = 0; i < 60; i++) idle.update(1 / 60, input);
+    assert(idle.pos[1] > 42 && idle.vel[1] < 0 && idle.vel[1] > -1.5,
+      'idle spilleren skal synke langsomt i stedet for at ramme bunden: ' + idle.pos[1]);
+    const down = new Player(makeWorld(8261)); down.teleport(5.5, 43, 5.5);
+    for (let i = 0; i < 30; i++) down.update(1 / 60, { ...input, sneak: true });
+    assert(down.pos[1] < idle.pos[1] && down.pos[1] > 41 && down.vel[1] < -2,
+      'sneak skal give en kontrolleret hurtigere nedstigning: ' + down.pos[1]);
+  });
+
+  test('Water physics: spiller kan svømme op på en kant ved overfladen', () => {
+    const w = flatMobWorld(8262);
+    for (let y = 40; y <= 45; y++) {
+      w.setBlockRaw(5, y, 5, B.WATER);
+      w.setBlockRaw(6, y, 5, B.STONE);
+    }
+    const p = new Player(w); p.teleport(5.5, 40.02, 5.5); p.yaw = Math.PI / 2;
+    const input = { forward: true, back: false, left: false, right: false, jump: true, sneak: false, sprint: false };
+    for (let i = 0; i < 240; i++) {
+      input.forward = input.jump = p.pos[0] < 6.6;
+      p.update(1 / 60, input);
+      if (p.onGround && p.pos[0] > 6) break;
+    }
+    assert(p.onGround && p.pos[0] > 6 && p.pos[1] >= 46 && !p.inWater,
+      'jump + forward skal kunne forlade vandet på en én-blok-kant: ' + JSON.stringify(p.pos));
+  });
+
+  test('Water physics: mobs har reduceret synkning, hastighed og fallPeak', () => {
+    const w = flatMobWorld(8263);
+    for (let y = 40; y <= 45; y++) w.setBlockRaw(5, y, 5, B.WATER);
+    const player = new Player(w); player.teleport(12.5, 50, 12.5);
+    const pig = new Mob('pig', 5.5, 43, 5.5); pig.idle = true; pig.wanderTimer = 999; pig.fallPeak = 50;
+    const g = { world: w, player, sky: { day: 1 }, sfx: null, mobs: { mobs: [pig] } };
+    for (let i = 0; i < 60; i++) pig.update(1 / 60, g);
+    assert(pig.inWater && pig.headInWater && pig.pos[1] > 42 && pig.vel[1] < 0 && pig.vel[1] > -1.5,
+      'en idle mob skal synke langsomt og registrere vand: ' + pig.pos[1]);
+    approx(pig.fallPeak, pig.pos[1], 1e-6, 'vand skal nulstille mobbens fallPeak');
+    const moving = new Mob('pig', 5.5, 43, 5.5); moving.idle = false; moving.wanderTimer = 999; moving.yaw = 0;
+    moving.update(0.1, g);
+    approx(Math.hypot(moving.vel[0], moving.vel[2]), 0.78, 1e-6, 'mobben skal bevæge sig langsommere i vand');
+    for (let y = 40; y <= 45; y++) w.setBlockRaw(6, y, 5, B.STONE);
+    const blocked = new Mob('pig', 5.5499, 40.02, 5.5);
+    blocked.idle = false; blocked.wanderTimer = 999; blocked.yaw = Math.PI / 2;
+    blocked.update(0.1, g);
+    approx(blocked.vel[1], WATER_SWIM_UP_SPEED, 1e-6, 'en blokeret mob skal svømme opad i stedet for at sidde fast');
+    const landWorld = flatMobWorld(8264), land = new Mob('pig', 5.5, 40.02, 5.5);
+    land.idle = false; land.wanderTimer = 999; land.yaw = 0;
+    const landPlayer = new Player(landWorld); landPlayer.teleport(12.5, 50, 12.5);
+    land.update(0.1, { world: landWorld, player: landPlayer, sky: { day: 1 }, sfx: null, mobs: { mobs: [land] } });
+    approx(Math.hypot(land.vel[0], land.vel[2]), 1.3, 1e-6, 'landhastigheden skal være uændret');
   });
 
   test('Water: Game-timeren kører flow på det faktiske update-interval', () => {

@@ -10,6 +10,7 @@ import { stackToSave, stackFromSave } from './save.js';
 import { xpForLevel, xpProgress, reduceIncomingDamage, rollDurability, armorStats, enchLevel, depthStriderMultiplier, soulSandSpeedMultiplier, soulSpeedDurabilityChance } from './enchanting.js';
 import { getItemDef } from './items.js';
 import { iceSlipperiness, slideMomentum } from './ice.js';
+import { waterVerticalVelocity } from './water.js';
 
 const GRAVITY = 28;
 const JUMP_VEL = 8.6;
@@ -236,14 +237,21 @@ export class Player {
         this.vel[0] += (wx * speed - this.vel[0]) * Math.min(1, accel * dt);
         this.vel[2] += (wz * speed - this.vel[2]) * Math.min(1, accel * dt);
       }
-      this.vel[1] -= GRAVITY * dt;
-      if (this.vel[1] < -MAX_FALL) this.vel[1] = -MAX_FALL;
+      if (!this.inWater) {
+        this.vel[1] -= GRAVITY * dt;
+        if (this.vel[1] < -MAX_FALL) this.vel[1] = -MAX_FALL;
+      }
       if (this.onLadder && !this.flying) {
         // Stige: langsomt fald, space klatrer op, shift glider ned
         this.vel[1] = Math.max(this.vel[1], -3);
         if (input.jump) this.vel[1] = 3.6;
         else if (input.sneak) this.vel[1] = -3.5;
-      } else if (this.inWater || this.inLava) {
+      } else if (this.inWater) {
+        this.vel[1] = waterVerticalVelocity(this.vel[1], dt, {
+          jump: input.jump, sneak: input.sneak, headInWater: this.headInWater,
+        });
+        if (input.jump && !this.headInWater) this.vel[1] = Math.max(this.vel[1], JUMP_VEL);
+      } else if (this.inLava) {
         this.vel[1] = Math.max(this.vel[1], -4);
         if (input.jump) this.vel[1] = 4.2;
       } else if (input.jump && wasGround) {
