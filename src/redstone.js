@@ -4,7 +4,7 @@
 
 import {
   B, BLOCKS, repeaterDir, isRepeaterOn, repeaterId,
-  isComparator, isObserver, isPiston, comparatorId, observerId,
+  isComparator, isObserver, isPiston, comparatorId, observerId, isWaterBlock,
 } from './blocks.js';
 import { matchRecipe } from './recipes.js';
 import { toolMaxDur, getItemDef } from './items.js';
@@ -221,7 +221,7 @@ function comparatorInputs(world, x, y, z, st, signals) {
 function immovable(world, x, y, z, id) {
   if (!id) return false;
   if (id === B.BEDROCK || id === B.OBSIDIAN || id === B.PISTON_HEAD ||
-      id === B.PORTAL || id === B.END_PORTAL || id === B.WATER || id === B.LAVA || isPiston(id)) return true;
+      id === B.PORTAL || id === B.END_PORTAL || isWaterBlock(id) || id === B.LAVA || isPiston(id)) return true;
   if (BLOCKS[id] && BLOCKS[id].hardness === Infinity) return true;
   const k = key(x, y, z);
   // Første version flytter ikke containere/ovne, så deres items ikke kan mistes.

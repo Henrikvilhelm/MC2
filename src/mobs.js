@@ -1,7 +1,7 @@
 // mobs.js — mob-definitioner, AI, fysik, spawning, kamp og avl
 
 import { vec3 } from './math.js';
-import { BLOCKS, B, isSolid } from './blocks.js';
+import { BLOCKS, B, isSolid, isWaterBlock } from './blocks.js';
 import { WORLD_H, CHUNK } from './chunk.js';
 import { I } from './items.js';
 import {
@@ -528,7 +528,7 @@ export class Mob {
       const fx = Math.sin(this.yaw), fz = -Math.cos(this.yaw);
       const ahead = world.getBlock(
         Math.floor(this.pos[0] + fx * 0.9), Math.floor(this.pos[1] + 0.2), Math.floor(this.pos[2] + fz * 0.9));
-      if (ahead === B.WATER) this.yaw += Math.PI * (0.5 + Math.random() * 0.5);
+      if (isWaterBlock(ahead)) this.yaw += Math.PI * (0.5 + Math.random() * 0.5);
       const speed = this.idle ? 0 : baseSpeed;
       this.vel[0] = Math.sin(this.yaw) * speed;
       this.vel[2] = -Math.cos(this.yaw) * speed;
@@ -1204,7 +1204,7 @@ export class MobManager {
       if (world.getBlock(wx, sy + 1, wz) !== 0 || world.getBlock(wx, sy + 2, wz) !== 0) continue;
       const groundId = world.getBlock(wx, sy, wz);
       const light = world.getLight(wx, sy + 1, wz);
-      const badGround = groundId === B.LEAVES || groundId === B.WATER || groundId === B.LAVA;
+      const badGround = groundId === B.LEAVES || isWaterBlock(groundId) || groundId === B.LAVA;
 
       if (type === 'enderman') {
         if (badGround) continue;

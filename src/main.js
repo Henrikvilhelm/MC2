@@ -3,7 +3,7 @@
 
 import { clamp, smoothstep, lerp } from './math.js';
 import { buildAtlas } from './textures.js';
-import { BLOCKS, B, isRepeater, repeaterId } from './blocks.js';
+import { BLOCKS, B, isRepeater, repeaterId, isWaterBlock } from './blocks.js';
 import { World, createContainer, CONTAINER_SIZES } from './world.js';
 import { Player } from './player.js';
 import { Inventory } from './inventory.js';
@@ -46,6 +46,7 @@ import {
   tickMinecart, damageMinecart, raycastMinecarts, findMinecartDismount, deserializeMinecart,
 } from './minecarts.js';
 import { SMITHING_SLOTS, smithingQuote, smithingUpgradeId } from './smithing.js';
+import { WATER_TICK_INTERVAL, tickWaterFlow } from './water.js';
 import {
   tickBrewing, isBrewingIngredient, isBrewingFuel, isBrewingBottle,
   BREW_TIME, BREWING_SLOTS,
@@ -158,6 +159,7 @@ class Game {
     this.farmingTimer = 0;
     this.copperTimer = 0;
     this.iceTimer = 0;
+    this.waterTimer = 0;
     this.sky = { sunDir: [0, 1, 0], day: 1, timeOfDay: 0.3, fogNear: 60, fogFar: 120 };
 
     try {
@@ -335,6 +337,7 @@ class Game {
     this.farmingTimer = 0;
     this.copperTimer = 0;
     this.iceTimer = 0;
+    this.waterTimer = 0;
     this.frostWalkerLevel = 0;
     this.frostWalkerGround = false;
   }
@@ -949,7 +952,7 @@ class Game {
       } else {
         orb.pos[0] = next[0]; orb.pos[1] = next[1]; orb.pos[2] = next[2];
       }
-      if (this.world.getBlock(Math.floor(orb.pos[0]), Math.floor(orb.pos[1]), Math.floor(orb.pos[2])) === B.WATER) {
+      if (isWaterBlock(this.world.getBlock(Math.floor(orb.pos[0]), Math.floor(orb.pos[1]), Math.floor(orb.pos[2])))) {
         orb.vel[1] = Math.max(2, orb.vel[1]);
       }
     }
@@ -1061,7 +1064,7 @@ class Game {
 
   placeBoat(itemId, hit) {
     if (!hit || !this.world || !this.boats) return false;
-    const pos = hit.id === B.WATER
+    const pos = isWaterBlock(hit.id)
       ? [hit.x + 0.5, hit.y + 0.55, hit.z + 0.5]
       : [hit.x + (hit.nx || 0) + 0.5, hit.y + (hit.ny || 0) + 0.05, hit.z + (hit.nz || 0) + 0.5];
     const boat = createBoat(itemId, pos, this.player.yaw);
@@ -1621,7 +1624,7 @@ class Game {
         Math.floor(eye[0] + dir[0] * t),
         Math.floor(eye[1] + dir[1] * t),
         Math.floor(eye[2] + dir[2] * t));
-      if (id === B.WATER) { found = true; break; }
+      if (isWaterBlock(id)) { found = true; break; }
       if (id && BLOCKS[id].solid) break; // fyld ikke gennem vægge
     }
     if (!found) {
@@ -1666,7 +1669,7 @@ class Game {
       if (canFishAt(this.world, x, y, z)) {
         let openWater = true;
         for (let dx = -2; dx <= 2 && openWater; dx++) for (let dz = -2; dz <= 2; dz++) {
-          if (this.world.getBlock(x + dx, y, z + dz) !== B.WATER) { openWater = false; break; }
+          if (!isWaterBlock(this.world.getBlock(x + dx, y, z + dz))) { openWater = false; break; }
         }
         return { x, y, z, openWater };
       }
@@ -3371,6 +3374,19 @@ class Game {
     return freezeWaterAround(this.world, x, y, z, level, (wx, wy, wz) => !this.frostWalkerBlocked(wx, wy, wz));
   }
 
+  tickWater(dt) {
+    if (!this.world || !this.player) return 0;
+    const step = Number.isFinite(dt) ? Math.max(0, dt) : 0;
+    this.waterTimer = (this.waterTimer || 0) + step;
+    if (this.waterTimer < WATER_TICK_INTERVAL) return 0;
+    const steps = Math.min(5, Math.floor(this.waterTimer / WATER_TICK_INTERVAL));
+    this.waterTimer %= WATER_TICK_INTERVAL;
+    let changed = 0;
+    const center = [this.player.pos[0], this.player.pos[2]];
+    for (let i = 0; i < steps; i++) changed += tickWaterFlow(this.world, center);
+    return changed;
+  }
+
   tickIce(dt, rng = Math.random) {
     if (!this.world || !this.player) return;
     this.iceTimer = (this.iceTimer || 0) + dt;
@@ -3401,7 +3417,7 @@ class Game {
       for (const [key] of [...this.world.water]) {
         const [x, y, z] = key.split(',').map(Number);
         if (Math.abs(x - px) > 64 || Math.abs(z - pz) > 64) continue;
-        if (this.world.getBlock(x, y, z) !== B.WATER) {
+        if (!isWaterBlock(this.world.getBlock(x, y, z))) {
           this.world.water.delete(key);
           continue;
         }
@@ -3809,6 +3825,7 @@ class Game {
     if (this.world && this.player) this.tickFarming(dt);
     if (this.world && this.player) this.tickCopper(dt);
     if (this.world && this.player) this.tickFrostWalker();
+    if (this.world && this.player) this.tickWater(dt);
     if (this.world && this.player) this.tickIce(dt);
     if (this.world && this.player) this.updateProjectiles(dt);
     if (this.world && this.player) this.tickBoats(dt, this.state === 'playing' ? this.readInput() : {});

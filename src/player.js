@@ -1,7 +1,7 @@
 // player.js — spiller-fysik: AABB-kollision mod voxels, gang/flyvning, faldskade
 
 import { vec3 } from './math.js';
-import { isSolid, B } from './blocks.js';
+import { isSolid, B, isWaterBlock } from './blocks.js';
 import { WORLD_H } from './chunk.js';
 import {
   EFFECT_DEFS, createEffect, speedMultiplier, serializeEffects, deserializeEffects,
@@ -259,10 +259,10 @@ export class Player {
     // Vand/lava-tjek
     const feetBlock = this.world.getBlock(Math.floor(this.pos[0]), Math.floor(this.pos[1] + 0.4), Math.floor(this.pos[2]));
     const headBlock = this.world.getBlock(Math.floor(this.pos[0]), Math.floor(this.pos[1] + this.eyeHeight), Math.floor(this.pos[2]));
-    this.inWater = feetBlock === 8;
+    this.inWater = isWaterBlock(feetBlock);
     const bodyBlock = this.world.getBlock(Math.floor(this.pos[0]), Math.floor(this.pos[1] + 0.9), Math.floor(this.pos[2]));
     this.onLadder = !this.flying && (feetBlock === B.LADDER || bodyBlock === B.LADDER);
-    this.headInWater = headBlock === 8;
+    this.headInWater = isWaterBlock(headBlock);
     this.inLava = feetBlock === 41 || headBlock === 41;
     const groundBlock = this.world.getBlock(Math.floor(this.pos[0]), Math.floor(this.pos[1] - 0.2), Math.floor(this.pos[2]));
     this.onIce = !this.flying && this.onGround && iceSlipperiness(groundBlock) !== null;

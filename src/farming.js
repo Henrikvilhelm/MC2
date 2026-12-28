@@ -1,7 +1,7 @@
 // farming.js — crops, farmland-hydration og høst-regler.
 // Blok-ID'et indeholder vækststadiet, så almindelige world edits også gemmer væksten.
 
-import { B, BLOCKS } from './blocks.js';
+import { B, BLOCKS, isWaterBlock } from './blocks.js';
 import { I } from './items.js';
 import { WORLD_H } from './chunk.js';
 
@@ -91,7 +91,7 @@ export function sugarCaneHeight(world, x, baseY, z) {
 export function sugarCaneHasWater(world, x, baseY, z) {
   const soilY = baseY - 1;
   for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
-    if (world.getBlock(x + dx, soilY, z + dz) === B.WATER || world.getBlock(x + dx, baseY, z + dz) === B.WATER) return true;
+    if (isWaterBlock(world.getBlock(x + dx, soilY, z + dz)) || isWaterBlock(world.getBlock(x + dx, baseY, z + dz))) return true;
   }
   return false;
 }
@@ -137,7 +137,7 @@ export function hasWaterNearby(world, x, y, z) {
   for (let dy = 0; dy <= 1; dy++)
     for (let dx = -4; dx <= 4; dx++)
       for (let dz = -4; dz <= 4; dz++) {
-        if (world.getBlock(x + dx, y + dy, z + dz) === B.WATER) return true;
+        if (isWaterBlock(world.getBlock(x + dx, y + dy, z + dz))) return true;
       }
   return false;
 }

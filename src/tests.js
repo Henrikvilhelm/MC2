@@ -6,7 +6,10 @@ import { Player, SHIELD_BLOCK_DELAY, SHIELD_DISABLE_TIME } from './player.js';
 import { Inventory } from './inventory.js';
 import { Chunk, generateMeshData, CHUNK, WORLD_H, SEA_LEVEL, VERTEX_FLOATS } from './chunk.js';
 import { buildAtlas, ATLAS_COLS, ATLAS_SIZE, TILE } from './textures.js';
-import { BLOCKS, B, CREATIVE_BLOCKS, BIOME_BLOCK_IDS } from './blocks.js';
+import {
+  BLOCKS, B, CREATIVE_BLOCKS, BIOME_BLOCK_IDS, isWaterBlock, isWaterSource, isFallingWater,
+  waterLevel, waterBlockId, waterSurfaceHeight,
+} from './blocks.js';
 import { vec3 } from './math.js';
 import { MobManager, Mob, rayAABB, MOB_TYPES, serializeMob, deserializeMob, mobDropCount } from './mobs.js';
 import { matchRecipe, consumeGrid, SMELTING, FUELS, RECIPES, COOK_TIME } from './recipes.js';
@@ -75,6 +78,7 @@ import {
   canPlaceMinecart, tickMinecart, damageMinecart, raycastMinecarts, findMinecartDismount,
   serializeMinecart, deserializeMinecart,
 } from './minecarts.js';
+import { WATER_TICK_INTERVAL, tickWaterFlow } from './water.js';
 
 export function runTests(game) {
   const results = [];
@@ -5404,6 +5408,146 @@ export function runTests(game) {
     } finally {
       for (const k of keys) game[k] = saved[k];
     }
+  });
+
+  test('Water: flow-registry, mesh og eksisterende vand-forbrugere', () => {
+    const ids = [B.WATER, B.FALLING_WATER];
+    for (let level = 1; level <= 7; level++) ids.push(B[`FLOWING_WATER_${level}`], B[`FALLING_WATER_${level}`]);
+    assert(B.FLOWING_WATER_1 === 410 && B.FALLING_WATER_7 === 424 && ids.length === 16,
+      'flow skal bruge appended shared ID 410–424');
+    for (const id of ids) {
+      assert(isWaterBlock(id) && BLOCKS[id].liquid && BLOCKS[id].hardness === Infinity &&
+        BLOCKS[id].drop === 0 && !BLOCKS[id].targetable && tileIndex[BLOCKS[id].tiles.top] !== undefined && !ITEMS[id],
+      'ugyldig flow-blokdefinition: ' + id);
+      if (id !== B.WATER) assert(!BLOCKS[id].placeable && !CREATIVE_BLOCKS.includes(id),
+        'flow-tilstande må ikke være separate creative-items: ' + id);
+    }
+    assert(isWaterSource(B.WATER) && !isWaterSource(B.FLOWING_WATER_1) &&
+      isFallingWater(B.FALLING_WATER) && !isFallingWater(B.FLOWING_WATER_1) &&
+      waterLevel(B.FLOWING_WATER_7) === 7 && waterBlockId(0) === B.WATER &&
+      waterBlockId(0, true) === B.FALLING_WATER && waterBlockId(7) === B.FLOWING_WATER_7,
+    'flow-hjælpere skal bevare niveau, source og faldtilstand');
+    approx(waterSurfaceHeight(B.WATER), 1, 1e-12, 'source-højde');
+    approx(waterSurfaceHeight(B.FLOWING_WATER_1), 0.875, 1e-12, 'niveau 1-højde');
+    approx(waterSurfaceHeight(B.FLOWING_WATER_7), 0.125, 1e-12, 'niveau 7-højde');
+    approx(waterSurfaceHeight(B.FALLING_WATER), 1, 1e-12, 'faldende vand skal være fuldt');
+    const w = flatMobWorld(8250);
+    w.setBlockRaw(5, 40, 5, B.WATER);
+    w.setBlockRaw(6, 40, 5, B.FLOWING_WATER_1);
+    const mesh = generateMeshData(w, w.getChunk(0, 0), tileIndex);
+    const heights = [];
+    for (let i = 1; i < mesh.water.verts.length; i += VERTEX_FLOATS) heights.push(mesh.water.verts[i]);
+    assert(heights.includes(41) && heights.includes(40.875) && heights.every(Number.isFinite),
+      'mesh skal vise source og lavere flowing water uden interne fulde kuber');
+    assert(canFishAt(w, 6, 40, 5) && hasWaterNearby(w, 5, 39, 5) && sugarCaneHasWater(w, 5, 40, 5),
+      'fiskeri, farmland og sukkerrør skal genkende flowing water');
+    assert(boatSurface(w, [6.5, 40.2, 5.5]).inWater && waterFreezeReplacement(w, 6, 40, 5, 'snow') === null,
+      'både skal flyde på flow, mens kun source water kan fryse post-generation');
+    const p = new Player(w);
+    const input = { forward: false, back: false, left: false, right: false, jump: false, sneak: false, sprint: false };
+    p.teleport(6.5, 40.02, 5.5);
+    p.update(0.016, input);
+    assert(p.inWater && !p.headInWater, 'spilleren skal registrere flowing water ved fødderne');
+    w.setBlockRaw(6, 41, 5, B.FLOWING_WATER_2);
+    p.update(0.016, input);
+    assert(p.headInWater, 'spilleren skal registrere flowing water ved hovedet');
+  });
+
+  test('Water: horisontal spredning, rækkevidde, obstruction, save og udtørring', () => {
+    const w = flatMobWorld(8251);
+    w.setBlockRaw(5, 40, 6, B.STONE);
+    w.setBlock(5, 40, 5, B.WATER);
+    assert(tickWaterFlow(w, [5.5, 5.5]) === 3, 'kilden skal sprede sig til tre åbne naboer');
+    assert(w.getBlock(6, 40, 5) === B.FLOWING_WATER_1 && w.getBlock(4, 40, 5) === B.FLOWING_WATER_1 &&
+      w.getBlock(5, 40, 4) === B.FLOWING_WATER_1 && w.getBlock(5, 40, 6) === B.STONE &&
+      w.getBlock(5, 40, 7) === 0, 'første tick skal respektere solide blokke');
+    for (let i = 0; i < 14; i++) tickWaterFlow(w, [5.5, 5.5]);
+    assert(w.getBlock(12, 40, 5) === B.FLOWING_WATER_7 && w.getBlock(13, 40, 5) === 0,
+      'Overworld-flow skal nå niveau 7 på syv blokke og ikke længere');
+    for (let x = 6; x <= 12; x++) assert(w.water.get(World.posKey(x, 40, 5)) === w.getBlock(x, 40, 5),
+      'water-registry skal matche hvert flow-niveau');
+    const w2 = new World(w.seed);
+    w2.tileIndex = tileIndex;
+    w2.loadEdits(JSON.parse(JSON.stringify(w.serializeEdits())));
+    w2.ensureChunk(0, 0);
+    assert(w2.getBlock(12, 40, 5) === B.FLOWING_WATER_7 && w2.water.has(World.posKey(12, 40, 5)),
+      'flow-niveau skal overleve edits/save-reload som Uint16');
+    w.setBlock(5, 40, 5, 0);
+    for (let i = 0; i < 40; i++) tickWaterFlow(w, [5.5, 5.5]);
+    assert([...w.water.keys()].every(key => Number(key.split(',')[1]) < 40),
+      'alt flow over platformen skal forsvinde når kilden fjernes');
+  });
+
+  test('Water: nedadgående fald og spredning ved bunden uden nye sources', () => {
+    const w = flatMobWorld(8252);
+    for (let x = 0; x < 16; x++) for (let z = 0; z < 16; z++) {
+      w.setBlockRaw(x, 39, z, 0);
+      w.setBlockRaw(x, 38, z, B.STONE);
+    }
+    w.setBlock(5, 40, 5, B.WATER);
+    tickWaterFlow(w, [5.5, 5.5]);
+    assert(w.getBlock(5, 39, 5) === B.FALLING_WATER && isFallingWater(w.getBlock(5, 39, 5)) &&
+      waterLevel(w.getBlock(5, 39, 5)) === 0 && w.getBlock(5, 40, 5) === B.WATER,
+    'første tick skal skabe faldende vand under kilden');
+    tickWaterFlow(w, [5.5, 5.5]);
+    assert(w.getBlock(6, 39, 5) === B.FLOWING_WATER_1 && w.getBlock(6, 40, 5) === B.FLOWING_WATER_1,
+      'vand skal sprede horisontalt når faldet rammer fast bund');
+    for (let i = 0; i < 12; i++) tickWaterFlow(w, [5.5, 5.5]);
+    assert(w.getBlock(12, 39, 5) === B.FALLING_WATER_7 && w.getBlock(13, 39, 5) === 0 &&
+      w.getBlock(5, 39, 5) === B.FALLING_WATER, 'faldet skal bevare styrke og give syv bloks rækkevidde ved bunden');
+    w.setBlock(5, 40, 5, 0);
+    for (let i = 0; i < 40; i++) tickWaterFlow(w, [5.5, 5.5]);
+    assert([...w.water.keys()].every(key => Number(key.split(',')[1]) < 39),
+      'fald og bundflow skal også udtørre efter kilden fjernes');
+  });
+
+  test('Water: unloaded chunks blokerer flow og genoptager det ved load', () => {
+    const w = new World(8253);
+    w.tileIndex = tileIndex;
+    w.ensureChunk(0, 0);
+    for (let x = 0; x < 16; x++) for (let z = 0; z < 16; z++) {
+      w.setBlockRaw(x, 39, z, B.STONE);
+      for (let y = 40; y < WORLD_H; y++) w.setBlockRaw(x, y, z, 0);
+    }
+    w.setBlock(15, 40, 5, B.WATER);
+    for (let i = 0; i < 3; i++) tickWaterFlow(w, [15.5, 5.5]);
+    assert(w.getBlock(16, 40, 5) === 0 && !w.edits.has(World.key(1, 0)),
+      'unloaded space må ikke fortolkes som luft og redigeres');
+    w.ensureChunk(1, 0);
+    for (let x = 16; x < 32; x++) for (let z = 0; z < 16; z++) {
+      w.setBlockRaw(x, 39, z, B.STONE);
+      for (let y = 40; y < WORLD_H; y++) w.setBlockRaw(x, y, z, 0);
+    }
+    for (let i = 0; i < 3; i++) tickWaterFlow(w, [15.5, 5.5]);
+    assert(w.getBlock(16, 40, 5) === B.FLOWING_WATER_1 && w.water.has(World.posKey(16, 40, 5)),
+      'kantvand skal schedules igen når nabochunken indlæses');
+  });
+
+  test('Water: Game-timeren kører flow på det faktiske update-interval', () => {
+    const keys = ['world', 'player', 'waterTimer'];
+    const saved = {}; for (const k of keys) saved[k] = game[k];
+    try {
+      const w = flatMobWorld(8254), p = new Player(w);
+      p.teleport(5.5, 40.02, 5.5);
+      game.world = w; game.player = p; game.waterTimer = 0;
+      w.setBlock(5, 40, 5, B.WATER);
+      assert(game.tickWater(WATER_TICK_INTERVAL / 2) === 0 && w.getBlock(6, 40, 5) === 0,
+        'flow må ikke køre før 0,25 sekunder');
+      assert(game.tickWater(WATER_TICK_INTERVAL / 2) > 0 && w.getBlock(6, 40, 5) === B.FLOWING_WATER_1,
+        'Game.tickWater skal sprede kilden på intervallet');
+    } finally { for (const k of keys) game[k] = saved[k]; }
+  });
+
+  test('Water: chunk-unload og reload bevarer flow-ID og registre', () => {
+    const w = flatMobWorld(8255), key = World.posKey(6, 40, 5);
+    w.setBlock(6, 40, 5, B.FLOWING_WATER_3);
+    assert(w.water.get(key) === B.FLOWING_WATER_3 && w.waterUpdates.has(key), 'flow skal registreres og schedules');
+    w.update(1000, 1000, 0, 0, 0.016);
+    assert(!w.chunks.has(World.key(0, 0)) && !w.water.has(key) && !w.waterUpdates.has(key),
+      'unload skal rydde både water-registry og aktiv kø');
+    w.ensureChunk(0, 0);
+    assert(w.getBlock(6, 40, 5) === B.FLOWING_WATER_3 && w.water.get(key) === B.FLOWING_WATER_3 &&
+      w.waterUpdates.has(key), 'reload skal genopbygge flow fra edits og genstarte dets tick');
   });
 
   return results;

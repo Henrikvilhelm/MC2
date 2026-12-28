@@ -1,6 +1,6 @@
 // chunk.js — chunk-data + mesh-generering (ren data, ingen WebGL — kan testes headless)
 
-import { BLOCKS, B } from './blocks.js';
+import { BLOCKS, B, isWaterBlock, waterSurfaceHeight } from './blocks.js';
 import { tileUV } from './textures.js';
 
 export const CHUNK = 16;
@@ -144,6 +144,29 @@ export function generateMeshData(world, chunk, tileIndex) {
         const bt = tiles[id];
         const buf = bufs[def.pass] || bufs.opaque;
         const em = def.emissive ? 1 : 0;
+
+        if (def.renderType === 'water') {
+          const height = waterSurfaceHeight(id);
+          for (let fi = 0; fi < 6; fi++) {
+            const f = FACES[fi];
+            const nx = x + f.n[0], ny = y + f.n[1], nz = z + f.n[2];
+            const nid = getB(nx, ny, nz);
+            const ndef = BLOCKS[nid];
+            if (ndef?.opaque || (f.n[1] !== 0 && isWaterBlock(nid))) continue;
+            let bottom = 0;
+            if (f.n[1] === 0) {
+              const neighborHeight = isWaterBlock(nid) ? waterSurfaceHeight(nid) : 0;
+              if (neighborHeight >= height) continue;
+              bottom = neighborHeight;
+            }
+            const corners = f.corners.map(c => [x + c[0], y + (c[1] ? height : bottom), z + c[2]]);
+            const sky = getL(nx, ny, nz) / 15;
+            const block = getBL(nx, ny, nz) / 15;
+            const light = [f.shade, f.shade, f.shade, f.shade];
+            pushQuad(buf, corners, f.uvs, tileUV(bt[f.tile]), light, sky, block, em, null);
+          }
+          continue;
+        }
 
         if (def.renderType === 'post') {
           // Tynd centreret søjle (fakkel m.m.) — 6 sider, ingen AO

@@ -3,13 +3,14 @@
 
 import { Chunk, CHUNK, WORLD_H, generateMeshData } from './chunk.js';
 import { Generator, computeLight, computeLightColumn } from './generator.js';
-import { BLOCKS, B, isRedstoneComponent } from './blocks.js';
+import { BLOCKS, B, isRedstoneComponent, isWaterBlock, isWaterSource } from './blocks.js';
 import { recomputeRedstone, tickRedstone, cleanupPistonBlock } from './redstone.js';
 import { createFurnaceState, serializeFurnace, deserializeFurnace } from './furnace.js';
 import { isCropBlock, isFarmlandBlock } from './farming.js';
 import { isCopperBlock } from './copper.js';
 import { createBrewingState, brewingRecipeKey } from './brewing.js';
 import { stackToSave, stackFromSave } from './save.js';
+import { queueWaterUpdate, queueWaterUpdates } from './water.js';
 
 // Container-blokke: blok-id -> antal slots
 export const CONTAINER_SIZES = {
@@ -54,6 +55,7 @@ export class World {
     this.copper = new Map();
     this.ice = new Map();
     this.water = new Map();
+    this.waterUpdates = new Set();
     this.frostedIce = new Map();
     this.frostedIceAges = new Map();
     this.endCrystals = new Map();      // "x,y,z" -> END_CRYSTAL (genopbygges fra chunks)
@@ -75,6 +77,7 @@ export class World {
     const ed = this.edits.get(key);
     if (ed) for (const [idx, id] of ed) chunk.blocks[idx] = id;
     // Registrér lyskilder og redstone-komponenter
+    const loadedWater = [];
     for (let y = 0; y < WORLD_H; y++)
       for (let z = 0; z < CHUNK; z++)
         for (let x = 0; x < CHUNK; x++) {
@@ -91,7 +94,10 @@ export class World {
           if (isFarmlandBlock(id)) this.farmland.set(farmingKey, id);
           if (isCopperBlock(id)) this.copper.set(farmingKey, id);
           if (id === B.ICE) this.ice.set(farmingKey, id);
-          if (id === B.WATER) this.water.set(farmingKey, id);
+          if (isWaterBlock(id)) {
+            this.water.set(farmingKey, id);
+            loadedWater.push([cx * CHUNK + x, y, cz * CHUNK + z, id]);
+          }
           if (id === B.FROSTED_ICE) {
             if (!this.frostedIceAges.has(farmingKey)) this.frostedIceAges.set(farmingKey, 0);
             this.frostedIce.set(farmingKey, this.frostedIceAges.get(farmingKey));
@@ -116,6 +122,19 @@ export class World {
     computeLight(chunk);
     this.computeChunkBlockLight(chunk);
     this.chunks.set(key, chunk);
+    for (const [x, y, z, id] of loadedWater) {
+      if (!isWaterSource(id) || DIRS6.some(([dx, dy, dz]) =>
+        !isWaterBlock(this.getBlock(x + dx, y + dy, z + dz)))) queueWaterUpdate(this, x, y, z);
+    }
+    for (let y = 0; y < WORLD_H; y++) for (let i = 0; i < CHUNK; i++) {
+      const edges = [
+        [cx * CHUNK - 1, y, cz * CHUNK + i], [cx * CHUNK + CHUNK, y, cz * CHUNK + i],
+        [cx * CHUNK + i, y, cz * CHUNK - 1], [cx * CHUNK + i, y, cz * CHUNK + CHUNK],
+      ];
+      for (const [x, yy, z] of edges) {
+        if (isWaterBlock(this.getBlock(x, yy, z))) queueWaterUpdate(this, x, yy, z);
+      }
+    }
     for (let dz = -1; dz <= 1; dz++)
       for (let dx = -1; dx <= 1; dx++)
         if (dx !== 0 || dz !== 0) this.markDirty(cx + dx, cz + dz);
@@ -250,6 +269,7 @@ export class World {
     this.updateEmissiveReg(chunk, idx, lx, wy, lz, oldId, id);
     this.updateRedstoneReg(wx, wy, wz, oldId, id);
     this.updateFarmingReg(wx, wy, wz, oldId, id);
+    queueWaterUpdates(this, wx, wy, wz, oldId, id);
     this.updateEndCrystalReg(wx, wy, wz, oldId, id);
     computeLightColumn(chunk, lx, lz);
     if (this.deferLight) this.queueLightAround(wx, wz);
@@ -296,6 +316,7 @@ export class World {
     this.updateEmissiveReg(chunk, idx, lx, wy, lz, oldId, id);
     this.updateRedstoneReg(wx, wy, wz, oldId, id);
     this.updateFarmingReg(wx, wy, wz, oldId, id);
+    queueWaterUpdates(this, wx, wy, wz, oldId, id);
     this.updateEndCrystalReg(wx, wy, wz, oldId, id);
     computeLightColumn(chunk, lx, lz);
     if (this.deferLight) this.queueLightAround(wx, wz);
@@ -369,8 +390,8 @@ export class World {
         this.frostedIceAges.delete(k);
       }
     }
-    if (oldId === B.WATER || newId === B.WATER) {
-      if (newId === B.WATER) this.water.set(k, newId);
+    if (isWaterBlock(oldId) || isWaterBlock(newId)) {
+      if (isWaterBlock(newId)) this.water.set(k, newId);
       else this.water.delete(k);
     }
   }
@@ -521,6 +542,11 @@ export class World {
             if (Math.floor(Number(parts[0]) / CHUNK) === chunk.cx &&
                 Math.floor(Number(parts[2]) / CHUNK) === chunk.cz) registry.delete(pos);
           }
+        }
+        for (const pos of this.waterUpdates) {
+          const parts = pos.split(',');
+          if (Math.floor(Number(parts[0]) / CHUNK) === chunk.cx &&
+              Math.floor(Number(parts[2]) / CHUNK) === chunk.cz) this.waterUpdates.delete(pos);
         }
         this.chunks.delete(key);
         this.unloadedQueue.push(chunk);

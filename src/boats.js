@@ -1,4 +1,4 @@
-import { B, BLOCKS } from './blocks.js';
+import { B, BLOCKS, isWaterBlock } from './blocks.js';
 import { BOAT_BY_ITEM } from './items.js';
 import { rayAABB } from './mobs.js';
 
@@ -73,9 +73,9 @@ export function boatSurface(world, pos) {
   const centerId = world.getBlock(x, Math.floor(pos[1] + 0.2), z);
   const supportY = Math.floor(pos[1] - 0.15);
   const belowId = world.getBlock(x, supportY, z);
-  const inWater = centerId === B.WATER;
+  const inWater = isWaterBlock(centerId);
   const inLava = centerId === B.LAVA;
-  const submerged = world.getBlock(x, Math.floor(pos[1] + BOAT_HEIGHT), z) === B.WATER;
+  const submerged = isWaterBlock(world.getBlock(x, Math.floor(pos[1] + BOAT_HEIGHT), z));
   const half = BOAT_WIDTH / 2;
   let frictionTotal = 0, slipperinessTotal = 0, supports = 0;
   for (let sx = Math.floor(pos[0] - half); sx <= Math.floor(pos[0] + half); sx++) {

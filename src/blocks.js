@@ -59,6 +59,11 @@ export const B = {
   ANCIENT_DEBRIS: 387, NETHERITE_BLOCK: 390, SMITHING_TABLE: 391,
   ICE: 402, PACKED_ICE: 403, BLUE_ICE: 404,
   RAIL_X: 406, RAIL_Z: 407, FROSTED_ICE: 409,
+  FLOWING_WATER_1: 410, FLOWING_WATER_2: 411, FLOWING_WATER_3: 412,
+  FLOWING_WATER_4: 413, FLOWING_WATER_5: 414, FLOWING_WATER_6: 415,
+  FLOWING_WATER_7: 416, FALLING_WATER: 417, FALLING_WATER_1: 418,
+  FALLING_WATER_2: 419, FALLING_WATER_3: 420, FALLING_WATER_4: 421,
+  FALLING_WATER_5: 422, FALLING_WATER_6: 423, FALLING_WATER_7: 424,
 };
 
 // solid: kollision · opaque: culler nabo-flader & blokerer lys · liquid: væske-pass
@@ -94,10 +99,19 @@ def(B.COBBLE, 'Brosten', { tiles: { top: 'cobblestone' }, hardness: 2.2, toolKin
 def(B.SAND, 'Sand', { tiles: { top: 'sand' }, hardness: 0.5, toolKind: 'shovel' });
 def(B.LOG, 'Eg træstamme', { tiles: { top: 'log_top', side: 'log_side', bottom: 'log_top' }, hardness: 1.8, toolKind: 'axe' });
 def(B.LEAVES, 'Blade', { tiles: { top: 'leaves' }, hardness: 0.25, drop: 0, opaque: false, lightAtten: 2, leaves: true, dropAlt: { id: 134, chance: 0.08 }, dropAlts: [{ id: 137, chance: 0.12 }] });
-def(B.WATER, 'Vand', {
-  tiles: { top: 'water' }, solid: false, opaque: false, aoSolid: false, liquid: true, pass: 'water',
-  lightAtten: 3, hardness: Infinity, drop: 0, targetable: false,
-});
+function defWater(id, name, level, falling = false, source = false) {
+  def(id, name, {
+    tiles: { top: 'water' }, solid: false, opaque: false, aoSolid: false, liquid: true, pass: 'water',
+    renderType: 'water', lightAtten: 3, hardness: Infinity, drop: 0, targetable: false, placeable: source,
+    water: true, waterLevel: level, waterFalling: falling, waterSource: source,
+  });
+}
+defWater(B.WATER, 'Vand', 0, false, true);
+for (let level = 1; level <= 7; level++) {
+  defWater(B[`FLOWING_WATER_${level}`], `Flydende vand (${level})`, level);
+  defWater(B[`FALLING_WATER_${level}`], `Faldende vand (${level})`, level, true);
+}
+defWater(B.FALLING_WATER, 'Faldende vand', 0, true);
 def(B.PLANKS, 'Planker', { tiles: { top: 'planks' }, hardness: 1.8, toolKind: 'axe' });
 def(B.COAL_ORE, 'Kulmalm', { tiles: { top: 'coal_ore' }, hardness: 3, drop: 101, toolKind: 'pickaxe', toolRequired: 'pickaxe' });
 def(B.IRON_ORE, 'Jernmalm', { tiles: { top: 'iron_ore' }, hardness: 3, drop: B.IRON_ORE, toolKind: 'pickaxe', toolRequired: 'pickaxe', toolTier: 'stone' });
@@ -606,6 +620,19 @@ export const REDSTONE_IDS = new Set([
   B.CRAFTER, B.COMPARATOR, B.COMPARATOR_SUB, B.OBSERVER, B.OBSERVER_ON,
   B.PISTON, B.STICKY_PISTON, B.DOOR_CLOSED, B.DOOR_OPEN, B.TNT, B.TNT_LIT,
 ]);
+
+export function isWaterBlock(id) { return !!BLOCKS[id]?.water; }
+export function waterLevel(id) { return isWaterBlock(id) ? BLOCKS[id].waterLevel : -1; }
+export function isFallingWater(id) { return isWaterBlock(id) && BLOCKS[id].waterFalling; }
+export function isWaterSource(id) { return isWaterBlock(id) && BLOCKS[id].waterSource; }
+export function waterBlockId(level, falling = false) {
+  const value = Math.max(0, Math.min(7, Math.floor(Number.isFinite(level) ? level : 0)));
+  if (falling) return value === 0 ? B.FALLING_WATER : B[`FALLING_WATER_${value}`];
+  return value === 0 ? B.WATER : B[`FLOWING_WATER_${value}`];
+}
+export function waterSurfaceHeight(id) {
+  return isWaterBlock(id) && !isFallingWater(id) ? 1 - waterLevel(id) / 8 : isWaterBlock(id) ? 1 : 0;
+}
 
 export function isOpaque(id) { return id !== 0 && BLOCKS[id].opaque; }
 export function isSolid(id) { return id !== 0 && BLOCKS[id].solid; }

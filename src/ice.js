@@ -1,4 +1,4 @@
-import { B, BLOCKS } from './blocks.js';
+import { B, BLOCKS, isWaterBlock, isWaterSource } from './blocks.js';
 
 const DIRECTIONS = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]];
 
@@ -46,10 +46,10 @@ export function isSnowyBiome(biome) {
 }
 
 export function waterFreezeReplacement(world, x, y, z, biome) {
-  if (world.getBlock(x, y, z) !== B.WATER || !isSnowyBiome(biome)) return null;
+  if (!isWaterSource(world.getBlock(x, y, z)) || !isSnowyBiome(biome)) return null;
   if (world.getBlockLight(x, y, z) >= 10 || world.getLight(x, y + 1, z) !== 15) return null;
   const exposed = [[1, 0], [-1, 0], [0, 1], [0, -1]]
-    .some(([dx, dz]) => world.getBlock(x + dx, y, z + dz) !== B.WATER);
+    .some(([dx, dz]) => !isWaterBlock(world.getBlock(x + dx, y, z + dz)));
   return exposed ? B.ICE : null;
 }
 
@@ -71,7 +71,7 @@ export function freezeWaterAround(world, cx, y, cz, level, allowed = null) {
   for (let dx = -radius; dx <= radius; dx++) for (let dz = -radius; dz <= radius; dz++) {
     if (dx * dx + dz * dz > radius * radius) continue;
     const x = cx + dx, z = cz + dz;
-    if (world.getBlock(x, y, z) !== B.WATER || world.getBlock(x, y + 1, z) !== 0) continue;
+    if (!isWaterBlock(world.getBlock(x, y, z)) || world.getBlock(x, y + 1, z) !== 0) continue;
     if (allowed && !allowed(x, y, z)) continue;
     if (world.setBlock(x, y, z, B.FROSTED_ICE)) changed++;
   }

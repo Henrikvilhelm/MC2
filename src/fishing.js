@@ -1,4 +1,4 @@
-import { B } from './blocks.js';
+import { isWaterBlock } from './blocks.js';
 import { I } from './items.js';
 import { ENCHANTMENTS } from './enchanting.js';
 
@@ -55,5 +55,5 @@ export function rollFishingLoot(rng = Math.random) {
 }
 
 export function canFishAt(world, x, y, z) {
-  return world.getBlock(x, y, z) === B.WATER && world.getBlock(x, y + 1, z) === 0;
+  return isWaterBlock(world.getBlock(x, y, z)) && world.getBlock(x, y + 1, z) === 0;
 }
