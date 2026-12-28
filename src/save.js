@@ -3,6 +3,7 @@
 
 import { serializeEffects } from './effects.js';
 import { serializeXpOrb } from './xp.js';
+import { serializeBoat } from './boats.js';
 
 const KEY = 'mc2-save-v2';
 
@@ -66,6 +67,12 @@ export function saveGame(game) {
     if (game.xpOrbsByDim) {
       for (const [dim, list] of Object.entries(game.xpOrbsByDim)) xpOrbs[dim] = list.map(serializeXpOrb);
     }
+    const boats = {};
+    if (game.boatsByDim) {
+      for (const [dim, list] of Object.entries(game.boatsByDim)) {
+        boats[dim] = list.filter(boat => !boat.dead).map(serializeBoat);
+      }
+    }
     const data = {
       version: 5,
       seed: game.baseSeed,
@@ -96,6 +103,8 @@ export function saveGame(game) {
       unlocked: [...(game.unlocked || [])],
       mobs,
       xpOrbs,
+      boats,
+      ridingBoatId: game.ridingBoat ? game.ridingBoat.id : null,
       savedAt: Date.now(),
     };
     localStorage.setItem(KEY, JSON.stringify(data));

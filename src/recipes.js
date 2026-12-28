@@ -1,7 +1,7 @@
 // recipes.js — crafting-opskrifter (shaped mønstre + shapeless) og matching
 
 import { B } from './blocks.js';
-import { I } from './items.js';
+import { I, BOAT_TYPES } from './items.js';
 
 // Shaped: pattern = rækker af strenge; key mapper tegn -> item-id. '.' / ' ' = tom.
 // Shapeless: ingredients = liste af item-ids (duplikater = flere af samme).
@@ -169,6 +169,7 @@ shapeless([B.COPPER_BLOCK, I.HONEYCOMB], B.WAXED_COPPER_BLOCK);
 shapeless([B.EXPOSED_COPPER, I.HONEYCOMB], B.WAXED_EXPOSED_COPPER);
 shapeless([B.WEATHERED_COPPER, I.HONEYCOMB], B.WAXED_WEATHERED_COPPER);
 shapeless([B.OXIDIZED_COPPER, I.HONEYCOMB], B.WAXED_OXIDIZED_COPPER);
+for (const type of BOAT_TYPES) shaped(['X.X', 'XXX'], { X: type.ingredient }, type.item);
 
 // ---- Smelting (ovn) ----
 // SMELTING[inputId] = { result, count, xp } · FUELS[id] = brændetid i sekunder
@@ -211,6 +212,7 @@ export const FUELS = {
   [B.BOOKSHELF]: 15, [B.NOTE_BLOCK]: 15, [B.BEE_NEST]: 15, [B.HAY_BALE]: 20,
   [I.WOOD_PICKAXE]: 10, [I.WOOD_AXE]: 10, [I.WOOD_SHOVEL]: 10, [I.WOOD_SWORD]: 10,
 };
+for (const type of BOAT_TYPES) FUELS[type.item] = 60;
 
 export const COOK_TIME = 6; // sekunder pr. item
 

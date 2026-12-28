@@ -16,6 +16,7 @@ import {
 } from './redstone.js';
 import {
   I, ITEMS, getItemDef, TIER_ORDER, toolMaxDur, SPLASH_POTION_BY_BASE, SPLASH_POTION_ITEMS,
+  BOAT_TYPES, BOAT_ITEMS,
 } from './items.js';
 import { detectPortalFrame, detectEndPortalFrame } from './portal.js';
 import {
@@ -50,6 +51,11 @@ import {
   XP_ORB_ATTRACT_RADIUS, XP_ORB_LIFETIME, splitXpValues, createXpOrb, mergeXpOrbs,
   serializeXpOrb, deserializeXpOrb,
 } from './xp.js';
+import {
+  BOAT_WIDTH, BOAT_HEIGHT, BOAT_FORWARD_THRUST, BOAT_BACKWARD_THRUST, BOAT_TURN_TORQUE,
+  createBoat, boatAABB, boatRenderParts, canPlaceBoat, boatSurface, tickBoat, damageBoat,
+  raycastBoats, findBoatDismount, serializeBoat, deserializeBoat,
+} from './boats.js';
 
 export function runTests(game) {
   const results = [];
@@ -1950,7 +1956,7 @@ export function runTests(game) {
     assert(w2.crops.get(key) === B.WHEAT_CROP_4 && w2.farmland.get('5,40,5') === B.FARMLAND_WET, 'registre skal genopbygges');
   });
 
-  test('Save: vejr, villager-handel og XP-orbs overlever v5-roundtrip uden at overskrive eksisterende save', () => {
+  test('Save: vejr, villager-handel, XP-orbs og både overlever v5-roundtrip uden at overskrive eksisterende save', () => {
     const key = 'mc2-save-v2';
     const previous = localStorage.getItem(key);
     try {
@@ -1963,6 +1969,11 @@ export function runTests(game) {
         xpOrbsByDim: { overworld: [{
           pos: [2.5, 41, 3.5], vel: [0.1, -0.2, 0.3], value: 3, count: 2, age: 4, pickupDelay: 0.2,
         }] },
+        boatsByDim: { overworld: [{
+          id: 42, itemId: I.OAK_BOAT, pos: [4.5, 40.55, 6.5], vel: [0.2, 0, -0.4],
+          yaw: 1.2, angularVel: 0.3, damage: 10, playerRiding: true,
+        }] },
+        ridingBoat: { id: 42 },
         timeOfDay: 0.3, renderDist: 4, unlocked: new Set(),
         weather: { mode: 'rain', timer: 42, intensity: 0.8, thunderTimer: 9 },
         player: { serialize: () => ({ mode: 'survival' }) },
@@ -1986,6 +1997,13 @@ export function runTests(game) {
       assert(restoredOrb.value === 3 && restoredOrb.count === 2 && restoredOrb.age === 4 &&
         restoredOrb.pickupDelay === 0.2 && restoredOrb.pos[1] === 41 && restoredOrb.vel[2] === 0.3,
       'XP-orb-state skal kunne genindlæses');
+      const savedBoat = loaded.boats.overworld[0];
+      const restoredBoat = deserializeBoat(savedBoat);
+      assert(loaded.ridingBoatId === 42 && savedBoat.id === 42 && savedBoat.itemId === I.OAK_BOAT &&
+        !savedBoat.playerRiding, 'save skal bevare båd og riding-ID uden cirkulær spillerreference');
+      assert(restoredBoat.id === 42 && restoredBoat.type === 'oak' && restoredBoat.yaw === 1.2 &&
+        restoredBoat.angularVel === 0.3 && restoredBoat.damage === 10 && restoredBoat.vel[2] === -0.4 &&
+        !restoredBoat.playerRiding, 'båd-state skal kunne genindlæses sikkert');
     } finally {
       if (previous === null) localStorage.removeItem(key);
       else localStorage.setItem(key, previous);
@@ -2060,7 +2078,7 @@ export function runTests(game) {
 
   test('Enchanting: registry, opskrifter, tilbud og 15-bookshelf-cap', () => {
     assert(B.ENCHANTING_TABLE === 235 && B.IRON_BLOCK === 239 && I.LAPIS_LAZULI === 270 && I.LEATHER_BOOTS === 275, 'nye ID-er');
-    assert(RECIPES.length === 137, '104 gamle + 33 nye opskrifter: ' + RECIPES.length);
+    assert(RECIPES.length === 142, '137 tidligere + fem appended båd-opskrifter: ' + RECIPES.length);
     for (const id of [B.ENCHANTING_TABLE, B.ANVIL, B.LAPIS_ORE, B.LAPIS_BLOCK, B.IRON_BLOCK])
       assert(BLOCKS[id] && tileIndex[BLOCKS[id].tiles.top] !== undefined, 'mangler tekstur: ' + id);
     const P = id => ({ id, count: 1 });
@@ -2626,6 +2644,158 @@ export function runTests(game) {
     }
   });
 
+  test('Boats: registry, appended opskrifter, fuel og kreativ fane', () => {
+    assert(I.OAK_BOAT === 382 && I.JUNGLE_BOAT === 383 && I.SPRUCE_BOAT === 384 &&
+      I.ACACIA_BOAT === 385 && I.SWAMP_BOAT === 386 && BOAT_ITEMS.length === 5, 'båd-ID-er 382–386');
+    assert(RECIPES.length === 142 && RECIPES[136].result === B.WAXED_OXIDIZED_COPPER &&
+      RECIPES[137].result === I.OAK_BOAT, 'båd-opskrifter skal appendes uden at flytte gamle indekser');
+    const P = id => ({ id, count: 1 });
+    for (const type of BOAT_TYPES) {
+      const def = getItemDef(type.item);
+      assert(def.boat === type.key && def.stack === 1 && tileIndex[type.tile] !== undefined,
+        'båd-registry/tekstur mangler: ' + type.key);
+      const grid = [P(type.ingredient), null, P(type.ingredient), P(type.ingredient), P(type.ingredient), P(type.ingredient)];
+      assert(matchRecipe(grid, 3)?.result === type.item, 'båd-opskrift mangler: ' + type.key);
+      assert(FUELS[type.item] === 60, 'båd skal brænde i 60 sekunder: ' + type.key);
+      const parts = boatRenderParts(createBoat(type.item));
+      assert(parts.length === 5 && parts.every(part => part.tile === type.tile), 'båd-model skal bruge matchende træ');
+    }
+    const ui = game.ui, tab = ui.ccTab, search = ui.ccSearch;
+    try {
+      ui.ccSearch = '';
+      ui.ccTab = 7; assert(ui.ccIds().includes(B.BREWING_STAND), 'Brygning skal forblive fane 7');
+      ui.ccTab = 11; assert(ui.ccIds().includes(I.FISHING_ROD), 'Fishing skal forblive fane 11');
+      ui.ccTab = 12;
+      assert(BOAT_ITEMS.every(id => ui.ccIds().includes(id)), 'den appended Transport-fane skal indeholde alle både');
+    } finally { ui.ccTab = tab; ui.ccSearch = search; }
+  });
+
+  test('Boats: AABB, thrust, friktion, buoyancy og blokkollision', () => {
+    const w = flatMobWorld(8120); w.setBlockRaw(5, 40, 5, B.WATER);
+    const boat = createBoat(I.OAK_BOAT, [5.5, 40.55, 5.5], 0);
+    const aabb = boatAABB(boat);
+    approx(aabb.max[0] - aabb.min[0], BOAT_WIDTH, 1e-9, 'båd-AABB bredde');
+    approx(aabb.max[1] - aabb.min[1], BOAT_HEIGHT, 1e-9, 'båd-AABB højde');
+    assert(canPlaceBoat(w, boat.pos) && boatSurface(w, boat.pos).friction === 2, 'vand skal have plads og lav friktion');
+    tickBoat(boat, 0.1, w, { forward: true });
+    assert(boat.vel[2] < 0 && boat.pos[2] < 5.5 && BOAT_FORWARD_THRUST === 16, 'forward skal give 16 blocks/s² thrust');
+    const backward = createBoat(I.OAK_BOAT, [5.5, 40.55, 5.5], 0);
+    tickBoat(backward, 0.1, w, { back: true });
+    assert(backward.vel[2] > 0 && BOAT_BACKWARD_THRUST === 2, 'backward skal give 2 blocks/s² thrust');
+    const turning = createBoat(I.OAK_BOAT, [5.5, 40.55, 5.5], 0);
+    tickBoat(turning, 0.1, w, { right: true });
+    assert(turning.angularVel > 0 && turning.yaw > 0 && BOAT_TURN_TORQUE > 6.9, 'right skal rotere båden');
+    const land = createBoat(I.OAK_BOAT, [8.5, 40.05, 8.5]);
+    land.vel[0] = 1; tickBoat(land, 0.1, w);
+    approx(land.vel[0], Math.exp(-0.8), 1e-9, 'land skal bruge friction 8');
+    w.setBlockRaw(8, 39, 8, B.SLIME_BLOCK);
+    const slime = createBoat(I.OAK_BOAT, [8.5, 40.05, 8.5]);
+    slime.vel[0] = 1; tickBoat(slime, 0.1, w);
+    approx(slime.vel[0], Math.exp(-0.4), 1e-9, 'slime skal bruge friction 4');
+    const submerged = createBoat(I.OAK_BOAT, [5.5, 40.1, 5.5]);
+    tickBoat(submerged, 0.1, w);
+    assert(submerged.vel[1] > 0 && submerged.inWater, 'neddykket båd skal stige mod overfladen');
+    w.setBlockRaw(5, 40, 6, B.STONE);
+    const colliding = createBoat(I.OAK_BOAT, [5.5, 40.55, 5.0]);
+    colliding.vel[2] = 5; tickBoat(colliding, 0.2, w);
+    assert(colliding.vel[2] === 0 && colliding.pos[2] <= 5.3125, 'solid blok skal stoppe bådens AABB');
+    assert(!canPlaceBoat(w, [5.5, 40.55, 6.0]), 'båd må ikke placeres inde i en solid blok');
+  });
+
+  test('Boats: damage, raycast, dismount og serialisering', () => {
+    const w = flatMobWorld(8121);
+    const boat = createBoat(I.OAK_BOAT, [5.5, 40.05, 5.5], 0.4);
+    assert(!damageBoat(boat, 2) && boat.damage === 20, '2 HP skal give 20 båd-skade');
+    assert(damageBoat(boat, 3) && boat.damage === 50, 'skade over 40 skal destruere båden');
+    const decay = createBoat(I.OAK_BOAT, [8.5, 40.05, 8.5]); decay.damage = 20;
+    tickBoat(decay, 0.5, w);
+    approx(decay.damage, 10, 1e-9, 'båd-skade skal aftage med 20 pr. sekund');
+    const creative = createBoat(I.OAK_BOAT, [8.5, 40.05, 8.5]);
+    assert(damageBoat(creative, 1, true) && creative.damage === 41, 'creative skal destruere i ét hit');
+    const hit = raycastBoats([boat], [5.5, 40.3, 8.5], [0, 0, -1], 6);
+    assert(hit && hit.boat === boat && hit.t >= 0, 'raycast skal ramme bådens AABB');
+    boat.vel = [0.1, 0.2, 0.3]; boat.angularVel = 0.4; boat.damage = 10;
+    const copy = deserializeBoat(JSON.parse(JSON.stringify(serializeBoat(boat))));
+    assert(copy.id === boat.id && copy.itemId === boat.itemId && copy.yaw === 0.4 &&
+      copy.angularVel === 0.4 && copy.damage === 10 && copy.vel[1] === 0.2 && !copy.playerRiding,
+    'båd-roundtrip skal bevare fysik og udelade rider-reference');
+    assert(createBoat(I.OAK_BOAT).id > boat.id, 'nye båd-ID-er skal være unikke efter load');
+    assert(deserializeBoat({ itemId: 9999, pos: [0, 0, 0] }) === null, 'ukendt båd-item skal afvises');
+    w.setBlockRaw(5, 40, 4, B.STONE); w.setBlockRaw(5, 41, 4, B.STONE);
+    const spot = findBoatDismount(w, boat, [0, 0, -1]);
+    assert(spot[0] > 6.5 && spot[2] === 5.5, 'dismount skal vælge en sikker side når fronten er blokeret');
+  });
+
+  test('Boats: placering, riding, dismount, drops og fuld inventory', () => {
+    const keys = ['world', 'player', 'inventory', 'ui', 'sfx', 'renderer', 'boats', 'boatsByDim',
+      'ridingBoat', 'targetBoat', 'targetMob', 'target', 'keys', 'state', 'elapsed', 'lastBoatAttack'];
+    const saved = {}; for (const k of keys) saved[k] = game[k];
+    try {
+      const w = flatMobWorld(8122), p = new Player(w), inv = new Inventory('survival');
+      w.setBlockRaw(5, 40, 5, B.WATER);
+      p.mode = 'survival'; p.teleport(5.5, 40.02, 8.5); p.yaw = 0;
+      inv.selected = 0; inv.hotbar[0] = { id: I.OAK_BOAT, count: 1 };
+      game.world = w; game.player = p; game.inventory = inv; game.renderer = null;
+      game.boatsByDim = { overworld: [] }; game.boats = game.boatsByDim.overworld;
+      game.ridingBoat = null; game.targetBoat = null; game.targetMob = null; game.keys = {};
+      game.target = { x: 5, y: 40, z: 5, id: B.WATER, nx: 0, ny: 1, nz: 0 };
+      game.state = 'playing'; game.elapsed = 10; game.lastBoatAttack = 0;
+      game.ui = { toastMsg() {}, refreshHotbar() {}, breakbar() {} };
+      game.sfx = { click() {}, place() {}, dig() {}, pickup() {} };
+      game.onRightClick();
+      assert(game.boats.length === 1, 'højreklik skal placere båden på vand');
+      const boat = game.boats[0];
+      assert(boat && !inv.hotbar[0] && boat.pos[1] === 40.55, 'placering skal forbruge item og oprette entity på vandoverfladen');
+      game.targetBoat = boat; game.onRightClick();
+      assert(game.ridingBoat === boat && boat.playerRiding, 'højreklik på båden skal mounte spilleren');
+      game.tickBoats(0.1, { forward: true });
+      assert(boat.vel[2] < 0 && Math.abs(p.pos[0] - boat.pos[0]) < 1e-6 &&
+        Math.abs(p.pos[2] - boat.pos[2]) < 1e-6 && Math.abs(p.pos[1] - boat.pos[1] - BOAT_HEIGHT) < 1e-6,
+      'riding skal styre båden og følge sædet');
+      game.tickBoats(0.1, { sneak: true });
+      assert(!game.ridingBoat && !boat.playerRiding, 'sneak skal dismounte');
+      game.attackBoat(boat); game.attackBoat(boat);
+      assert(game.boats.includes(boat) && boat.damage === 40, 'to hånd-hit skal ikke destruere over tærsklen');
+      game.attackBoat(boat);
+      assert(!game.boats.includes(boat) && inv.countItem(I.OAK_BOAT) === 1, 'tredje hit skal droppe båden som item');
+
+      const fullBoat = createBoat(I.OAK_BOAT, [8.5, 40.05, 8.5]); fullBoat.damage = 41; game.boats.push(fullBoat);
+      for (const arr of [inv.hotbar, inv.storage]) arr.fill({ id: B.STONE, count: 64 });
+      assert(!game.destroyBoat(fullBoat, true) && game.boats.includes(fullBoat) && !fullBoat.dead,
+        'fuldt inventory skal forhindre destruktion og item-tab');
+      for (const arr of [inv.hotbar, inv.storage]) arr.fill(null);
+      p.mode = 'creative';
+      const creativeBoat = createBoat(I.OAK_BOAT, [8.5, 40.05, 8.5]); game.boats.push(creativeBoat);
+      game.attackBoat(creativeBoat);
+      assert(!game.boats.includes(creativeBoat) && inv.countItem(I.OAK_BOAT) === 0,
+        'creative skal destruere uden drop');
+      assert(game.getBoats('nether') !== game.getBoats('overworld'), 'både skal have separate dimensionslister');
+    } finally { for (const k of keys) game[k] = saved[k]; }
+  });
+
+  test('Boats: eksplosion skader nær båd og dropper den sikkert', () => {
+    const keys = ['world', 'player', 'inventory', 'mobs', 'ui', 'sfx', 'renderer', 'pendingTasks',
+      'elapsed', 'boats', 'boatsByDim', 'ridingBoat', 'targetBoat'];
+    const saved = {}; for (const k of keys) saved[k] = game[k];
+    try {
+      const w = flatMobWorld(8123), p = new Player(w), inv = new Inventory('survival');
+      p.mode = 'survival'; p.teleport(20.5, 40.02, 20.5);
+      game.world = w; game.player = p; game.inventory = inv; game.renderer = null;
+      game.mobs = { mobs: [] }; game.pendingTasks = []; game.elapsed = 10;
+      game.boatsByDim = { overworld: [] }; game.boats = game.boatsByDim.overworld;
+      game.ridingBoat = null; game.targetBoat = null;
+      game.ui = { toastMsg() {}, refreshHotbar() {} };
+      game.sfx = { explosion() {}, pickup() {} };
+      const near = createBoat(I.OAK_BOAT, [5.5, 40.05, 5.5]);
+      const far = createBoat(I.OAK_BOAT, [20.5, 40.05, 20.5]);
+      game.boats.push(near, far);
+      game.explode(5, 40, 5, 2);
+      assert(!game.boats.includes(near) && near.dead && inv.countItem(I.OAK_BOAT) === 1,
+        'eksplosion skal destruere nær båd og droppe item');
+      assert(game.boats.includes(far) && !far.dead && far.damage === 0, 'fjern båd skal være upåvirket');
+    } finally { for (const k of keys) game[k] = saved[k]; }
+  });
+
   test('Redstone: dør følger power uden at overskrive manuel betjening', () => {
     const w = flatMobWorld(8117), y = 40, z = 5;
     w.setBlockRaw(4, y, z, B.LEVER_OFF);
@@ -3006,7 +3176,7 @@ export function runTests(game) {
     const P = id => ({ id, count: 1 }), G = P(B.GLASS);
     const recipe = [G, G, G, G, P(I.EYE_OF_ENDER), G, G, P(I.GHAST_TEAR), G];
     assert(matchRecipe(recipe, 3)?.result === B.END_CRYSTAL, 'end-crystal-opskrift');
-    assert(RECIPES.length === 137, 'structure-opskriftstæller');
+    assert(RECIPES.length === 142, 'structure-opskriftstæller');
     // Gamle saves gemmer unlocked som indekser. Den nye opskrift skal derfor
     // ligge sidst, så v4/v5-saves ikke pludselig låser andre opskrifter op.
     assert(RECIPES[76]?.result === B.DIORITE && RECIPES[77]?.result === B.ANDESITE &&

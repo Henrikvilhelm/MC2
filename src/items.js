@@ -49,6 +49,7 @@ export const I = {
   SPLASH_POTION_POISON_EXTENDED: 376, SPLASH_POTION_REGENERATION_EXTENDED: 377,
   SPLASH_POTION_HEALING_ENHANCED: 378, SPLASH_POTION_SWIFTNESS_ENHANCED: 379,
   SPLASH_POTION_POISON_ENHANCED: 380, SPLASH_POTION_REGENERATION_ENHANCED: 381,
+  OAK_BOAT: 382, JUNGLE_BOAT: 383, SPRUCE_BOAT: 384, ACACIA_BOAT: 385, SWAMP_BOAT: 386,
 };
 
 export const TIERS = {
@@ -369,6 +370,20 @@ for (const [key, type, name, col, spot] of [
   I['SPAWN_EGG_' + key] = id;
   def(id, 'Spawn-æg: ' + name, { icon: 'egg', color: col, spot, spawnMob: type });
   CREATIVE_ITEMS.push(id);
+}
+
+export const BOAT_TYPES = [
+  { key: 'oak', item: I.OAK_BOAT, ingredient: B.PLANKS, tile: 'planks', name: 'Eg båd', color: '#b58a50' },
+  { key: 'jungle', item: I.JUNGLE_BOAT, ingredient: B.JUNGLE_LOG, tile: 'jungle_log_side', name: 'Jungle-båd', color: '#9a6a3a' },
+  { key: 'spruce', item: I.SPRUCE_BOAT, ingredient: B.SPRUCE_LOG, tile: 'spruce_log_side', name: 'Gran-båd', color: '#6f4f32' },
+  { key: 'acacia', item: I.ACACIA_BOAT, ingredient: B.ACACIA_LOG, tile: 'acacia_log_side', name: 'Akacie-båd', color: '#c46f38' },
+  { key: 'swamp', item: I.SWAMP_BOAT, ingredient: B.SWAMP_LOG, tile: 'swamp_log_side', name: 'Sumpe-båd', color: '#657044' },
+];
+export const BOAT_ITEMS = BOAT_TYPES.map(type => type.item);
+export const BOAT_BY_ITEM = Object.fromEntries(BOAT_TYPES.map(type => [type.item, type]));
+for (const type of BOAT_TYPES) {
+  def(type.item, type.name, { icon: 'boat', stack: 1, boat: type.key, tile: type.tile, color: type.color });
+  CREATIVE_ITEMS.push(type.item);
 }
 
 // ---- Ikon-tegning (48x48 canvas, pixel-art stil) ----
@@ -716,6 +731,13 @@ export function drawItemIcon(canvas, itemDef) {
       R(5, 4, 6, 8, '#c83a3a'); R(4, 6, 8, 4, '#c83a3a'); R(6, 3, 4, 1, '#e86a5a');
       R(7, 6, 3, 3, '#3a1a1a'); R(6, 5, 1, 1, '#ffb0a0');
       break;
+    case 'boat': {
+      const col = d.color || '#b58a50', dark = shade(col, -35);
+      R(2, 7, 12, 3, dark); R(3, 10, 10, 2, col); R(4, 12, 8, 1, dark);
+      R(3, 5, 2, 3, col); R(11, 5, 2, 3, col); R(7, 3, 2, 5, shade(col, 25));
+      R(4, 8, 8, 1, shade(col, 35));
+      break;
+    }
     default:
       R(5, 5, 6, 6, '#999');
   }

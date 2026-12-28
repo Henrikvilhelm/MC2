@@ -8,6 +8,7 @@ import { BLOCKS } from './blocks.js';
 import { getItemDef, drawItemIcon } from './items.js';
 import { tileUV, ATLAS_COLS } from './textures.js';
 import { makeRNG } from './noise.js';
+import { boatRenderParts } from './boats.js';
 
 // ---- Vibrant Visuals: post-processing shaders ----
 const QUAD_VS = `#version 300 es
@@ -1032,6 +1033,49 @@ export class Renderer {
           } else {
             mat4.translate(m, m, part.off[0], part.off[1], part.off[2]);
           }
+          mat4.scale(m, m, part.size[0], part.size[1], part.size[2]);
+          gl.uniformMatrix4fv(cup.uniforms.uModel, false, m);
+          gl.bindVertexArray(mesh.vao);
+          gl.drawElements(gl.TRIANGLES, mesh.count, gl.UNSIGNED_SHORT, 0);
+        }
+      }
+      gl.uniform1f(cup.uniforms.uHurt, 0);
+      gl.uniform1f(cup.uniforms.uFogEnabled, 0);
+    }
+
+    if (game.boats && game.boats.length) {
+      const cup = this.cubeProg;
+      gl.useProgram(cup.prog);
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, this.atlasTex);
+      gl.uniform1i(cup.uniforms.uAtlas, 0);
+      gl.uniformMatrix4fv(cup.uniforms.uViewProj, false, this.viewProj);
+      gl.uniform1f(cup.uniforms.uFogEnabled, 1);
+      gl.uniform3fv(cup.uniforms.uFogColor, fogColor);
+      gl.uniform1f(cup.uniforms.uFogNear, fogNear);
+      gl.uniform1f(cup.uniforms.uFogFar, fogFar);
+      gl.uniform3fv(cup.uniforms.uCamPos, camPos);
+      gl.uniform1f(cup.uniforms.uAlpha, 1);
+      gl.disable(gl.BLEND);
+      gl.depthMask(true);
+      for (const boat of game.boats) {
+        if (boat.dead) continue;
+        const lx = Math.floor(boat.pos[0]), ly = Math.floor(boat.pos[1] + 0.3), lz = Math.floor(boat.pos[2]);
+        const sky = world.getLight(lx, ly, lz) / 15;
+        const blockLight = world.getBlockLight(lx, ly, lz) / 15;
+        const brightness = Math.max(0.10, Math.max(sky * (0.20 + 0.80 * day), blockLight) + 0.04);
+        gl.uniform1f(cup.uniforms.uBrightness, brightness);
+        gl.uniform1f(cup.uniforms.uHurt, boat.damage > 0 ? 0.25 : 0);
+        const base = mat4.create();
+        mat4.translate(base, base, boat.pos[0], boat.pos[1], boat.pos[2]);
+        mat4.rotateY(base, base, boat.yaw);
+        const parts = boatRenderParts(boat);
+        for (let i = 0; i < parts.length; i++) {
+          const part = parts[i];
+          const mesh = this.getMobMesh('boat_' + boat.type, i, part);
+          const m = mat4.create();
+          mat4.copy(m, base);
+          mat4.translate(m, m, part.off[0], part.off[1], part.off[2]);
           mat4.scale(m, m, part.size[0], part.size[1], part.size[2]);
           gl.uniformMatrix4fv(cup.uniforms.uModel, false, m);
           gl.bindVertexArray(mesh.vao);

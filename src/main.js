@@ -33,6 +33,10 @@ import {
   splitXpValues, createXpOrb, mergeXpOrbs, deserializeXpOrb, XP_ORB_LIFETIME, XP_ORB_ATTRACT_RADIUS,
 } from './xp.js';
 import {
+  BOAT_HEIGHT, createBoat, canPlaceBoat, tickBoat, damageBoat, raycastBoats,
+  findBoatDismount, deserializeBoat,
+} from './boats.js';
+import {
   tickBrewing, isBrewingIngredient, isBrewingFuel, isBrewingBottle,
   BREW_TIME, BREWING_SLOTS,
 } from './brewing.js';
@@ -72,7 +76,10 @@ class Game {
     this.renderDist = 8;
     this.target = null;
     this.targetMob = null;
+    this.targetBoat = null;
+    this.ridingBoat = null;
     this.lastMobAttack = 0;
+    this.lastBoatAttack = 0;
     this.breakProgress = 0;
     this.breakTargetKey = null;
     this.mouseLeft = false;
@@ -99,6 +106,8 @@ class Game {
     this.worlds = {};
     this.mobsByDim = {};
     this.mobs = null;
+    this.boatsByDim = {};
+    this.boats = [];
     this.xpOrbsByDim = {};
     this.xpOrbs = [];
     this.xpPickupTimer = 0;
@@ -204,11 +213,19 @@ class Game {
     return this.xpOrbsByDim[dim];
   }
 
+  getBoats(dim) {
+    if (!this.boatsByDim[dim]) this.boatsByDim[dim] = [];
+    return this.boatsByDim[dim];
+  }
+
   createWorld(seed, save) {
     this.disposePanorama();
     this.baseSeed = seed >>> 0;
     this.worlds = {};
     this.mobsByDim = {};
+    this.boatsByDim = {};
+    this.ridingBoat = null;
+    this.targetBoat = null;
     this.xpOrbsByDim = {};
     this.xpPickupTimer = 0;
     this.dragonDefeated = !!(save && save.dragonDefeated);
@@ -234,6 +251,7 @@ class Game {
     };
     this.player.onDeath = () => {
       this.spawnPlayerDeathXp();
+      if (this.ridingBoat) this.dismountBoat();
       this.player.respawn();
       this.ui.refreshHearts();
       this.ui.refreshHunger();
@@ -246,8 +264,10 @@ class Game {
     };
     this.mobs = this.getMobs(this.dim);
     this.xpOrbs = this.getXpOrbs(this.dim);
+    this.boats = this.getBoats(this.dim);
     this.target = null;
     this.targetMob = null;
+    this.targetBoat = null;
     this.breakProgress = 0;
     this.mouseLeft = false;
     this.mouseRight = false;
@@ -342,7 +362,18 @@ class Game {
         this.xpOrbsByDim[dim] = (Array.isArray(list) ? list : []).map(deserializeXpOrb).filter(Boolean);
       }
     }
+    if (save.boats) {
+      for (const [dim, list] of Object.entries(save.boats)) {
+        this.boatsByDim[dim] = (Array.isArray(list) ? list : []).map(deserializeBoat).filter(Boolean);
+      }
+    }
     this.xpOrbs = this.getXpOrbs(this.dim);
+    this.boats = this.getBoats(this.dim);
+    this.ridingBoat = this.boats.find(boat => boat.id === save.ridingBoatId) || null;
+    if (this.ridingBoat) {
+      this.ridingBoat.playerRiding = true;
+      this.snapPlayerToBoat(this.ridingBoat);
+    }
     this.pregenerate();
     this.enterPlaying();
     // Genåbn overlayet med transient items, så de kan placeres eller returneres
@@ -657,10 +688,13 @@ class Game {
       if (this.state !== 'playing') return;
       if (e.button === 0) {
         this.mouseLeft = true;
-        if (this.targetMob && this.elapsed - this.lastMobAttack > 0.35) {
+        if (this.targetBoat && this.elapsed - this.lastBoatAttack > 0.35) {
+          this.lastBoatAttack = this.elapsed;
+          this.attackBoat(this.targetBoat);
+        } else if (this.targetMob && this.elapsed - this.lastMobAttack > 0.35) {
           this.lastMobAttack = this.elapsed;
           this.attackMob(this.targetMob, this.player.getLookDir());
-        } else if (this.player.mode === 'creative' && this.target && !this.targetMob && this.elapsed - this.lastBreakTime > 0.18) {
+        } else if (this.player.mode === 'creative' && this.target && !this.targetMob && !this.targetBoat && this.elapsed - this.lastBreakTime > 0.18) {
           this.lastBreakTime = this.elapsed;
           this.breakBlock(this.target);
         }
@@ -863,6 +897,109 @@ class Game {
       if (orb.count <= 0) this.xpOrbs.splice(bestIndex, 1);
       this.sfx.pickup();
       if (this.ui.refreshXp) this.ui.refreshXp();
+    }
+  }
+
+  snapPlayerToBoat(boat) {
+    if (!boat || !this.player) return;
+    this.player.pos[0] = boat.pos[0];
+    this.player.pos[1] = boat.pos[1] + BOAT_HEIGHT;
+    this.player.pos[2] = boat.pos[2];
+    this.player.vel[0] = boat.vel[0]; this.player.vel[1] = 0; this.player.vel[2] = boat.vel[2];
+    this.player.fallPeak = this.player.pos[1];
+    this.player.onGround = true;
+    this.player.inWater = false; this.player.headInWater = false; this.player.inLava = false;
+  }
+
+  mountBoat(boat) {
+    if (!boat || boat.dead || boat.playerRiding || this.ridingBoat) return false;
+    boat.playerRiding = true;
+    this.ridingBoat = boat;
+    this.player.flying = false;
+    this.snapPlayerToBoat(boat);
+    this.sfx.click();
+    return true;
+  }
+
+  dismountBoat() {
+    const boat = this.ridingBoat;
+    if (!boat) return false;
+    boat.playerRiding = false;
+    this.ridingBoat = null;
+    const spot = findBoatDismount(this.world, boat, this.player.getLookDir());
+    this.player.teleport(spot[0], spot[1], spot[2]);
+    this.targetBoat = null;
+    return true;
+  }
+
+  placeBoat(itemId, hit) {
+    if (!hit || !this.world || !this.boats) return false;
+    const pos = hit.id === B.WATER
+      ? [hit.x + 0.5, hit.y + 0.55, hit.z + 0.5]
+      : [hit.x + (hit.nx || 0) + 0.5, hit.y + (hit.ny || 0) + 0.05, hit.z + (hit.nz || 0) + 0.5];
+    const boat = createBoat(itemId, pos, this.player.yaw);
+    if (!boat || !canPlaceBoat(this.world, pos)) {
+      this.ui.toastMsg('Der er ikke plads til båden her');
+      return false;
+    }
+    this.boats.push(boat);
+    this.inventory.consumeSelected();
+    this.sfx.place();
+    this.player.swing = 1;
+    this.ui.refreshHotbar();
+    return true;
+  }
+
+  attackBoat(boat) {
+    if (!boat || boat.dead) return;
+    const held = this.inventory ? this.inventory.selectedItem() : null;
+    const heldDef = held ? getItemDef(held.id) : null;
+    let damage = 2;
+    if (this.player.mode === 'creative') damage = 10;
+    else if (heldDef && heldDef.tool && ['sword', 'axe'].includes(heldDef.tool.kind)) damage = heldDef.tool.damage;
+    else if (heldDef && heldDef.tool) damage = 2.5;
+    if (this.player.mode !== 'creative') damage += sharpnessBonus(held);
+    const destroyed = damageBoat(boat, damage, this.player.mode === 'creative');
+    this.useToolDurability(true);
+    this.player.swing = 1;
+    this.sfx.dig('wood');
+    if (destroyed) this.destroyBoat(boat, this.player.mode !== 'creative');
+  }
+
+  destroyBoat(boat, drop = true) {
+    const index = this.boats ? this.boats.indexOf(boat) : -1;
+    if (index < 0 || boat.dead) return false;
+    const shouldDrop = drop && this.player.mode === 'survival';
+    if (shouldDrop && !this.inventory.canAddStacks([{ id: boat.itemId, count: 1 }])) {
+      this.ui.toastMsg('Inventory fuld — båden blev ikke ødelagt');
+      return false;
+    }
+    if (this.ridingBoat === boat) this.dismountBoat();
+    boat.dead = true;
+    this.boats.splice(index, 1);
+    if (this.targetBoat === boat) this.targetBoat = null;
+    if (shouldDrop) {
+      this.inventory.addItem(boat.itemId, 1);
+      this.sfx.pickup();
+      this.ui.refreshHotbar();
+      this.ui.toastMsg('+ ' + getItemDef(boat.itemId).name);
+    }
+    return true;
+  }
+
+  tickBoats(dt, input = {}) {
+    if (!this.world || !this.boats) return;
+    for (let i = this.boats.length - 1; i >= 0; i--) {
+      const boat = this.boats[i];
+      if (boat.dead) continue;
+      const controlled = this.ridingBoat === boat && this.state === 'playing';
+      if (controlled && (input.sneak || input.jump)) this.dismountBoat();
+      tickBoat(boat, dt, this.world, this.ridingBoat === boat && this.state === 'playing' ? input : {});
+      if (boat.pos[1] < -20 || (boat.inLava && boat.damage > 40)) {
+        this.destroyBoat(boat, false);
+        continue;
+      }
+      if (this.ridingBoat === boat) this.snapPlayerToBoat(boat);
     }
   }
 
@@ -1075,6 +1212,18 @@ class Game {
           if (playerCredit) m.lastPlayerHitTime = this.elapsed;
           m.damage(20 * (1 - md / (R * 1.6)), this, [0, 1, 0], cause);
         }
+      }
+    }
+    if (this.boats) {
+      for (const boat of [...this.boats]) {
+        const distance = Math.hypot(boat.pos[0] - x, boat.pos[1] + 0.3 - y, boat.pos[2] - z);
+        if (distance >= R * 1.6) continue;
+        const scale = 1 - distance / (R * 1.6);
+        const destroyed = damageBoat(boat, 20 * scale);
+        boat.vel[0] += (boat.pos[0] - x) * scale * 1.5;
+        boat.vel[2] += (boat.pos[2] - z) * scale * 1.5;
+        boat.vel[1] = Math.max(boat.vel[1], 6 * scale);
+        if (destroyed) this.destroyBoat(boat, true);
       }
     }
     // Partikler og lyd
@@ -1381,6 +1530,11 @@ class Game {
     const held = this.inventory ? this.inventory.selectedItem() : null;
     const heldDef = held ? getItemDef(held.id) : null;
     const sneaking = !!(this.keys['ShiftLeft'] || this.keys['ShiftRight']);
+    if (this.ridingBoat) return;
+    if (this.targetBoat && !this.targetMob) {
+      if (!sneaking) this.mountBoat(this.targetBoat);
+      return;
+    }
     // Spawn-æg (creative): højreklik spawner den pågældende mob
     if (heldDef && heldDef.spawnMob && this.player.mode === 'creative') {
       let sx, sy, sz;
@@ -1394,6 +1548,10 @@ class Game {
       this.sfx.click();
       this.ui.toastMsg('Spawnede: ' + (MOB_TYPES[heldDef.spawnMob] ? MOB_TYPES[heldDef.spawnMob].name : heldDef.spawnMob));
       this.player.swing = 1;
+      return;
+    }
+    if (heldDef && heldDef.boat && hit && !this.targetMob) {
+      this.placeBoat(held.id, hit);
       return;
     }
     if (this.targetMob && this.targetMob.type === 'villager') {
@@ -1803,7 +1961,9 @@ class Game {
     const hit = this.world.raycast(eye, dir, 5.5);
     this.target = hit;
     const mobHit = this.mobs ? this.mobs.raycastMobs(eye, dir, 5.5) : null;
-    this.targetMob = (mobHit && (!hit || mobHit.t < hit.t)) ? mobHit.mob : null;
+    const boatHit = raycastBoats(this.boats ? this.boats.filter(boat => boat !== this.ridingBoat) : [], eye, dir, 5.5);
+    this.targetMob = (mobHit && (!hit || mobHit.t < hit.t) && (!boatHit || mobHit.t < boatHit.t)) ? mobHit.mob : null;
+    this.targetBoat = (boatHit && (!hit || boatHit.t < hit.t) && (!mobHit || boatHit.t < mobHit.t)) ? boatHit.boat : null;
 
     if (this.mouseRight && this.elapsed - this.lastPlaceTime > 0.22) {
       this.lastPlaceTime = this.elapsed;
@@ -1811,6 +1971,16 @@ class Game {
     }
 
     if (this.mouseLeft && this.state === 'playing') {
+      if (this.targetBoat) {
+        if (this.elapsed - this.lastBoatAttack > 0.35) {
+          this.lastBoatAttack = this.elapsed;
+          this.attackBoat(this.targetBoat);
+        }
+        this.ui.breakbar(false, 0);
+        this.breakProgress = 0;
+        this.breakTargetKey = null;
+        return;
+      }
       if (this.targetMob) {
         if (this.elapsed - this.lastMobAttack > 0.35) {
           this.lastMobAttack = this.elapsed;
@@ -2940,6 +3110,7 @@ class Game {
 
   travelTo(dim) {
     if (this.travelCooldown > 0 || dim === this.dim || !this.world) return;
+    if (this.ridingBoat) this.dismountBoat();
     this.dimPositions[this.dim] = [this.player.pos[0], this.player.pos[1], this.player.pos[2]];
     const target = this.getOrCreateWorld(dim);
     let arr = this.dimPositions[dim];
@@ -2958,6 +3129,8 @@ class Game {
     this.player.world = target;
     this.mobs = this.getMobs(dim);
     this.xpOrbs = this.getXpOrbs(dim);
+    this.boats = this.getBoats(dim);
+    this.targetBoat = null;
 
     const spot = this.buildReturnPortal(target, arr, dim);
     this.player.teleport(spot[0], spot[1], spot[2]);
@@ -3102,7 +3275,7 @@ class Game {
       if (this.bowCooldown > 0) this.bowCooldown -= dt;
       if (this.splashCooldown > 0) this.splashCooldown -= dt;
       // Survival: sult, regenerering og udsultning
-      if (this.player.tickSurvival(dt, this.sprinting)) {
+      if (!this.ridingBoat && this.player.tickSurvival(dt, this.sprinting)) {
         this.ui.refreshHearts();
         this.ui.refreshHunger();
       }
@@ -3131,7 +3304,7 @@ class Game {
       }
       this.sprinting = input.sprint && (input.forward || input.back || input.left || input.right);
       this.world.update(this.player.pos[0], this.player.pos[2], this.renderDist, 10, dt);
-      this.player.update(dt, input);
+      if (!this.ridingBoat) this.player.update(dt, input);
       if (this.player.didBounce) this.sfx.tone({ freq: 180, dur: 0.12, gain: 0.08, slideTo: 420 });
 
       if (this.player.walkDist > 1.9) {
@@ -3146,7 +3319,7 @@ class Game {
       this.wasInWater = this.player.inWater || this.player.inLava;
 
       // Lava-skade
-      if (this.player.inLava && this.player.mode === 'survival' && !this.player.hasEffect('fire_resistance')) {
+      if (!this.ridingBoat && this.player.inLava && this.player.mode === 'survival' && !this.player.hasEffect('fire_resistance')) {
         this.lavaTimer += dt;
         if (this.lavaTimer > 0.5) { this.lavaTimer = 0; this.player.damage(2, 'lava'); }
       } else this.lavaTimer = 0;
@@ -3154,7 +3327,7 @@ class Game {
       // Magma-blok skader lidt når man står på den i survival.
       const groundId = this.world.getBlock(
         Math.floor(this.player.pos[0]), Math.floor(this.player.pos[1] - 0.2), Math.floor(this.player.pos[2]));
-      if (groundId === B.MAGMA_BLOCK && this.player.onGround && this.player.mode === 'survival' && !this.player.hasEffect('fire_resistance')) {
+      if (!this.ridingBoat && groundId === B.MAGMA_BLOCK && this.player.onGround && this.player.mode === 'survival' && !this.player.hasEffect('fire_resistance')) {
         this.magmaTimer += dt;
         if (this.magmaTimer > 0.5) { this.magmaTimer = 0; this.player.damage(1, 'magma'); }
       } else this.magmaTimer = 0;
@@ -3184,6 +3357,7 @@ class Game {
     if (this.world && this.player) this.tickFarming(dt);
     if (this.world && this.player) this.tickCopper(dt);
     if (this.world && this.player) this.updateProjectiles(dt);
+    if (this.world && this.player) this.tickBoats(dt, this.state === 'playing' ? this.readInput() : {});
     if (this.world && this.player) this.tickXpOrbs(dt);
     if (this.world && this.player) this.tickFishing();
     if (this.player) this.tickWeather(dt);
