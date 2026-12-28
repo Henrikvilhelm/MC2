@@ -29,6 +29,7 @@ export function xpProgress(total) {
 
 export const ENCHANTMENTS = {
   sharpness: { name: 'Skarphed', maxLevel: 5, anvilCost: 1 },
+  knockback: { name: 'Knockback', maxLevel: 2, anvilCost: 2 },
   efficiency: { name: 'Effektivitet', maxLevel: 5, anvilCost: 1 },
   unbreaking: { name: 'Ubrydelighed', maxLevel: 3, anvilCost: 2 },
   protection: { name: 'Beskyttelse', maxLevel: 4, anvilCost: 1 },
@@ -109,6 +110,7 @@ export function canEnchant(itemId, enchId) {
   if (itemId === I.ENCHANTED_BOOK) return false;
   const kind = def.tool && def.tool.kind;
   if (enchId === 'sharpness') return kind === 'sword' || kind === 'axe';
+  if (enchId === 'knockback') return kind === 'sword';
   if (enchId === 'efficiency') return ['pickaxe', 'axe', 'shovel'].includes(kind);
   if (enchId === 'unbreaking') return !!def.armor || toolMaxDur(itemId) > 0;
   if (['protection', 'blastProtection', 'fireProtection', 'projectileProtection'].includes(enchId)) return !!def.armor;
@@ -170,6 +172,14 @@ export function countBookshelves(world, x, y, z) {
 export function sharpnessBonus(stack) {
   const level = enchLevel(stack, 'sharpness');
   return level > 0 ? 0.5 * level + 0.5 : 0;
+}
+
+export function knockbackMultipliers(level) {
+  const value = Math.max(0, Number.isFinite(level) ? level : 0);
+  return {
+    horizontal: (1.552 + 2.586 * value) / 1.552,
+    vertical: value > 0 ? 1 / 0.8125 : 1,
+  };
 }
 
 export function efficiencyMultiplier(stack) {

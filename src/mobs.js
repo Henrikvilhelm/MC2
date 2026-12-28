@@ -1004,7 +1004,7 @@ export class Mob {
     return false;
   }
 
-  damage(amount, game, knockDir, cause = '') {
+  damage(amount, game, knockDir, cause = '', verticalKnockbackScale = 1) {
     if (this.dead) return;
     if (this.hasEffect('fire_resistance') && ['fire', 'lava', 'fireball', 'small_fireball'].includes(cause)) return;
     this.health -= amount;
@@ -1026,7 +1026,7 @@ export class Mob {
     if (knockDir && this.type !== 'enderman') {
       this.vel[0] += knockDir[0] * 4;
       this.vel[2] += knockDir[2] * 4;
-      this.vel[1] = Math.max(this.vel[1], 4.5);
+      this.vel[1] = Math.max(this.vel[1], 4.5 * verticalKnockbackScale);
     }
     if (this.health <= 0) {
       // Slime deler sig i to mindre ved død (indtil mindste størrelse)

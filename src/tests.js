@@ -46,7 +46,7 @@ import {
   efficiencyMultiplier, rollDurability, armorStats, armorDamageMultiplier, reduceIncomingDamage, anvilQuote,
   withEnchantment, enchLevel, mobExperience, oreExperience, canEnchant, MAX_ANVIL_COST,
   applyMending, compatibleEnchantments, ENCHANTMENTS, PROTECTION_EPF, protectionMultiplierForCause,
-  depthStriderMultiplier, soulSandSpeedMultiplier, soulSpeedDurabilityChance, submergedMiningTimeMultiplier,
+  depthStriderMultiplier, soulSandSpeedMultiplier, soulSpeedDurabilityChance, submergedMiningTimeMultiplier, knockbackMultipliers,
 } from './enchanting.js';
 import {
   XP_ORB_ATTRACT_RADIUS, XP_ORB_LIFETIME, splitXpValues, createXpOrb, mergeXpOrbs,
@@ -2135,7 +2135,7 @@ export function runTests(game) {
     assert(high[2].ench === 'efficiency' && high[2].level === 5 && high[1].level === 3, 'bookshelves skal give højere niveauer');
     const bookEnchants = Array.from({ length: 16 }, (_, books) =>
       getEnchantOffers({ id: I.BOOK, count: 1 }, books).map(offer => offer.ench)).flat();
-    for (const id of ['protection', 'blastProtection', 'fireProtection', 'projectileProtection', 'featherFalling', 'depthStrider', 'aquaAffinity', 'infinity'])
+    for (const id of ['protection', 'blastProtection', 'fireProtection', 'projectileProtection', 'featherFalling', 'depthStrider', 'aquaAffinity', 'infinity', 'knockback'])
       assert(bookEnchants.includes(id), 'almindelige bøger skal kunne give ' + id + ' i survival');
     assert(getEnchantOffers(withEnchantment(pick, 'efficiency', 2), 15).length === 0,
       'allerede fortryllede items må ikke overskrives i bordet');
@@ -3283,7 +3283,7 @@ export function runTests(game) {
       { id: I.ENCHANTED_BOOK, count: 1, ench: { silkTouch: 1 } });
     assert(quote.valid && quote.result.ench.silkTouch === 1, 'Silk Touch-bog skal virke i ambolten');
     const seq = values => { let i = 0; return () => values[Math.min(i++, values.length - 1)]; };
-    const loot = rollFishingLoot(seq([0.99, 0.99, 0.8]));
+    const loot = rollFishingLoot(seq([0.99, 0.99, 0.85]));
     assert(loot.id === I.ENCHANTED_BOOK && loot.ench.silkTouch === 1, 'fishing skal kunne give Silk Touch');
     const ui = game.ui, tab = ui.ccTab, search = ui.ccSearch;
     try {
@@ -3798,7 +3798,7 @@ export function runTests(game) {
     assert(compatibleEnchantments(I.LEATHER_HELMET).includes('aquaAffinity'),
       'Aqua Affinity skal kunne tilbydes ved enchanting-bordet');
     const seq = values => { let i = 0; return () => values[Math.min(i++, values.length - 1)]; };
-    const loot = rollFishingLoot(seq([0.99, 0.99, 0.7]));
+    const loot = rollFishingLoot(seq([0.99, 0.99, 0.75]));
     assert(loot.id === I.ENCHANTED_BOOK && loot.ench.aquaAffinity === 1, 'fishing skal kunne give Aqua Affinity');
     const quote = anvilQuote(
       { id: I.LEATHER_HELMET, count: 1, dur: 55 },
@@ -3915,6 +3915,63 @@ export function runTests(game) {
       game.bowCooldown = 0;
       assert(game.onRightClick() === true && inv.countItem(I.ARROW) === 1 && game.projectiles.length === 2 &&
         infinite.dur === 98, 'Infinity skal tillade gentagne skud med samme pil og stadig slide buen');
+    } finally { for (const k of keys) game[k] = saved[k]; }
+  });
+
+  test('Knockback: registry, fishing, anvil og officielle ratioer', () => {
+    assert(ENCHANTMENTS.knockback.maxLevel === 2 && !ENCHANTMENTS.knockback.treasure &&
+      ENCHANTMENTS.knockback.anvilCost === 2 && canEnchant(I.WOOD_SWORD, 'knockback') &&
+      !canEnchant(I.WOOD_AXE, 'knockback') && !canEnchant(I.WOOD_PICKAXE, 'knockback'),
+    'Knockback skal være bord-enchantment niveau II kun til sværd');
+    assert(compatibleEnchantments(I.WOOD_SWORD).includes('knockback'), 'Knockback skal kunne tilbydes ved bordet');
+    const seq = values => { let i = 0; return () => values[Math.min(i++, values.length - 1)]; };
+    const loot = rollFishingLoot(seq([0.99, 0.99, 0.5]));
+    assert(loot.id === I.ENCHANTED_BOOK && loot.ench.knockback === 2, 'fishing skal kunne give Knockback II');
+    const quote = anvilQuote(
+      { id: I.WOOD_SWORD, count: 1, dur: 60 },
+      { id: I.ENCHANTED_BOOK, count: 1, ench: { knockback: 2 } });
+    assert(quote.valid && quote.result.ench.knockback === 2 && quote.cost === 4,
+      'Knockback-bog skal kunne bruges i ambolten');
+    const wrongItem = anvilQuote(
+      { id: I.WOOD_AXE, count: 1, dur: 60 },
+      { id: I.ENCHANTED_BOOK, count: 1, ench: { knockback: 2 } });
+    assert(!wrongItem.valid, 'Knockback må ikke påføres en økse i survival');
+    const base = knockbackMultipliers(0), one = knockbackMultipliers(1), two = knockbackMultipliers(2);
+    assert(base.horizontal === 1 && base.vertical === 1, 'niveau 0 skal bevare basisimpulsen');
+    approx(one.horizontal, (1.552 + 2.586) / 1.552, 1e-12, 'Knockback I horisontal ratio');
+    approx(two.horizontal, 6.724 / 1.552, 1e-12, 'Knockback II horisontal ratio');
+    approx(one.vertical, 1 / 0.8125, 1e-12, 'Knockback I vertikal ratio');
+    assert(two.vertical === one.vertical && knockbackMultipliers(3).horizontal > two.horizontal,
+      'vertikal skal være niveau-uafhængig og mobs skal skaleres lineært over II');
+    const restored = stackFromSave(JSON.parse(JSON.stringify(stackToSave(
+      withEnchantment({ id: I.WOOD_SWORD, count: 1, dur: 60 }, 'knockback', 2)))));
+    assert(restored.ench.knockback === 2, 'Knockback-niveau skal overleve save');
+  });
+
+  test('Knockback: reel attackMob-impuls på niveau 0, I og II', () => {
+    const keys = ['player', 'inventory', 'ui', 'sfx', 'elapsed'];
+    const saved = {}; for (const k of keys) saved[k] = game[k];
+    try {
+      const w = flatMobWorld(8340), p = new Player(w), inv = new Inventory('survival');
+      p.mode = 'survival'; game.player = p; game.inventory = inv; game.elapsed = 10;
+      game.ui = { refreshHotbar() {}, toastMsg() {} }; game.sfx = { dig() {}, mobSound() {} };
+      const mob = new Mob('pig', 5.5, 40, 5.5);
+      const hit = level => {
+        inv.hotbar[0] = level ? withEnchantment({ id: I.WOOD_SWORD, count: 1, dur: 60 }, 'knockback', level) :
+          { id: I.WOOD_SWORD, count: 1, dur: 60 };
+        mob.vel[0] = mob.vel[1] = mob.vel[2] = 0; mob.health = 20;
+        game.attackMob(mob, [1, 0, 0]);
+        return { x: mob.vel[0], y: mob.vel[1], health: mob.health };
+      };
+      const base = hit(0), one = hit(1), two = hit(2);
+      const oneRatio = knockbackMultipliers(1), twoRatio = knockbackMultipliers(2);
+      approx(base.x, 4, 1e-6, 'basis horisontal impuls');
+      approx(base.y, 4.5, 1e-6, 'basis vertikal impuls');
+      approx(one.x, 4 * oneRatio.horizontal, 1e-6, 'Knockback I skal skalere reel horisontal impuls');
+      approx(one.y, 4.5 * oneRatio.vertical, 1e-6, 'Knockback I skal skalere reel vertikal impuls');
+      approx(two.x, 4 * twoRatio.horizontal, 1e-6, 'Knockback II skal skalere reel horisontal impuls');
+      approx(two.y, one.y, 1e-6, 'Knockback II skal have samme vertikale ratio som I');
+      assert(base.health === one.health && base.health === two.health, 'Knockback må ikke ændre angrebsskade');
     } finally { for (const k of keys) game[k] = saved[k]; }
   });
 

@@ -53,7 +53,7 @@ import {
 import {
   xpProgress, getEnchantOffers, countBookshelves, sharpnessBonus, efficiencyMultiplier,
   rollDurability, mobExperience, oreExperience, anvilQuote, cloneStack, withEnchantment,
-  ENCHANTMENTS, enchLevel, applyMending, canEnchant, armorStats, submergedMiningTimeMultiplier,
+  ENCHANTMENTS, enchLevel, applyMending, canEnchant, armorStats, submergedMiningTimeMultiplier, knockbackMultipliers,
 } from './enchanting.js';
 
 function parseSeed(str) {
@@ -2175,7 +2175,10 @@ class Game {
     else if (heldDef && heldDef.tool) dmg = 2.5;
     if (this.player.mode !== 'creative') dmg += sharpnessBonus(held);
     mob.lastPlayerHitTime = this.elapsed;
-    mob.damage(dmg, this, dir, 'player');
+    const knockback = knockbackMultipliers(enchLevel(held, 'knockback'));
+    const knockDir = dir && knockback.horizontal !== 1 ?
+      [dir[0] * knockback.horizontal, dir[1], dir[2] * knockback.horizontal] : dir;
+    mob.damage(dmg, this, knockDir, 'player', knockback.vertical);
     this.useToolDurability(true);
     this.player.swing = 1;
     this.sfx.dig('stone');
