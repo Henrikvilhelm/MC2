@@ -34,7 +34,7 @@ const HUNGER_PX = [
 // Splash-tekster til hovedmenuen (som Minecrafts gule roterede tekst)
 const SPLASHES = [
   'Nu med TNT!', '100% procedurel!', 'Ingen build-step!', 'WebGL2 power!',
-  'Også med redstone!', 'Free look!', '122 tests bestået!', 'Nu med Vibrant Visuals!', 'Nu med landbrug!', 'Nu med brygning!', 'Nu med pistons!', 'Nu med strongholds!',
+  'Også med redstone!', 'Free look!', '125 tests bestået!', 'Nu med Vibrant Visuals!', 'Nu med landbrug!', 'Nu med brygning!', 'Nu med pistons!', 'Nu med strongholds!',
   'Nu med enchanting!', 'Ambolten virker!', 'Blokken er større!', 'Husk at spise!', 'Nether venter!', 'Crafting since 2025!',
   'Armen er 3D!', 'Lavet fra bunden!', 'Ingen eksterne assets!',
 ];

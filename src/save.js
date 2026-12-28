@@ -2,6 +2,7 @@
 // Format v5 udvides bagudkompatibelt med bl.a. containere, mobs, opskrifter og vejr.
 
 import { serializeEffects } from './effects.js';
+import { serializeXpOrb } from './xp.js';
 
 const KEY = 'mc2-save-v2';
 
@@ -61,6 +62,10 @@ export function saveGame(game) {
         }));
       }
     }
+    const xpOrbs = {};
+    if (game.xpOrbsByDim) {
+      for (const [dim, list] of Object.entries(game.xpOrbsByDim)) xpOrbs[dim] = list.map(serializeXpOrb);
+    }
     const data = {
       version: 5,
       seed: game.baseSeed,
@@ -90,6 +95,7 @@ export function saveGame(game) {
       redstoneStates,
       unlocked: [...(game.unlocked || [])],
       mobs,
+      xpOrbs,
       savedAt: Date.now(),
     };
     localStorage.setItem(KEY, JSON.stringify(data));

@@ -461,6 +461,11 @@ const PAINTERS = {
     p.speckle(null, 28, [C(216, 90, 255), C(125, 240, 160), C(240, 180, 255)]);
     p.rect(2, 2, 13, 3, C(220, 210, 235)); p.rect(2, 12, 13, 13, C(160, 130, 190));
   },
+  xp_orb: (p) => {
+    p.fill(C(110, 220, 80)); p.vary(0.08);
+    p.speckle(null, 30, [C(220, 255, 100), C(80, 180, 60), C(255, 240, 130)]);
+    p.blob(7, 7, 3, C(230, 255, 140));
+  },
   // Crack-stadier til at vise ødelæggelses-fremskridt (gennemsigtig baggrund)
   crack0: (p) => crackStage(p, 0.25),
   crack1: (p) => crackStage(p, 0.5),

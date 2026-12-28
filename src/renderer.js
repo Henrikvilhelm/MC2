@@ -1084,6 +1084,37 @@ export class Renderer {
       gl.uniform1f(cup.uniforms.uFogEnabled, 0);
     }
 
+    if (game.xpOrbs && game.xpOrbs.length) {
+      const cup = this.cubeProg;
+      gl.useProgram(cup.prog);
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, this.atlasTex);
+      gl.uniform1i(cup.uniforms.uAtlas, 0);
+      gl.uniformMatrix4fv(cup.uniforms.uViewProj, false, this.viewProj);
+      gl.uniform1f(cup.uniforms.uFogEnabled, 1);
+      gl.uniform3fv(cup.uniforms.uFogColor, fogColor);
+      gl.uniform1f(cup.uniforms.uFogNear, fogNear);
+      gl.uniform1f(cup.uniforms.uFogFar, fogFar);
+      gl.uniform3fv(cup.uniforms.uCamPos, camPos);
+      gl.uniform1f(cup.uniforms.uAlpha, 1);
+      gl.disable(gl.BLEND);
+      gl.depthMask(true);
+      const mesh = this.getMobMesh('xp_orb', 0, { tile: 'xp_orb' });
+      for (const orb of game.xpOrbs) {
+        const m = mat4.create();
+        mat4.translate(m, m, orb.pos[0], orb.pos[1], orb.pos[2]);
+        mat4.rotateY(m, m, game.elapsed * 2 + orb.id);
+        const size = 0.16 + Math.min(0.28, Math.log10(orb.value + 1) * 0.07);
+        mat4.scale(m, m, size, size, size);
+        gl.uniform1f(cup.uniforms.uBrightness, 1.4);
+        gl.uniform1f(cup.uniforms.uHurt, 0);
+        gl.uniformMatrix4fv(cup.uniforms.uModel, false, m);
+        gl.bindVertexArray(mesh.vao);
+        gl.drawElements(gl.TRIANGLES, mesh.count, gl.UNSIGNED_SHORT, 0);
+      }
+      gl.uniform1f(cup.uniforms.uFogEnabled, 0);
+    }
+
     // --- Skyer (kun i overworld) ---
     if (dimNum === 0) {
     const clp = this.cloudProg;

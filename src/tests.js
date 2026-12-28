@@ -42,6 +42,10 @@ import {
   efficiencyMultiplier, rollDurability, armorStats, reduceIncomingDamage, anvilQuote,
   withEnchantment, enchLevel, mobExperience, oreExperience, canEnchant, MAX_ANVIL_COST,
 } from './enchanting.js';
+import {
+  XP_ORB_ATTRACT_RADIUS, XP_ORB_LIFETIME, splitXpValues, createXpOrb, mergeXpOrbs,
+  serializeXpOrb, deserializeXpOrb,
+} from './xp.js';
 
 export function runTests(game) {
   const results = [];
@@ -1942,7 +1946,7 @@ export function runTests(game) {
     assert(w2.crops.get(key) === B.WHEAT_CROP_4 && w2.farmland.get('5,40,5') === B.FARMLAND_WET, 'registre skal genopbygges');
   });
 
-  test('Save: vejr og villager-handel overlever v5-roundtrip uden at overskrive eksisterende save', () => {
+  test('Save: vejr, villager-handel og XP-orbs overlever v5-roundtrip uden at overskrive eksisterende save', () => {
     const key = 'mc2-save-v2';
     const previous = localStorage.getItem(key);
     try {
@@ -1952,6 +1956,9 @@ export function runTests(game) {
           type: 'villager', pos: [1.5, 40, 1.5], health: 20, dead: false, profession: 'librarian', tradeIndex: 2,
           effects: new Map([['speed', { type: 'speed', time: 12, duration: 20, amplifier: 1, timer: 0 }]]),
         }] } },
+        xpOrbsByDim: { overworld: [{
+          pos: [2.5, 41, 3.5], vel: [0.1, -0.2, 0.3], value: 3, count: 2, age: 4, pickupDelay: 0.2,
+        }] },
         timeOfDay: 0.3, renderDist: 4, unlocked: new Set(),
         weather: { mode: 'rain', timer: 42, intensity: 0.8, thunderTimer: 9 },
         player: { serialize: () => ({ mode: 'survival' }) },
@@ -1969,6 +1976,12 @@ export function runTests(game) {
       assert(restoredMob.profession === 'librarian' && restoredMob.tradeIndex === 2, 'villager-handel skal genindlæses');
       assert(savedMob.effects?.[0]?.time === 12 && restoredMob.hasEffect('speed') &&
         restoredMob.effects.get('speed').amplifier === 1, 'mob-effekter skal overleve det faktiske save-format');
+      const savedOrb = loaded.xpOrbs.overworld[0];
+      const restoredOrb = deserializeXpOrb(savedOrb);
+      assert(savedOrb.value === 3 && savedOrb.count === 2 && savedOrb.age === 4, 'XP-orbs skal med i det faktiske save-format');
+      assert(restoredOrb.value === 3 && restoredOrb.count === 2 && restoredOrb.age === 4 &&
+        restoredOrb.pickupDelay === 0.2 && restoredOrb.pos[1] === 41 && restoredOrb.vel[2] === 0.3,
+      'XP-orb-state skal kunne genindlæses');
     } finally {
       if (previous === null) localStorage.removeItem(key);
       else localStorage.setItem(key, previous);
@@ -2254,13 +2267,14 @@ export function runTests(game) {
   });
 
   test('Explosion: spiller-TNT giver XP, miljøeksplosion gør ikke', () => {
-    const keys = ['world', 'player', 'inventory', 'mobs', 'ui', 'sfx', 'renderer', 'pendingTasks', 'elapsed'];
+    const keys = ['world', 'player', 'inventory', 'mobs', 'ui', 'sfx', 'renderer', 'pendingTasks', 'elapsed', 'xpOrbs', 'xpPickupTimer'];
     const saved = {}; for (const k of keys) saved[k] = game[k];
     try {
       const w = flatMobWorld(8007), p = new Player(w), inv = new Inventory('survival');
       p.mode = 'survival'; p.teleport(5.5, 40.02, 5.5); p.xpTotal = 0; p.recomputeXp();
       game.world = w; game.player = p; game.inventory = inv; game.renderer = null;
       game.mobs = { mobs: [] }; game.pendingTasks = []; game.elapsed = 10;
+      game.xpOrbs = []; game.xpPickupTimer = 0;
       game.ui = { refreshHotbar() {}, refreshXp() {}, toastMsg() {} };
       game.sfx = { explosion() {}, breakBlock() {}, mobSound() {}, pickup() {}, hiss() {} };
       const makeMob = () => ({
@@ -2270,20 +2284,30 @@ export function runTests(game) {
       });
       const environmental = makeMob(); game.mobs.mobs.push(environmental);
       game.explode(5, 40, 5, 2);
-      assert(environmental.dead && p.xpTotal === 0, 'miljøeksplosion må ikke give spiller-XP');
+      assert(environmental.dead && p.xpTotal === 0 && game.xpOrbs.length === 0, 'miljøeksplosion må ikke give spiller-XP');
 
+      game.xpOrbs = [];
       const tntMob = makeMob(); game.mobs.mobs.push(tntMob);
       game.explode(5, 40, 5, 2, 'explosion', true);
-      assert(tntMob.dead && p.xpTotal === 5, 'spiller-antændt TNT skal give XP for drabet');
+      const orbTotal = game.xpOrbs.reduce((sum, orb) => sum + orb.value * orb.count, 0);
+      assert(tntMob.dead && orbTotal === 5 && p.xpTotal === 0, 'spiller-antændt TNT skal spawne 5 XP som orbs');
+      for (const orb of game.xpOrbs) {
+        orb.pos = [p.pos[0], p.pos[1], p.pos[2]];
+        orb.pickupDelay = 0;
+      }
+      game.xpPickupTimer = 0.5;
+      game.tickXpOrbs(0);
+      assert(p.xpTotal === 5 && game.xpOrbs.length === 0, 'TNT-orbs skal kunne samles');
     } finally { for (const k of keys) game[k] = saved[k]; }
   });
 
   test('Enchantments: faktisk kamp, mining og mob-XP', () => {
-    const keys = ['player', 'inventory', 'ui', 'sfx', 'renderer'];
+    const keys = ['world', 'player', 'inventory', 'ui', 'sfx', 'renderer', 'xpOrbs', 'xpPickupTimer'];
     const saved = {}; for (const k of keys) saved[k] = game[k];
     try {
       const p = new Player(flatMobWorld(8006)), inv = new Inventory('survival');
-      p.mode = 'survival'; game.player = p; game.inventory = inv; game.renderer = null;
+      p.mode = 'survival'; game.world = p.world; game.player = p; game.inventory = inv; game.renderer = null;
+      game.xpOrbs = []; game.xpPickupTimer = 0;
       game.ui = { refreshHotbar() {}, refreshXp() {}, toastMsg() {} };
       game.sfx = { dig() {}, breakBlock() {}, mobSound() {}, pickup() {} };
       inv.hotbar[0] = { id: I.WOOD_SWORD, count: 1, dur: null, ench: { sharpness: 5 } };
@@ -2298,10 +2322,139 @@ export function runTests(game) {
       p.xpTotal = 0; p.recomputeXp();
       const deadMob = { type: 'zombie', pos: [5.5, 40, 5.5], scale: 1, def: { parts: [{ tile: 'zombie' }], height: 1, width: 0.6, drop: null, drop2: null } };
       game.onMobDeath(deadMob);
-      assert(p.xpTotal === 0, 'miljø-død uden spiller-kredit skal ikke give XP');
+      assert(p.xpTotal === 0 && game.xpOrbs.length === 0, 'miljø-død uden spiller-kredit skal ikke give XP');
       deadMob.lastPlayerHitTime = game.elapsed;
       game.onMobDeath(deadMob);
-      assert(p.xpTotal === 5, 'zombie-død med spiller-kredit skal give 5 XP direkte');
+      const orbTotal = game.xpOrbs.reduce((sum, orb) => sum + orb.value * orb.count, 0);
+      assert(orbTotal === 5 && p.xpTotal === 0, 'zombie-død med spiller-kredit skal spawne 5 XP som orbs');
+      for (const orb of game.xpOrbs) {
+        orb.pos = [p.pos[0], p.pos[1], p.pos[2]];
+        orb.pickupDelay = 0;
+      }
+      game.xpPickupTimer = 0.5;
+      game.tickXpOrbs(0);
+      assert(p.xpTotal === 5 && game.xpOrbs.length === 0, 'mob-orbs skal kunne samles');
+    } finally { for (const k of keys) game[k] = saved[k]; }
+  });
+
+  test('XP-orbs: splitting, merging og serialisering', () => {
+    assert(JSON.stringify(splitXpValues(1000)) === JSON.stringify([617, 307, 73, 3]), '1000 XP skal bruge vanillens orb-værdier');
+    assert(JSON.stringify(splitXpValues(5)) === JSON.stringify([3, 1, 1]), '5 XP skal splittes i 3+1+1');
+    assert(JSON.stringify(splitXpValues(12)) === JSON.stringify([11, 1]), '12 XP skal splittes i 11+1');
+    assert(splitXpValues(0).length === 0 && splitXpValues(-5).length === 0, 'ingen XP må ikke spawne orbs');
+    const orbs = [
+      createXpOrb(3, [0, 0, 0]), createXpOrb(3, [1, 0, 0]),
+      createXpOrb(1, [0, 0, 0]), createXpOrb(3, [3, 0, 0]),
+    ];
+    mergeXpOrbs(orbs);
+    assert(orbs.length === 3 && orbs[0].value === 3 && orbs[0].count === 2, 'kun nærliggende orbs med samme værdi må merge');
+    assert(orbs[1].value === 1 && orbs[1].count === 1 && orbs[2].pos[0] === 3, 'forskellig værdi og afstand skal bevares');
+    assert(orbs.reduce((sum, orb) => sum + orb.value * orb.count, 0) === 10, 'merge må ikke ændre den samlede XP');
+    const original = createXpOrb(7, [1, 2, 3], [0.1, 0.2, 0.3]);
+    original.count = 4; original.age = 12; original.pickupDelay = 0.25;
+    const copy = deserializeXpOrb(JSON.parse(JSON.stringify(serializeXpOrb(original))));
+    assert(copy.value === 7 && copy.count === 4 && copy.age === 12 && copy.pickupDelay === 0.25 &&
+      copy.pos[2] === 3 && copy.vel[1] === 0.2, 'orb-serialisering skal bevare hele staten');
+    assert(deserializeXpOrb({ pos: [0, 0], value: 1 }) === null, 'ugyldige orb-positioner skal afvises');
+    const invalidVelocity = deserializeXpOrb({ pos: [0, 0, 0], vel: [1, 2], value: 1 });
+    assert(invalidVelocity.vel.length === 3 && invalidVelocity.vel.every(v => v === 0), 'ugyldig velocity skal falde tilbage til nul');
+    assert(XP_ORB_ATTRACT_RADIUS === 7.25 && XP_ORB_LIFETIME === 300, 'vanilla attraction-radius og levetid');
+  });
+
+  test('XP-orbs: attraction, pickup-rate, creative og despawn', () => {
+    const keys = ['world', 'player', 'ui', 'sfx', 'xpOrbs', 'xpPickupTimer'];
+    const saved = {}; for (const k of keys) saved[k] = game[k];
+    try {
+      const w = flatMobWorld(8008), p = new Player(w);
+      p.mode = 'survival'; p.teleport(5.5, 40.02, 5.5); p.xpTotal = 0; p.recomputeXp();
+      game.world = w; game.player = p; game.xpOrbs = []; game.xpPickupTimer = 0;
+      game.ui = { refreshXp() {} }; game.sfx = { pickup() {} };
+      const attracted = createXpOrb(1, [11.5, 40.52, 5.5]);
+      attracted.pickupDelay = 0; game.xpOrbs = [attracted];
+      const distanceBefore = Math.hypot(attracted.pos[0] - p.pos[0], attracted.pos[1] - p.pos[1] - 0.5, attracted.pos[2] - p.pos[2]);
+      game.tickXpOrbs(0.25);
+      const distanceAfter = Math.hypot(attracted.pos[0] - p.pos[0], attracted.pos[1] - p.pos[1] - 0.5, attracted.pos[2] - p.pos[2]);
+      assert(distanceAfter < distanceBefore && attracted.vel[0] < 0, 'orb inden for 7,25 blokke skal tiltrækkes');
+
+      game.xpOrbs = []; game.xpPickupTimer = 0;
+      game.spawnXpOrbs(p.pos[0], p.pos[1], p.pos[2], 5, () => 0.5);
+      for (const orb of game.xpOrbs) {
+        orb.pos = [p.pos[0], p.pos[1], p.pos[2]]; orb.vel = [0, 0, 0]; orb.pickupDelay = 0;
+      }
+      game.xpPickupTimer = 0.1; game.tickXpOrbs(0);
+      assert(p.xpTotal === 3 && game.xpOrbs.length === 1 && game.xpOrbs[0].count === 2,
+        'ét 0,1-sekunders pickup-trin må kun samle én orb-enhed');
+      game.xpPickupTimer = 0.1; game.tickXpOrbs(0);
+      assert(p.xpTotal === 4 && game.xpOrbs[0].count === 1, 'merged count skal samles over successive trin');
+      game.xpPickupTimer = 0.1; game.tickXpOrbs(0);
+      assert(p.xpTotal === 5 && game.xpOrbs.length === 0, 'alle orb-enheder skal give deres fulde værdi');
+
+      p.mode = 'creative';
+      const creativeOrb = createXpOrb(3, [p.pos[0], p.pos[1], p.pos[2]]);
+      creativeOrb.pickupDelay = 0; game.xpOrbs = [creativeOrb]; game.xpPickupTimer = 0.5;
+      game.tickXpOrbs(0);
+      assert(p.xpTotal === 5 && game.xpOrbs.length === 1 && creativeOrb.count === 1, 'creative må ikke forbruge XP-orbs');
+      p.mode = 'survival';
+      const expiring = createXpOrb(1, [20, 45, 20]);
+      expiring.age = XP_ORB_LIFETIME - 0.01; game.xpOrbs = [expiring]; game.xpPickupTimer = 0;
+      game.tickXpOrbs(0.02);
+      assert(game.xpOrbs.length === 0, 'orbs skal despawne efter 300 sekunder');
+    } finally { for (const k of keys) game[k] = saved[k]; }
+  });
+
+  test('XP-kilder: malm, baby/bat, spiller-død og drage', () => {
+    const keys = ['world', 'player', 'inventory', 'mobs', 'ui', 'sfx', 'renderer', 'pendingTasks', 'elapsed',
+      'xpOrbs', 'xpPickupTimer', 'dragonDefeated'];
+    const saved = {}; for (const k of keys) saved[k] = game[k];
+    const orbTotal = () => game.xpOrbs.reduce((sum, orb) => sum + orb.value * orb.count, 0);
+    try {
+      const w = flatMobWorld(8009), p = new Player(w), inv = new Inventory('survival');
+      p.mode = 'survival'; p.teleport(5.5, 40.02, 5.5); p.xpTotal = 0; p.recomputeXp();
+      game.world = w; game.player = p; game.inventory = inv; game.renderer = null;
+      game.mobs = { mobs: [] }; game.pendingTasks = []; game.elapsed = 10;
+      game.xpOrbs = []; game.xpPickupTimer = 0; game.dragonDefeated = false;
+      game.ui = {
+        refreshHotbar() {}, refreshXp() {}, refreshHearts() {}, refreshHunger() {}, refreshArmor() {},
+        toastMsg() {}, updateBossBar() {},
+      };
+      game.sfx = { breakBlock() {}, mobSound() {}, pickup() {}, explosion() {}, hiss() {} };
+      inv.selected = 0; inv.hotbar[0] = { id: I.DIAMOND_PICKAXE, count: 1, dur: 100 };
+      w.setBlockRaw(5, 40, 5, B.DIAMOND_ORE);
+      game.breakBlock({ x: 5, y: 40, z: 5 });
+      assert(orbTotal() >= 3 && orbTotal() <= 7 && p.xpTotal === 0, 'diamantmalm skal spawne 3–7 XP uden direkte pickup');
+
+      game.xpOrbs = []; inv.hotbar[0] = { id: I.WOOD_PICKAXE, count: 1, dur: 100 };
+      w.setBlockRaw(5, 40, 5, B.DIAMOND_ORE);
+      game.breakBlock({ x: 5, y: 40, z: 5 });
+      assert(game.xpOrbs.length === 0, 'malm uden korrekt værktøj må ikke give XP');
+      p.mode = 'creative'; inv.hotbar[0] = { id: I.DIAMOND_PICKAXE, count: 1, dur: 100 };
+      w.setBlockRaw(5, 40, 5, B.DIAMOND_ORE);
+      game.breakBlock({ x: 5, y: 40, z: 5 });
+      assert(game.xpOrbs.length === 0, 'creative-malmbreaking må ikke give XP');
+      p.mode = 'survival';
+
+      const baby = new Mob('cow', 8.5, 40, 8.5);
+      baby.isBaby = true; baby.lastPlayerHitTime = game.elapsed;
+      game.onMobDeath(baby);
+      assert(game.xpOrbs.length === 0, 'baby-dyr må ikke give XP ved død');
+      const bat = new Mob('bat', 8.5, 40, 8.5); bat.lastPlayerHitTime = game.elapsed;
+      game.onMobDeath(bat);
+      assert(game.xpOrbs.length === 0, 'flagermus må ikke give XP');
+
+      p.xpTotal = xpForLevel(10); p.recomputeXp(); game.spawnPlayerDeathXp();
+      assert(orbTotal() === 70, 'spiller-død skal droppe 7 XP pr. level');
+      game.xpOrbs = []; p.xpTotal = xpForLevel(30); p.recomputeXp(); game.spawnPlayerDeathXp();
+      assert(orbTotal() === 100, 'spiller-død skal cappe droppet ved 100 XP');
+      game.xpOrbs = []; p.mode = 'creative'; game.spawnPlayerDeathXp();
+      assert(game.xpOrbs.length === 0, 'creative-død må ikke droppe XP');
+      p.mode = 'survival';
+
+      game.xpOrbs = []; game.dragonDefeated = false;
+      const dragon = new Mob('dragon', 5.5, 45, 5.5); dragon.lastPlayerHitTime = game.elapsed;
+      game.onMobDeath(dragon);
+      assert(orbTotal() === 12000 && game.dragonDefeated, 'første drage-drab skal give 12000 XP');
+      game.xpOrbs = []; game.onMobDeath(dragon);
+      assert(orbTotal() === 500, 'efterfølgende drage-drab skal give 500 XP');
     } finally { for (const k of keys) game[k] = saved[k]; }
   });
 

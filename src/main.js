@@ -28,6 +28,9 @@ import {
 import { isCopperBlock, waxCopperBlock, scrapeCopperBlock, tickCopperOxidation } from './copper.js';
 import { scaledSplashEffect, distanceToAABB, isUndeadMob } from './splash.js';
 import {
+  splitXpValues, createXpOrb, mergeXpOrbs, deserializeXpOrb, XP_ORB_LIFETIME, XP_ORB_ATTRACT_RADIUS,
+} from './xp.js';
+import {
   tickBrewing, isBrewingIngredient, isBrewingFuel, isBrewingBottle,
   BREW_TIME, BREWING_SLOTS,
 } from './brewing.js';
@@ -94,6 +97,9 @@ class Game {
     this.worlds = {};
     this.mobsByDim = {};
     this.mobs = null;
+    this.xpOrbsByDim = {};
+    this.xpOrbs = [];
+    this.xpPickupTimer = 0;
     this.baseSeed = 0;
     this.dim = 'overworld';
     this.dimPositions = {};
@@ -191,11 +197,18 @@ class Game {
     return this.mobsByDim[dim];
   }
 
+  getXpOrbs(dim) {
+    if (!this.xpOrbsByDim[dim]) this.xpOrbsByDim[dim] = [];
+    return this.xpOrbsByDim[dim];
+  }
+
   createWorld(seed, save) {
     this.disposePanorama();
     this.baseSeed = seed >>> 0;
     this.worlds = {};
     this.mobsByDim = {};
+    this.xpOrbsByDim = {};
+    this.xpPickupTimer = 0;
     this.dragonDefeated = !!(save && save.dragonDefeated);
     this.playerCrystals = new Set((save && save.playerCrystals) || []);
     this.endCrystalTimer = 0;
@@ -218,6 +231,7 @@ class Game {
       if (this.ui.refreshArmor) this.ui.refreshArmor();
     };
     this.player.onDeath = () => {
+      this.spawnPlayerDeathXp();
       this.player.respawn();
       this.ui.refreshHearts();
       this.ui.refreshHunger();
@@ -229,6 +243,7 @@ class Game {
       this.tryTrampleFarmland(this.player, fallHeight, sneaking);
     };
     this.mobs = this.getMobs(this.dim);
+    this.xpOrbs = this.getXpOrbs(this.dim);
     this.target = null;
     this.targetMob = null;
     this.breakProgress = 0;
@@ -320,6 +335,12 @@ class Game {
         }
       }
     }
+    if (save.xpOrbs) {
+      for (const [dim, list] of Object.entries(save.xpOrbs)) {
+        this.xpOrbsByDim[dim] = (Array.isArray(list) ? list : []).map(deserializeXpOrb).filter(Boolean);
+      }
+    }
+    this.xpOrbs = this.getXpOrbs(this.dim);
     this.pregenerate();
     this.enterPlaying();
     // Genåbn overlayet med transient items, så de kan placeres eller returneres
@@ -747,6 +768,84 @@ class Game {
   }
 
   // ---- Blok/item-interaktion ----
+  spawnPlayerDeathXp() {
+    if (this.player.mode !== 'survival') return;
+    const droppedXp = Math.min(100, this.player.xpLevel * 7);
+    this.spawnXpOrbs(this.player.pos[0], this.player.pos[1] + 0.5, this.player.pos[2], droppedXp);
+  }
+
+  spawnXpOrbs(x, y, z, total, rng = Math.random) {
+    const values = splitXpValues(total);
+    if (!values.length || !this.xpOrbs) return;
+    for (const value of values) {
+      this.xpOrbs.push(createXpOrb(value,
+        [x + (rng() - 0.5) * 0.5, y + rng() * 0.4, z + (rng() - 0.5) * 0.5],
+        [(rng() - 0.5) * 2, 2 + rng() * 2, (rng() - 0.5) * 2]));
+    }
+    mergeXpOrbs(this.xpOrbs);
+  }
+
+  tickXpOrbs(dt) {
+    if (!this.world || !this.player || !this.xpOrbs) return;
+    mergeXpOrbs(this.xpOrbs);
+    for (let i = this.xpOrbs.length - 1; i >= 0; i--) {
+      const orb = this.xpOrbs[i];
+      orb.age += dt;
+      if (orb.age >= XP_ORB_LIFETIME) {
+        this.xpOrbs.splice(i, 1);
+        continue;
+      }
+      orb.pickupDelay = Math.max(0, orb.pickupDelay - dt);
+      const drag = Math.pow(0.98, dt * 20);
+      orb.vel[0] *= drag; orb.vel[2] *= drag;
+      orb.vel[1] = orb.vel[1] * drag - 12 * dt;
+      const dx = this.player.pos[0] - orb.pos[0];
+      const dy = this.player.pos[1] + 0.5 - orb.pos[1];
+      const dz = this.player.pos[2] - orb.pos[2];
+      const distance = Math.hypot(dx, dy, dz);
+      if (distance > 0.001 && distance <= XP_ORB_ATTRACT_RADIUS && orb.pickupDelay <= 0) {
+        const speed = 2 + (XP_ORB_ATTRACT_RADIUS - distance) * 1.5;
+        const blend = Math.min(1, Math.max(0, dt * 8));
+        orb.vel[0] += (dx / distance * speed - orb.vel[0]) * blend;
+        orb.vel[1] += (dy / distance * speed - orb.vel[1]) * blend;
+        orb.vel[2] += (dz / distance * speed - orb.vel[2]) * blend;
+      }
+      const next = [orb.pos[0] + orb.vel[0] * dt, orb.pos[1] + orb.vel[1] * dt, orb.pos[2] + orb.vel[2] * dt];
+      const id = this.world.getBlock(Math.floor(next[0]), Math.floor(next[1]), Math.floor(next[2]));
+      if (id && BLOCKS[id].solid) {
+        orb.vel[0] = 0; orb.vel[1] = 0; orb.vel[2] = 0;
+      } else {
+        orb.pos[0] = next[0]; orb.pos[1] = next[1]; orb.pos[2] = next[2];
+      }
+      if (this.world.getBlock(Math.floor(orb.pos[0]), Math.floor(orb.pos[1]), Math.floor(orb.pos[2])) === B.WATER) {
+        orb.vel[1] = Math.max(2, orb.vel[1]);
+      }
+    }
+    this.xpPickupTimer = Math.min(0.5, (this.xpPickupTimer || 0) + Math.max(0, dt));
+    while (this.xpPickupTimer >= 0.1) {
+      this.xpPickupTimer -= 0.1;
+      if (this.player.mode !== 'survival') continue;
+      let bestIndex = -1, bestDistance = Infinity;
+      const aabb = this.player.aabb();
+      for (let i = 0; i < this.xpOrbs.length; i++) {
+        const orb = this.xpOrbs[i];
+        if (orb.pickupDelay > 0) continue;
+        const distance = distanceToAABB(orb.pos, aabb);
+        if (distance <= 1 && distance < bestDistance) {
+          bestDistance = distance;
+          bestIndex = i;
+        }
+      }
+      if (bestIndex < 0) continue;
+      const orb = this.xpOrbs[bestIndex];
+      if (!this.player.addXp(orb.value)) continue;
+      orb.count--;
+      if (orb.count <= 0) this.xpOrbs.splice(bestIndex, 1);
+      this.sfx.pickup();
+      if (this.ui.refreshXp) this.ui.refreshXp();
+    }
+  }
+
   breakInfo(def) {
     const held = this.inventory ? this.inventory.selectedItem() : null;
     const heldDef = held ? getItemDef(held.id) : null;
@@ -831,9 +930,9 @@ class Game {
         }
         this.useToolDurability(false);
         if (usedShears) this.slideDur(heldStack);
+        const xp = oreExperience(id);
+        if (xp > 0) this.spawnXpOrbs(hit.x + 0.5, hit.y + 0.5, hit.z + 0.5, xp);
       }
-      const xp = oreExperience(id);
-      if (xp > 0 && this.player.addXp(xp) && this.ui.refreshXp) this.ui.refreshXp();
       this.ui.refreshHotbar();
     }
     this.player.swing = 1;
@@ -1154,6 +1253,7 @@ class Game {
           return;
         }
         this.inventory.addItem(loot.id, loot.count, false, null, loot.ench ? { ench: loot.ench } : null);
+        if (this.player.addXp(1 + Math.floor(Math.random() * 5)) && this.ui.refreshXp) this.ui.refreshXp();
         this.fishing = null;
         this.slideDur(held);
         this.sfx.pickup();
@@ -1614,11 +1714,15 @@ class Game {
     this.sfx.pickup();
     this.sfx.mobSound('idle', baby.type);
     this.ui.toastMsg('En baby ' + baby.def.name.toLowerCase() + ' er født!');
+    if (this.player.mode === 'survival') {
+      this.spawnXpOrbs(baby.pos[0], baby.pos[1] + 0.5, baby.pos[2], 1 + Math.floor(Math.random() * 7));
+    }
     if (this.renderer) this.renderer.spawnBreakParticles(
       baby.pos[0], baby.pos[1] + 0.8, baby.pos[2], B.REDSTONE_BLOCK, 12);
   }
 
   onMobDeath(mob) {
+    const firstDragonKill = mob.type === 'dragon' && !this.dragonDefeated;
     // Ender-dragen: stor eksplosion og registrering af nederlag
     if (mob.type === 'dragon') {
       this.dragonDefeated = true;
@@ -1665,12 +1769,9 @@ class Game {
       this.ui.toastMsg('+ Slimeball');
     }
     const playerKill = mob.lastPlayerHitTime != null && this.elapsed - mob.lastPlayerHitTime <= 5;
-    if (this.player.mode === 'survival' && playerKill) {
-      const xp = mobExperience(mob.type);
-      if (this.player.addXp(xp)) {
-        if (this.ui.refreshXp) this.ui.refreshXp();
-        this.ui.toastMsg('+' + xp + ' XP');
-      }
+    if (this.player.mode === 'survival' && playerKill && !mob.isBaby && mob.type !== 'bat') {
+      const xp = firstDragonKill ? 12000 : mobExperience(mob.type);
+      if (xp > 0) this.spawnXpOrbs(mob.pos[0], mob.pos[1] + 0.5, mob.pos[2], xp);
     }
   }
 
@@ -2832,6 +2933,7 @@ class Game {
     this.world = target;
     this.player.world = target;
     this.mobs = this.getMobs(dim);
+    this.xpOrbs = this.getXpOrbs(dim);
 
     const spot = this.buildReturnPortal(target, arr, dim);
     this.player.teleport(spot[0], spot[1], spot[2]);
@@ -3058,6 +3160,7 @@ class Game {
     if (this.world && this.player) this.tickFarming(dt);
     if (this.world && this.player) this.tickCopper(dt);
     if (this.world && this.player) this.updateProjectiles(dt);
+    if (this.world && this.player) this.tickXpOrbs(dt);
     if (this.world && this.player) this.tickFishing();
     if (this.player) this.tickWeather(dt);
 

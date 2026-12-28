@@ -78,13 +78,13 @@ Det kan også hosts gratis på GitHub Pages, Netlify, Cloudflare Pages osv. — 
 ### Spiller og overlevelse
 - **Kreativ og survival**: flyvning, ødelæggelsestid pr. blok, drops, faldskade, hjerter
 - **Sult-system**: sult-bar, spis mad med højreklik, helbred regenerer når du er mæt, udsultning skader
-- **XP og levels**: vanilla-XP-tærskler, grøn XP-bar og niveau vises i HUD; mobs og udvalgte malme giver XP direkte (ingen orb-entities endnu)
+- **XP og levels**: vanilla-XP-tærskler, grøn XP-bar og niveau vises i HUD; mobs og udvalgte malme dropper collectible experience-orbs, som spilleren tiltrækker og samler
 - **Status effects**: swiftness, brandmodstand, gift og regenerering med ikon-HUD, timere, amplifier og save/load. Mobs understøtter samme basis-effekter; en lavere amplifier nedgraderer ikke en aktiv stærkere effekt
 - **Inventory**: hotbar (9), lager (27), stakke op til 64, kreativ-palette
 - **Rustning**: læder, guld, ringbrynje, jern og diamant med vanilla armor-points og holdbarhed, højreklik-equip/swap og fire inventory-slots; skade og Unbreaking påvirker holdbarheden. Ringbrynje findes som sjældent village-loot og kan ikke craftes
 - **Partikler** når blokke ødelægges, crack-overlay mens man graver, blok-highlight
 - **Procedurel lyd**: grave-, placer-, skridt-, splash-, skades-, spise-, dør-, torden- og eksplosionslyde
-- **Gem/load** til localStorage (seed, spiller/XP/rustning, inventory med enchant-metadata, dimension, blok-ændringer, ovne, containere (kister/craftere/hoppere/enchanting/anvil), oplåste opskrifter, mobs pr. dimension og vejr) + autosave — format v5, bagudkompatibelt med ældre saves
+- **Gem/load** til localStorage (seed, spiller/XP/rustning, inventory med enchant-metadata, dimension, blok-ændringer, ovne, containere (kister/craftere/hoppere/enchanting/anvil), oplåste opskrifter, mobs og XP-orbs pr. dimension samt vejr) + autosave — format v5, bagudkompatibelt med ældre saves
 - **Førstepersons-arm**: 3D-arm med ærme og hånd når du holder ingenting eller items; holder du en blok, vises blokken i stedet (større, som i MC)
 
 ### Menu og UI (Minecraft-udseende)
@@ -158,6 +158,13 @@ Det kan også hosts gratis på GitHub Pages, Netlify, Cloudflare Pages osv. — 
 - **Crafting**: blaze rod → 2 blaze powder, sugar cane → sugar, melonskive + 8 gold nuggets → glimrende melon, samt brewing stand og melon-blok. Kreativ-fanen **Brygning** samler hele systemet og alle råmaterialer
 - **Tabsikre overførsler**: cursor og crafting-grids gemmes som valgfrie transient v5-data og genåbnes efter reload. Fuldt inventory blokerer container-/ovn-break uden tab, hopper-overførsler forbruger først kilden efter succes, og værktøjsdurability bevares ved return og spild
 
+### Experience orbs
+- **Kilder**: Udvalgte malme giver XP som orbs kun i survival og med korrekt værktøj. Mobs dræbt med spiller-kredit inden for fem sekunder dropper orbs; baby-dyr og flagermus giver ingen death-XP. Avl giver 1–7 XP. Fishing og villager-handel bruger stadig forenklet direkte XP
+- **Vanilla-værdier**: XP splittes i værdierne 2477, 1237, 617, 307, 149, 73, 37, 17, 11, 7, 3 og 1. Orbs med samme værdi inden for 1,5 blokke merges og bevarer den samlede XP som `count`
+- **Samling**: Efter 0,4 sekunds pickup-delay tiltrækkes orbs inden for 7,25 blokke. Spilleren kan samle én orb-enhed pr. 0,1 sekund inden for én blok af hitboxen; hver enhed giver orbens fulde værdi. Orbs despawner efter 300 sekunder og gemmes pr. dimension i save v5
+- **Død og drage**: Spiller-død dropper `min(100, 7 × current level)` XP. Første drage-drab giver 12000 XP og efterfølgende drab 500 XP
+- **Forenklinger**: Mob-XP er faste værdier, orb-kollision er forenklet, og fishing/trading giver direkte XP. Mending og XP lagret i ovne er ikke implementeret endnu
+
 ### XP, enchanting, anvil og rustning
 - **Enchanting table** (blok-ID 235) åbnes med højreklik og har item-/bog-slot samt lapis-slot. Tre deterministiske tilbud koster 1/2/3 levels og 1/2/3 lapis. Op til **15 bookshelves** i 5×5-ringen giver bedre tilbud; både det nederste og øverste luftgap skal være frit. Allerede fortryllede items overskrives ikke.
 - **Fire enchantments**: Sharpness (maks. V) giver ekstra kampskade, Efficiency (maks. V) øger mining-hastighed på hakke/økse/skovl, Unbreaking (maks. III) kan undgå durability-tab, og Protection (maks. IV) reducerer skade efter armor-beregningen. Efficiency tilbydes ikke til hoes eller sakse.
@@ -165,7 +172,7 @@ Det kan også hosts gratis på GitHub Pages, Netlify, Cloudflare Pages osv. — 
 - **Anvil** (blok-ID 236) understøtter materiale-reparation, kombination af samme items, enchanted books, prior-work og **39-level cap**. Kombinationen lægger begge rest-holdbarheder sammen plus en lille bonus; en no-op-kombination koster hverken items eller levels. Output kræver tom cursor.
 - **Lapis og materialer**: lapis-malm genereres naturligt og dropper 4–8 lapis. Lapis-blokke, jernblokke, enchanting table, ambolt og rustning har opskrifter.
 - **ID-oversigt**: enchanting bruger blok-ID'er 235–239 og item-ID'er 270–275; redstone 240–246, structures 247–249, survival-items 276–292, biome-blokke 147–161, crop-blokke 293–316 og crop-items 317–325, brewing-items 326–334, fishing-items 335–344 samt emerald/villager-blokke 250–251, items/spawn-æg 345–350, farmland-fugtighed 351–356, kobberblokke 357–366, kobber-items 367–368 og splash potions 369–381. Næste frie ID i den lave blok-serie er 252 og næste frie shared ID er 382; 95–99 og 162–163 er også ledige.
-- **Bevidste forenklinger**: tilbuddene er deterministiske i stedet for vanilla weighted random, XP gives direkte uden experience-orb entities, og armor/prior-work-modellen er forenklet. Der er ingen renaming, armor toughness eller netherite-opgraderinger. Generelle hoppere automatiserer ikke brewing-, enchanting- eller anvil-slots.
+- **Bevidste forenklinger**: tilbuddene er deterministiske i stedet for vanilla weighted random, og armor/prior-work-modellen er forenklet. Experience-orbs bruger forenklet fysik, mens fishing/trading stadig giver direkte XP. Der er ingen Mending, renaming, armor toughness, netherite-opgraderinger eller XP lagret i ovne. Generelle hoppere automatiserer ikke brewing-, enchanting- eller anvil-slots.
 
 ### Redstone og mekanik
 - **Redstone-wire** der forbinder til naboer og transporterer signal op til 15 blokke
@@ -232,6 +239,7 @@ src/
   fishing.js        — fiskelogik, ventetider og fish/junk/treasure-loot (ren, testbar)
   brewing.js        — brewing-opskrifter, fuel og 20-sekunders logik (ren, testbar)
   enchanting.js     — XP, enchantments, bookshelves, armor og anvil-logik (ren, testbar)
+  xp.js             — experience-orb-værdier, splitting, merging og serialisering (ren, testbar)
   effects.js        — status effect-definitioner og save-venlige tilstande
   furnace.js        — ovn-logik (ren, testbar)
   redstone.js       — redstone-signalpropagation og komponent-logik
@@ -248,19 +256,19 @@ src/
   renderer.js       — alle shadere og render-passes
   audio.js          — WebAudio-syntese
   ui.js             — hotbar, hjerter, sult, inventory, crafting, ovn, menuer, debug
-  save.js           — localStorage gem/load (v5: dimensioner, containere/brewing/enchanting/anvil, XP/rustning, enchant-metadata, redstoneStates, dragonDefeated/playerCrystals, mobs, vejr, effekter, transient cursor/grids)
+  save.js           — localStorage gem/load (v5: dimensioner, containere/brewing/enchanting/anvil, XP/rustning, enchant-metadata, redstoneStates, dragonDefeated/playerCrystals, mobs, XP-orbs, vejr, effekter, transient cursor/grids)
   tests.js          — selv-tests (?test=1)
 ```
 
 ## Tests
 
-Åbn `index.html?test=1` — en selv-test-suite med **122 tests** kører og viser PASS/FAIL direkte på siden
+Åbn `index.html?test=1` — en selv-test-suite med **125 tests** kører og viser PASS/FAIL direkte på siden
 (tester støj-determinisme, terrængenerering, mesh-integritet, raycast, kollision, inventory-stakke,
 save/load-roundtrip, item-registry, crafting-matching, ovn/smelting, mad/sult, holdbarhed,
 lys-motor, redstone-logik, portal-detektion, dør, mob-serialisering, TNT, nether/end-generering,
 crafting-udvidelsen (spejling, recipe book, kiste, repeater, crafter, hopper) samt mob-udvidelsen
 (nye typer og spawn-æg, slime-deling, zombificeret grisemands gruppe-aggro, avl og baby-vækst,
-hop over 1-blok trin og Ender-dragens flyve-AI), de udvidede blokke (registry, teksturer, opskrifter, slime-bounce og honey-fysik) samt landbrug (ID-kollisionscheck, registry, hydration inkl. glastag, drops, zombie-startitems, save/vejr-roundtrip og hele survival-loopet fra tilling til høst) og brygning/effekter (registry og stacks, opskrifter, fuel/timer, container-save, naturlige ingredienser, flaskefyldning, drik, swiftness, gift/regenerering og effect-save) samt review-regressioner for tabsikre cursor/grid/hopper-overførsler, recipe-swaps, stack-grænser, fireball-eksplosioner, transient reload, atomar container-spild, durability og mode-roundtrips. Enchanting-batchen tester desuden XP-tærskler, alle fire enchantments, bookshelf-cap og luftgap, survival-tilbud for Protection-bøger, anvil-transaktioner/no-op/prior-work, armor og save-roundtrips, hopper-metadata til både containere og ovne samt spiller- versus miljø-XP ved eksplosioner). Redstone-batchen tester desuden analog comparator og container-fullness, subtraction, observer-puls og -timing, normal/sticky piston, entity-events, bedrock/verdensgrænser, base-break-oprydning, Float32Array-retning, opskrifter/teksturer og redstone-state-save samt chunk-unload/pre-load, rollback-events og entity-flyt på blokke/i tom front). Fishing-tests dækker loot, ventetid, kast/bid/fangst og fuld inventory. Brewing-tests dækker extended/enhanced-modifiers og effekt-tick. Crop-tests dækker Uint16-ID'er, beetroot/nether wart, frugtdannelse, sukkerrør og nye maditems. Biome-tests dækker ti deterministiske biomer, overflader, teksturer, trævarianter og plankeopskrifter. Dør/TNT-tests dækker power-flanker, manuel dørbetjening, save-roundtrip, enkel antænding og 4-sekunders fuse uden spiller-XP. Structures-batchen tester village/loot, stronghold-frames og portalaktivering, End-registry/healing/break/respawn samt ID'er, teksturer og crystal-opskrift). Emerald/villager-tests dækker naturlig bjerggenerering og højdegrænse, ID-kollisioner, atlas-kapacitet, teksturer, opskrifter, XP, nye mob-typer/spawn-æg, handel, utilstrækkelige items, delvis rollback ved fuldt inventory samt profession/tradeIndex i det faktiske save-format. Farmland-tests dækker alle fugtighedsniveauer, gradvis udtørring, direkte rehydrering, save af mellemtrin, unplanted/solid decay, crop-drops, trampling-chance, sneaking, små entities samt spiller- og mob-landing-hooks. Kobber-tests dækker begge malmvarianter og naturlig generering, drops, smelting, opskrifter og unpack-regler, voks/scraping, oxidationstærskler, vand/overdækning, save-registry, højreklik-forbrug, durability samt timer-integrationen over successive frames. Splash-tests dækker alle 13 item-mappinger, begge brewing-rækkefølger, multi-flaske-brygning, AABB-afstand, direkte hit, instant/continuous-skalering, undead-immunitet, mob-effekter og save, amplifier-nedgradering, kast-forbrug, cooldown, udvidet kollisionshitbox samt blok-impact.
+hop over 1-blok trin og Ender-dragens flyve-AI), de udvidede blokke (registry, teksturer, opskrifter, slime-bounce og honey-fysik) samt landbrug (ID-kollisionscheck, registry, hydration inkl. glastag, drops, zombie-startitems, save/vejr-roundtrip og hele survival-loopet fra tilling til høst) og brygning/effekter (registry og stacks, opskrifter, fuel/timer, container-save, naturlige ingredienser, flaskefyldning, drik, swiftness, gift/regenerering og effect-save) samt review-regressioner for tabsikre cursor/grid/hopper-overførsler, recipe-swaps, stack-grænser, fireball-eksplosioner, transient reload, atomar container-spild, durability og mode-roundtrips. Enchanting-batchen tester desuden XP-tærskler, alle fire enchantments, bookshelf-cap og luftgap, survival-tilbud for Protection-bøger, anvil-transaktioner/no-op/prior-work, armor og save-roundtrips, hopper-metadata til både containere og ovne samt spiller- versus miljø-XP ved eksplosioner). Redstone-batchen tester desuden analog comparator og container-fullness, subtraction, observer-puls og -timing, normal/sticky piston, entity-events, bedrock/verdensgrænser, base-break-oprydning, Float32Array-retning, opskrifter/teksturer og redstone-state-save samt chunk-unload/pre-load, rollback-events og entity-flyt på blokke/i tom front). Fishing-tests dækker loot, ventetid, kast/bid/fangst og fuld inventory. Brewing-tests dækker extended/enhanced-modifiers og effekt-tick. Crop-tests dækker Uint16-ID'er, beetroot/nether wart, frugtdannelse, sukkerrør og nye maditems. Biome-tests dækker ti deterministiske biomer, overflader, teksturer, trævarianter og plankeopskrifter. Dør/TNT-tests dækker power-flanker, manuel dørbetjening, save-roundtrip, enkel antænding og 4-sekunders fuse uden spiller-XP. Structures-batchen tester village/loot, stronghold-frames og portalaktivering, End-registry/healing/break/respawn samt ID'er, teksturer og crystal-opskrift). Emerald/villager-tests dækker naturlig bjerggenerering og højdegrænse, ID-kollisioner, atlas-kapacitet, teksturer, opskrifter, XP, nye mob-typer/spawn-æg, handel, utilstrækkelige items, delvis rollback ved fuldt inventory samt profession/tradeIndex i det faktiske save-format. Farmland-tests dækker alle fugtighedsniveauer, gradvis udtørring, direkte rehydrering, save af mellemtrin, unplanted/solid decay, crop-drops, trampling-chance, sneaking, små entities samt spiller- og mob-landing-hooks. Kobber-tests dækker begge malmvarianter og naturlig generering, drops, smelting, opskrifter og unpack-regler, voks/scraping, oxidationstærskler, vand/overdækning, save-registry, højreklik-forbrug, durability samt timer-integrationen over successive frames. Splash-tests dækker alle 13 item-mappinger, begge brewing-rækkefølger, multi-flaske-brygning, AABB-afstand, direkte hit, instant/continuous-skalering, undead-immunitet, mob-effekter og save, amplifier-nedgradering, kast-forbrug, cooldown, udvidet kollisionshitbox samt blok-impact. XP-orb-tests dækker vanilla-splitting, merging og total-bevarelse, serialisering og input-validering, attraction, pickup-rate, merged count, creative, despawn, korrekt/forkert værktøj, baby/bat, spiller-død og cap, første/efterfølgende drage-drab samt XP-orbs i det faktiske save-format.
 
 Andre nyttige URL-parametre:
 - `?play=1&seed=123&mode=survival&render=8` — start direkte uden menu
@@ -276,7 +284,7 @@ Dette er en selvstændig klon, ikke en komplet Minecraft-genimplementering. Mang
 - **Landbrug**: cocoa beans, eksakte vanilla random-tick-rater, piston-/enderman-decay og mere avancerede vanilla-vækstregler
 - **Kobber**: cut copper, stonecutting, vanilla gruppe-oxidation og lightning-deoxidation
 - Både og andre transportmidler
-- **Enchanting**: weighted random-tilbud, experience-orb entities, renaming, armor toughness og netherite
+- **Enchanting og XP**: weighted random-tilbud, Mending, XP lagret i ovne, eksakt vanilla orb-fysik, renaming, armor toughness og netherite
 - **Anvil**: fuld vanilla prior-work-/renaming-model og alle item-kombinationer
 - **Brygning**: fermented spider eye, lingering potions, splash water/awkward, eksakt vanilla kastfysik og hopper-automation af brewing stand
 - **Structures og mobs**: fuld vanilla villager-AI/trading, specialiseret adfærd for alle nye dyr, fulde vanilla structure-layout/loot-tabeller og den komplette exit-portal/drage-respawn-ceremoni (der er nu forenklede villages, direkte handel, stronghold-portalrammer og krystal-healing/respawn)
