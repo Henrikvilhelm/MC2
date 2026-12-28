@@ -8,6 +8,7 @@ import {
   createEffect, EFFECT_DEFS, speedMultiplier, serializeEffects, deserializeEffects,
 } from './effects.js';
 import { iceSlipperiness, slideMomentum } from './ice.js';
+import { waterVerticalVelocity, WATER_SWIM_UP_SPEED } from './water.js';
 import {
   equipZombie, weaponFromSave, mobAttackDamage, mobWeaponOptions, damageMobWeapon,
 } from './mob_equipment.js';
@@ -342,6 +343,8 @@ export class Mob {
     this.health = this.def.health;
     this.onGround = false;
     this.onIce = false;
+    this.inWater = false;
+    this.headInWater = false;
     this.fallPeak = this.pos[1];
     this.walkPhase = Math.random() * 10;
     this.moveAmount = 0;
@@ -450,13 +453,22 @@ export class Mob {
     }
   }
 
+  updateWaterState(world) {
+    const x = Math.floor(this.pos[0]), z = Math.floor(this.pos[2]);
+    const feet = world.getBlock(x, Math.floor(this.pos[1] + 0.4 * this.scale), z);
+    const head = world.getBlock(x, Math.floor(this.pos[1] + this.def.height * this.scale), z);
+    this.inWater = isWaterBlock(feet);
+    this.headInWater = isWaterBlock(head);
+  }
+
   update(dt, game) {
     const world = game.world, player = game.player;
+    this.updateWaterState(world);
     const previousVelX = this.vel[0], previousVelZ = this.vel[2];
     const groundBlock = world.getBlock(Math.floor(this.pos[0]), Math.floor(this.pos[1] - 0.2), Math.floor(this.pos[2]));
     const slipperiness = !this.def.flying && this.onGround ? iceSlipperiness(groundBlock) : null;
     this.tickEffects(dt);
-    const baseSpeed = this.moveSpeed();
+    const baseSpeed = this.moveSpeed() * (this.inWater && !this.def.flying ? 0.6 : 1);
     const day = game.sky ? game.sky.day : 1;
     if (this.hurtTime > 0) this.hurtTime -= dt;
     if (this.invulnerabilityTime > 0) this.invulnerabilityTime -= dt;
@@ -929,8 +941,12 @@ export class Mob {
 
     // Tyngdekraft (ikke for flyvende mobs som flagermus)
     if (!this.def.flying) {
-      this.vel[1] -= 28 * dt;
-      if (this.vel[1] < -50) this.vel[1] = -50;
+      if (this.inWater) {
+        this.vel[1] = waterVerticalVelocity(this.vel[1], dt, { headInWater: this.headInWater });
+      } else {
+        this.vel[1] -= 28 * dt;
+        if (this.vel[1] < -50) this.vel[1] = -50;
+      }
     }
 
     // Integrér med kollision
@@ -942,10 +958,11 @@ export class Mob {
     this.moveAxis(world, dt, 0);
     this.moveAxis(world, dt, 1);
     this.moveAxis(world, dt, 2);
+    this.updateWaterState(world);
     const currentGroundBlock = world.getBlock(Math.floor(this.pos[0]), Math.floor(this.pos[1] - 0.2), Math.floor(this.pos[2]));
     this.onIce = !this.def.flying && this.onGround && iceSlipperiness(currentGroundBlock) !== null;
 
-    if (this.def.flying) this.fallPeak = this.pos[1];
+    if (this.def.flying || this.inWater || this.headInWater) this.fallPeak = this.pos[1];
     else if (!this.onGround) {
       if (this.pos[1] > this.fallPeak) this.fallPeak = this.pos[1];
     } else {
@@ -956,8 +973,8 @@ export class Mob {
     // Hop over forhindringer (1-blok trin) — cooldown så mobs ikke hopper i ét væk ved høje mure
     this.obstacleHopCd = (this.obstacleHopCd || 0) - dt;
     const moved = Math.hypot(this.pos[0] - px, this.pos[2] - pz);
-    if (!this.def.flying && wasGround && this.obstacleHopCd <= 0 && wantMove > 0.002 && moved < wantMove * 0.3) {
-      this.vel[1] = 7.8;
+    if (!this.def.flying && (wasGround || this.inWater) && this.obstacleHopCd <= 0 && wantMove > 0.002 && moved < wantMove * 0.3) {
+      this.vel[1] = this.inWater && this.headInWater ? WATER_SWIM_UP_SPEED : 7.8;
       this.obstacleHopCd = 0.6;
     }
 
