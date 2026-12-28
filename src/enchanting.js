@@ -32,6 +32,7 @@ export const ENCHANTMENTS = {
   efficiency: { name: 'Effektivitet', maxLevel: 5, anvilCost: 1 },
   unbreaking: { name: 'Ubrydelighed', maxLevel: 3, anvilCost: 2 },
   protection: { name: 'Beskyttelse', maxLevel: 4, anvilCost: 1 },
+  silkTouch: { name: 'Silk Touch', maxLevel: 1, anvilCost: 4, treasure: true },
   mending: { name: 'Mending', maxLevel: 1, anvilCost: 4, treasure: true },
 };
 
@@ -73,6 +74,7 @@ export function canEnchant(itemId, enchId) {
   if (enchId === 'efficiency') return ['pickaxe', 'axe', 'shovel'].includes(kind);
   if (enchId === 'unbreaking') return !!def.armor || toolMaxDur(itemId) > 0;
   if (enchId === 'protection') return !!def.armor;
+  if (enchId === 'silkTouch') return ['pickaxe', 'axe', 'shovel', 'hoe', 'shears'].includes(kind);
   if (enchId === 'mending') return toolMaxDur(itemId) > 0;
   return false;
 }

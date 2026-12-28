@@ -108,6 +108,8 @@ export class Generator {
         const h = this.heightAt(wx, wz, biome);
         const top = this.topBlock(biome, h);
         const sub = this.subBlock(biome, top);
+        const frozen = biome === 'snow' || biome === 'snowy_taiga';
+        const iceberg = frozen && this.cave2.fbm2(wx * 0.09 + 400, wz * 0.09 + 400, 2) > 0.52;
         for (let y = 0; y < WORLD_H; y++) {
           let id = 0;
           if (y === 0) id = B.BEDROCK;
@@ -127,7 +129,9 @@ export class Generator {
             if (shore && h < SEA_LEVEL && hash3(wx, y, wz, this.seed + 102) < 0.12) id = B.PRISMARINE;
             else if (shore && h <= SEA_LEVEL + 1 && hash3(wx, y, wz, this.seed + 101) < 0.18) id = B.CLAY;
           } else if (y <= SEA_LEVEL) {
-            id = B.WATER;
+            if (frozen && iceberg) id = y < SEA_LEVEL - 2 ? B.BLUE_ICE : B.PACKED_ICE;
+            else if (frozen && y === SEA_LEVEL) id = B.ICE;
+            else id = B.WATER;
           }
           if (id) chunk.set(lx, y, lz, id);
         }

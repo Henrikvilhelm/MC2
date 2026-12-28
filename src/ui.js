@@ -34,7 +34,7 @@ const HUNGER_PX = [
 // Splash-tekster til hovedmenuen (som Minecrafts gule roterede tekst)
 const SPLASHES = [
   'Nu med TNT!', '100% procedurel!', 'Ingen build-step!', 'WebGL2 power!',
-  'Også med redstone!', 'Free look!', '140 tests bestået!', 'Nu med Vibrant Visuals!', 'Nu med landbrug!', 'Nu med brygning!', 'Nu med pistons!', 'Nu med strongholds!',
+  'Også med redstone!', 'Free look!', '145 tests bestået!', 'Nu med Vibrant Visuals!', 'Nu med landbrug!', 'Nu med brygning!', 'Nu med pistons!', 'Nu med strongholds!',
   'Nu med enchanting!', 'Ambolten virker!', 'Blokken er større!', 'Husk at spise!', 'Nether venter!', 'Crafting since 2025!',
   'Armen er 3D!', 'Lavet fra bunden!', 'Ingen eksterne assets!',
 ];
@@ -111,6 +111,7 @@ const CREATIVE_TABS = [
     B.ANCIENT_DEBRIS, I.NETHERITE_SCRAP, I.NETHERITE_INGOT, B.NETHERITE_BLOCK,
     B.SMITHING_TABLE, I.NETHERITE_UPGRADE, ...NETHERITE_GEAR_IDS,
   ] },
+  { name: 'Ice', icon: B.ICE, ids: [B.ICE, B.PACKED_ICE, B.BLUE_ICE] },
 ];
 
 export class UI {

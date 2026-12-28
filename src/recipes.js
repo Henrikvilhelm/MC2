@@ -178,6 +178,8 @@ shaped(['NNN', 'NNN', 'NNN'], { N: I.NETHERITE_INGOT }, B.NETHERITE_BLOCK);
 shapeless([B.NETHERITE_BLOCK], I.NETHERITE_INGOT, 9);
 shaped(['DND', 'DTD', 'DDD'], { D: I.DIAMOND, N: B.NETHERRACK, T: I.NETHERITE_UPGRADE }, I.NETHERITE_UPGRADE, 2);
 shaped(['II', 'PP', 'PP'], { I: I.IRON_INGOT, P: B.PLANKS }, B.SMITHING_TABLE);
+shaped(['III', 'III', 'III'], { I: B.ICE }, B.PACKED_ICE);
+shaped(['III', 'III', 'III'], { I: B.PACKED_ICE }, B.BLUE_ICE);
 
 // ---- Smelting (ovn) ----
 // SMELTING[inputId] = { result, count, xp } · FUELS[id] = brændetid i sekunder

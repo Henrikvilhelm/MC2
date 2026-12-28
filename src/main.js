@@ -28,6 +28,7 @@ import {
   tickFarmlandMoisture, farmlandTrampleChance, sugarCaneBaseY, sugarCaneHeight, sugarCaneHasWater,
 } from './farming.js';
 import { isCopperBlock, waxCopperBlock, scrapeCopperBlock, tickCopperOxidation } from './copper.js';
+import { isIceBlock, iceBreakReplacement, meltIceBlock } from './ice.js';
 import { scaledSplashEffect, distanceToAABB, isUndeadMob } from './splash.js';
 import {
   splitXpValues, createXpOrb, mergeXpOrbs, deserializeXpOrb, XP_ORB_LIFETIME, XP_ORB_ATTRACT_RADIUS,
@@ -44,7 +45,7 @@ import {
 import {
   xpProgress, getEnchantOffers, countBookshelves, sharpnessBonus, efficiencyMultiplier,
   rollDurability, mobExperience, oreExperience, anvilQuote, cloneStack, withEnchantment,
-  ENCHANTMENTS, enchLevel, applyMending,
+  ENCHANTMENTS, enchLevel, applyMending, canEnchant,
 } from './enchanting.js';
 
 function parseSeed(str) {
@@ -143,6 +144,7 @@ class Game {
     this.magmaTimer = 0;
     this.farmingTimer = 0;
     this.copperTimer = 0;
+    this.iceTimer = 0;
     this.sky = { sunDir: [0, 1, 0], day: 1, timeOfDay: 0.3, fogNear: 60, fogFar: 120 };
 
     try {
@@ -294,6 +296,7 @@ class Game {
     this.magmaTimer = 0;
     this.farmingTimer = 0;
     this.copperTimer = 0;
+    this.iceTimer = 0;
   }
 
   pregenerate() {
@@ -1096,6 +1099,10 @@ class Game {
     if (!id || BLOCKS[id].hardness === Infinity) return;
     const def = BLOCKS[id];
     const crop = cropInfo(id);
+    const heldStack = this.inventory.selectedItem();
+    const heldTool = heldStack ? getItemDef(heldStack.id).tool : null;
+    const silkTouch = heldTool && canEnchant(heldStack.id, 'silkTouch') && enchLevel(heldStack, 'silkTouch') > 0;
+    const replacement = id === B.ICE && !silkTouch ? iceBreakReplacement(this.world, hit.x, hit.y, hit.z, this.dim) : 0;
     const info = this.player.mode === 'survival' ? this.breakInfo(def) : { canDrop: false };
     // Container-indhold skal passe samlet (inkl. blokkens eget drop), før noget
     // ændres. Ellers bliver blokken stående med hele sit indhold intakt.
@@ -1114,7 +1121,7 @@ class Game {
       const aboveId = this.world.getBlock(hit.x, hit.y + 1, hit.z);
       if (cropInfo(aboveId)) this.breakBlock({ x: hit.x, y: hit.y + 1, z: hit.z, id: aboveId });
     }
-    if (!this.world.setBlock(hit.x, hit.y, hit.z, 0)) return;
+    if (!this.world.setBlock(hit.x, hit.y, hit.z, replacement)) return;
     if (this.renderer) this.renderer.spawnBreakParticles(hit.x, hit.y, hit.z, id, 16);
     this.sfx.breakBlock(materialOf(id, BLOCKS));
     if (this.player.mode === 'survival' && info.canDrop) {
@@ -1125,7 +1132,7 @@ class Game {
         }
         if (drops.length) this.sfx.pickup();
       } else {
-        let dropId = def.drop, count = def.dropCount || 1;
+        let dropId = isIceBlock(id) ? (silkTouch ? id : 0) : def.drop, count = def.dropCount || 1;
         if (def.dropMin != null) {
           const max = def.dropMax ?? def.dropMin;
           count = def.dropMin + Math.floor(Math.random() * (max - def.dropMin + 1));
@@ -1135,7 +1142,6 @@ class Game {
           if (Math.random() < alt.chance) { dropId = alt.id; count = 1; }
         }
         // Saks på blade giver hele blokken (og slider saksen)
-        const heldStack = this.inventory.selectedItem();
         const usedShears = def.leaves && heldStack && heldStack.id === I.SHEARS;
         if (usedShears) { dropId = id; count = 1; }
         if (dropId) {
@@ -3082,6 +3088,24 @@ class Game {
     }
   }
 
+  tickIce(dt, rng = Math.random) {
+    if (!this.world || !this.player) return;
+    this.iceTimer = (this.iceTimer || 0) + dt;
+    if (this.iceTimer < 1) return;
+    const step = Math.min(5, this.iceTimer);
+    this.iceTimer = 0;
+    const px = this.player.pos[0], pz = this.player.pos[2];
+    for (const [key] of [...this.world.ice]) {
+      const [x, y, z] = key.split(',').map(Number);
+      if (Math.abs(x - px) > 64 || Math.abs(z - pz) > 64) continue;
+      if (this.world.getBlock(x, y, z) !== B.ICE) {
+        this.world.ice.delete(key);
+        continue;
+      }
+      if (rng() < 0.08 * step) meltIceBlock(this.world, x, y, z, this.dim);
+    }
+  }
+
   tickFarming(dt) {
     if (!this.world || !this.player) return;
     this.farmingTimer = (this.farmingTimer || 0) + dt;
@@ -3474,6 +3498,7 @@ class Game {
     if (this.world && this.player) this.tickHoppers(dt);
     if (this.world && this.player) this.tickFarming(dt);
     if (this.world && this.player) this.tickCopper(dt);
+    if (this.world && this.player) this.tickIce(dt);
     if (this.world && this.player) this.updateProjectiles(dt);
     if (this.world && this.player) this.tickBoats(dt, this.state === 'playing' ? this.readInput() : {});
     if (this.world && this.player) this.tickXpOrbs(dt);

@@ -57,6 +57,7 @@ export const B = {
   WAXED_COPPER_BLOCK: 363, WAXED_EXPOSED_COPPER: 364,
   WAXED_WEATHERED_COPPER: 365, WAXED_OXIDIZED_COPPER: 366,
   ANCIENT_DEBRIS: 387, NETHERITE_BLOCK: 390, SMITHING_TABLE: 391,
+  ICE: 402, PACKED_ICE: 403, BLUE_ICE: 404,
 };
 
 // solid: kollision · opaque: culler nabo-flader & blokerer lys · liquid: væske-pass
@@ -546,6 +547,16 @@ def(B.SMITHING_TABLE, 'Smithing table', {
   tiles: { top: 'smithing_table_top', side: 'smithing_table_side', bottom: 'planks' },
   hardness: 2.5, toolKind: 'axe', interactive: 'smithing',
 });
+def(B.ICE, 'Is', {
+  tiles: { top: 'ice' }, hardness: 0.5, toolKind: 'pickaxe', blastResistance: 0.5,
+  opaque: false, aoSolid: false, transparent: true, pass: 'glass', lightAtten: 1,
+});
+def(B.PACKED_ICE, 'Packed is', {
+  tiles: { top: 'packed_ice' }, hardness: 0.5, toolKind: 'pickaxe', blastResistance: 0.5,
+});
+def(B.BLUE_ICE, 'Blå is', {
+  tiles: { top: 'blue_ice' }, hardness: 2.8, toolKind: 'pickaxe', blastResistance: 2.8,
+});
 
 export const CREATIVE_BLOCKS = [
   B.GRASS, B.DIRT, B.STONE, B.COBBLE, B.SAND, B.SANDSTONE, B.GRAVEL, B.LOG, B.PLANKS,
@@ -568,6 +579,7 @@ export const CREATIVE_BLOCKS = [
   B.COMPARATOR, B.OBSERVER, B.PISTON, B.STICKY_PISTON,
   B.END_PORTAL_FRAME, B.END_CRYSTAL, ...BIOME_BLOCK_IDS,
   B.ANCIENT_DEBRIS, B.NETHERITE_BLOCK, B.SMITHING_TABLE,
+  B.ICE, B.PACKED_ICE, B.BLUE_ICE,
 ];
 
 // Redstone-komponenter (registreres i world.redstoneComponents)

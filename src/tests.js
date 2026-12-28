@@ -4,7 +4,7 @@ import { Perlin, makeRNG } from './noise.js';
 import { World, createContainer } from './world.js';
 import { Player } from './player.js';
 import { Inventory } from './inventory.js';
-import { generateMeshData, CHUNK, WORLD_H } from './chunk.js';
+import { Chunk, generateMeshData, CHUNK, WORLD_H, SEA_LEVEL } from './chunk.js';
 import { buildAtlas, ATLAS_COLS, ATLAS_SIZE, TILE } from './textures.js';
 import { BLOCKS, B, CREATIVE_BLOCKS, BIOME_BLOCK_IDS } from './blocks.js';
 import { vec3 } from './math.js';
@@ -57,6 +57,7 @@ import {
   raycastBoats, findBoatDismount, serializeBoat, deserializeBoat, canMobBoardBoat,
 } from './boats.js';
 import { SMITHING_SLOTS, SMITHING_UPGRADES, smithingQuote, smithingUpgradeId } from './smithing.js';
+import { isIceBlock, iceBreakReplacement, iceMeltReplacement, meltIceBlock } from './ice.js';
 import { getBastionCenter } from './structures.js';
 
 export function runTests(game) {
@@ -2082,7 +2083,7 @@ export function runTests(game) {
 
   test('Enchanting: registry, opskrifter, tilbud og 15-bookshelf-cap', () => {
     assert(B.ENCHANTING_TABLE === 235 && B.IRON_BLOCK === 239 && I.LAPIS_LAZULI === 270 && I.LEATHER_BOOTS === 275, 'nye ID-er');
-    assert(RECIPES.length === 147, '142 tidligere + fem appended netherite-opskrifter: ' + RECIPES.length);
+    assert(RECIPES.length === 149, '147 tidligere + to appended is-opskrifter: ' + RECIPES.length);
     for (const id of [B.ENCHANTING_TABLE, B.ANVIL, B.LAPIS_ORE, B.LAPIS_BLOCK, B.IRON_BLOCK])
       assert(BLOCKS[id] && tileIndex[BLOCKS[id].tiles.top] !== undefined, 'mangler tekstur: ' + id);
     const P = id => ({ id, count: 1 });
@@ -2651,7 +2652,7 @@ export function runTests(game) {
   test('Boats: registry, appended opskrifter, fuel og kreativ fane', () => {
     assert(I.OAK_BOAT === 382 && I.JUNGLE_BOAT === 383 && I.SPRUCE_BOAT === 384 &&
       I.ACACIA_BOAT === 385 && I.SWAMP_BOAT === 386 && BOAT_ITEMS.length === 5, 'båd-ID-er 382–386');
-    assert(RECIPES.length === 147 && RECIPES[136].result === B.WAXED_OXIDIZED_COPPER &&
+    assert(RECIPES.length === 149 && RECIPES[136].result === B.WAXED_OXIDIZED_COPPER &&
       RECIPES[137].result === I.OAK_BOAT, 'båd-opskrifter skal appendes uden at flytte gamle indekser');
     const P = id => ({ id, count: 1 });
     for (const type of BOAT_TYPES) {
@@ -2691,11 +2692,11 @@ export function runTests(game) {
     assert(turning.angularVel > 0 && turning.yaw > 0 && BOAT_TURN_TORQUE > 6.9, 'right skal rotere båden');
     const land = createBoat(I.OAK_BOAT, [8.5, 40.05, 8.5]);
     land.vel[0] = 1; tickBoat(land, 0.1, w);
-    approx(land.vel[0], Math.exp(-0.8), 1e-9, 'land skal bruge friction 8');
-    w.setBlockRaw(8, 39, 8, B.SLIME_BLOCK);
+    approx(land.vel[0], Math.pow(0.6, 2), 1e-9, 'land skal bruge slipperiness 0.6');
+    for (let x = 7; x <= 9; x++) for (let z = 7; z <= 9; z++) w.setBlockRaw(x, 39, z, B.SLIME_BLOCK);
     const slime = createBoat(I.OAK_BOAT, [8.5, 40.05, 8.5]);
     slime.vel[0] = 1; tickBoat(slime, 0.1, w);
-    approx(slime.vel[0], Math.exp(-0.4), 1e-9, 'slime skal bruge friction 4');
+    approx(slime.vel[0], Math.pow(0.8, 2), 1e-9, 'slime skal bruge slipperiness 0.8');
     const submerged = createBoat(I.OAK_BOAT, [5.5, 40.1, 5.5]);
     tickBoat(submerged, 0.1, w);
     assert(submerged.vel[1] > 0 && submerged.inWater, 'neddykket båd skal stige mod overfladen');
@@ -2867,7 +2868,7 @@ export function runTests(game) {
     assert(B.ANCIENT_DEBRIS === 387 && I.NETHERITE_SCRAP === 388 && I.NETHERITE_INGOT === 389 &&
       B.NETHERITE_BLOCK === 390 && B.SMITHING_TABLE === 391 && I.NETHERITE_UPGRADE === 392 &&
       I.NETHERITE_BOOTS === 401, 'netherite-ID-er 387–401');
-    assert(RECIPES.length === 147 && RECIPES[137].result === I.OAK_BOAT &&
+    assert(RECIPES.length === 149 && RECIPES[137].result === I.OAK_BOAT &&
       RECIPES[142].result === I.NETHERITE_INGOT && RECIPES[146].result === B.SMITHING_TABLE,
     'netherite-opskrifter skal appendes efter båd-opskrifterne');
     for (const id of [B.ANCIENT_DEBRIS, B.NETHERITE_BLOCK, B.SMITHING_TABLE]) {
@@ -3021,6 +3022,173 @@ export function runTests(game) {
       assert(w.getBlock(5, 40, 5) === B.ANCIENT_DEBRIS && w.getBlock(5, 40, 6) === B.NETHERITE_BLOCK &&
         w.getBlock(6, 40, 5) === 0, 'debris/netherite skal overleve mens almindelig sten ødelægges');
     } finally { for (const k of keys) game[k] = saved[k]; }
+  });
+
+  test('Ice: registry, Silk Touch, appended recipes og creative', () => {
+    assert(B.ICE === 402 && B.PACKED_ICE === 403 && B.BLUE_ICE === 404, 'is-ID-er 402–404');
+    for (const id of [B.ICE, B.PACKED_ICE, B.BLUE_ICE]) {
+      assert(isIceBlock(id) && !ITEMS[id] && getItemDef(id).isBlock && CREATIVE_BLOCKS.includes(id),
+        'is skal have en unik shared blok-ID: ' + id);
+      assert(BLOCKS[id].toolKind === 'pickaxe' && tileIndex[BLOCKS[id].tiles.top] !== undefined,
+        'is skal have hakke og tekstur: ' + id);
+    }
+    assert(BLOCKS[B.ICE].hardness === 0.5 && BLOCKS[B.PACKED_ICE].hardness === 0.5 &&
+      BLOCKS[B.BLUE_ICE].hardness === 2.8 && BLOCKS[B.BLUE_ICE].blastResistance === 2.8,
+    'is-varianterne skal bruge vanilla-hardness og blast resistance');
+    assert(RECIPES.length === 149 && RECIPES[146].result === B.SMITHING_TABLE &&
+      RECIPES[147].result === B.PACKED_ICE && RECIPES[148].result === B.BLUE_ICE,
+    'is-opskrifter skal appendes uden at flytte netherite-opskrifter');
+    const P = id => ({ id, count: 1 });
+    assert(matchRecipe(Array.from({ length: 9 }, () => P(B.ICE)), 3)?.result === B.PACKED_ICE,
+      'ni is skal give packed ice');
+    assert(matchRecipe(Array.from({ length: 9 }, () => P(B.PACKED_ICE)), 3)?.result === B.BLUE_ICE,
+      'ni packed ice skal give blue ice');
+    assert(!RECIPES.some(recipe => recipe.type === 'shapeless' && isIceBlock(recipe.result)),
+      'is må ikke kunne pakkes ud som storage-blokke');
+    assert(ENCHANTMENTS.silkTouch.maxLevel === 1 && ENCHANTMENTS.silkTouch.treasure &&
+      canEnchant(I.DIAMOND_PICKAXE, 'silkTouch') && canEnchant(I.SHEARS, 'silkTouch') &&
+      !canEnchant(I.DIAMOND_SWORD, 'silkTouch'), 'Silk Touch skal være treasure for relevante værktøjer');
+    assert(compatibleEnchantments(I.DIAMOND_PICKAXE).every(id => id !== 'silkTouch') &&
+      compatibleEnchantments(I.DIAMOND_PICKAXE, true).includes('silkTouch') &&
+      getEnchantOffers({ id: I.BOOK, count: 1 }, 15).every(offer => offer.ench !== 'silkTouch'),
+    'Silk Touch skal filtreres fra enchanting-bordet');
+    const quote = anvilQuote({ id: I.DIAMOND_PICKAXE, count: 1, dur: 100 },
+      { id: I.ENCHANTED_BOOK, count: 1, ench: { silkTouch: 1 } });
+    assert(quote.valid && quote.result.ench.silkTouch === 1, 'Silk Touch-bog skal virke i ambolten');
+    const seq = values => { let i = 0; return () => values[Math.min(i++, values.length - 1)]; };
+    const loot = rollFishingLoot(seq([0.99, 0.99, 0.8]));
+    assert(loot.id === I.ENCHANTED_BOOK && loot.ench.silkTouch === 1, 'fishing skal kunne give Silk Touch');
+    const ui = game.ui, tab = ui.ccTab, search = ui.ccSearch;
+    try {
+      ui.ccSearch = '';
+      ui.ccTab = 13; assert(ui.ccIds().includes(B.SMITHING_TABLE), 'Netherite skal forblive fane 13');
+      ui.ccTab = 14;
+      assert([B.ICE, B.PACKED_ICE, B.BLUE_ICE].every(id => ui.ccIds().includes(id)),
+        'den appended Ice-fane skal indeholde alle tre varianter');
+    } finally { ui.ccTab = tab; ui.ccSearch = search; }
+  });
+
+  test('Ice: naturlig is og icebergs er deterministiske', () => {
+    const generate = () => {
+      const gen = new World(9244).gen, chunks = [];
+      for (let cx = 0; cx < 2; cx++) for (let cz = 0; cz < 2; cz++) {
+        const chunk = new Chunk(cx, cz);
+        gen.generateChunk(chunk);
+        chunks.push(chunk);
+      }
+      return chunks;
+    };
+    const a = generate(), b = generate();
+    const counts = { [B.ICE]: 0, [B.PACKED_ICE]: 0, [B.BLUE_ICE]: 0 };
+    let surfaceIce = false;
+    for (let i = 0; i < a.length; i++) {
+      assert(a[i].blocks.every((id, index) => id === b[i].blocks[index]), 'samme seed skal give identiske is-chunks');
+      for (let index = 0; index < a[i].blocks.length; index++) {
+        const id = a[i].blocks[index];
+        if (counts[id] != null) counts[id]++;
+      }
+      for (let x = 0; x < CHUNK; x++) for (let z = 0; z < CHUNK; z++)
+        if (a[i].get(x, SEA_LEVEL, z) === B.ICE) surfaceIce = true;
+    }
+    assert(surfaceIce && counts[B.ICE] > 0 && counts[B.PACKED_ICE] > 0 && counts[B.BLUE_ICE] > 0,
+      'kolde oceaner skal generere overfladeis samt packed/blue ice-icebergs: ' + JSON.stringify(counts));
+  });
+
+  test('Ice: break kræver Silk Touch og skaber kun vand under de rigtige forhold', () => {
+    const keys = ['world', 'player', 'inventory', 'ui', 'sfx', 'renderer', 'dim'];
+    const saved = {}; for (const k of keys) saved[k] = game[k];
+    try {
+      const w = flatMobWorld(8133), p = new Player(w), inv = new Inventory('survival');
+      p.mode = 'survival'; inv.selected = 0; inv.hotbar[0] = null;
+      game.world = w; game.player = p; game.inventory = inv; game.renderer = null; game.dim = 'overworld';
+      game.ui = { toastMsg() {}, refreshHotbar() {} }; game.sfx = { breakBlock() {}, pickup() {} };
+      w.setBlockRaw(5, 40, 5, B.ICE);
+      assert(iceBreakReplacement(w, 5, 40, 5, 'nether') === 0, 'Nether må aldrig få vand fra is');
+      game.breakBlock({ x: 5, y: 40, z: 5 });
+      assert(w.getBlock(5, 40, 5) === B.WATER && inv.countItem(B.ICE) === 0,
+        'is uden Silk Touch over solid blok skal blive til vand uden drop');
+      w.setBlockRaw(6, 39, 6, 0); w.setBlockRaw(6, 40, 6, B.ICE);
+      game.breakBlock({ x: 6, y: 40, z: 6 });
+      assert(w.getBlock(6, 40, 6) === 0 && inv.countItem(B.ICE) === 0,
+        'is over luft skal efterlade luft uden Silk Touch');
+      for (const [index, id] of [B.PACKED_ICE, B.BLUE_ICE].entries()) {
+        const x = 7 + index;
+        w.setBlockRaw(x, 40, 5, id); game.breakBlock({ x, y: 40, z: 5 });
+        assert(w.getBlock(x, 40, 5) === 0 && inv.countItem(id) === 0,
+          'packed/blue ice må ikke droppe eller blive til vand uden Silk Touch');
+      }
+      inv.hotbar[0] = withEnchantment({ id: I.DIAMOND_PICKAXE, count: 1, dur: 100 }, 'silkTouch', 1);
+      for (const [index, id] of [B.ICE, B.PACKED_ICE, B.BLUE_ICE].entries()) {
+        const x = 5 + index;
+        w.setBlockRaw(x, 40, 8, id); game.breakBlock({ x, y: 40, z: 8 });
+        assert(w.getBlock(x, 40, 8) === 0 && inv.countItem(id) === 1,
+          'Silk Touch skal droppe hele is-blokken uden vand: ' + id);
+      }
+      inv.hotbar[0] = { id: I.ENCHANTED_BOOK, count: 1, ench: { silkTouch: 1 } };
+      w.setBlockRaw(9, 40, 8, B.ICE); game.breakBlock({ x: 9, y: 40, z: 8 });
+      assert(w.getBlock(9, 40, 8) === B.WATER && inv.countItem(B.ICE) === 1,
+        'en Silk Touch-bog i hånden må ikke give værktøjseffekten');
+    } finally { for (const k of keys) game[k] = saved[k]; }
+  });
+
+  test('Ice: kun bloklys over 11 smelter almindelig is', () => {
+    const keys = ['world', 'player', 'dim', 'iceTimer'];
+    const saved = {}; for (const k of keys) saved[k] = game[k];
+    try {
+      const w = flatMobWorld(8134), p = new Player(w);
+      p.teleport(5.5, 40.02, 5.5); game.world = w; game.player = p; game.dim = 'overworld'; game.iceTimer = 0;
+      w.setBlockRaw(5, 40, 5, B.ICE);
+      const key = World.posKey(5, 40, 5);
+      assert(w.ice.has(key) && iceMeltReplacement(w, 5, 40, 5) === null,
+        'sky light alene må ikke smelte is, og is skal registreres');
+      w.setBlockRaw(6, 40, 5, B.TORCH);
+      assert(iceMeltReplacement(w, 5, 40, 5) === B.WATER, 'nærliggende bloklys over 11 skal smelte is');
+      game.tickIce(0.5, () => 0);
+      assert(w.getBlock(5, 40, 5) === B.ICE, 'ice-timeren skal vente på et helt sekund');
+      game.tickIce(0.5, () => 0);
+      assert(w.getBlock(5, 40, 5) === B.WATER && !w.ice.has(key), 'smeltning skal skabe vand og opdatere registry');
+      w.setBlockRaw(5, 40, 5, B.PACKED_ICE);
+      assert(!meltIceBlock(w, 5, 40, 5) && w.getBlock(5, 40, 5) === B.PACKED_ICE,
+        'packed ice må ikke smelte');
+      w.setBlockRaw(5, 40, 5, B.BLUE_ICE);
+      assert(!meltIceBlock(w, 5, 40, 5) && w.getBlock(5, 40, 5) === B.BLUE_ICE,
+        'blue ice må ikke smelte');
+      w.setBlockRaw(5, 40, 5, B.ICE);
+      assert(iceMeltReplacement(w, 5, 40, 5, 'nether') === 0 && meltIceBlock(w, 5, 40, 5, 'nether') &&
+        w.getBlock(5, 40, 5) === 0, 'smeltet is i Nether skal efterlade luft');
+    } finally { for (const k of keys) game[k] = saved[k]; }
+  });
+
+  test('Boats: is, blå is, blandet underlag og underwater-friktion', () => {
+    const w = flatMobWorld(8135);
+    const fill = id => {
+      for (let x = 7; x <= 9; x++) for (let z = 7; z <= 9; z++) w.setBlockRaw(x, 39, z, id);
+    };
+    const topSpeed = id => {
+      fill(id);
+      const boat = createBoat(I.OAK_BOAT, [8.5, 40.05, 8.5], 0);
+      for (let i = 0; i < 2500; i++) {
+        boat.pos[0] = 8.5; boat.pos[1] = 40.05; boat.pos[2] = 8.5; boat.vel[1] = 0;
+        tickBoat(boat, 0.05, w, { forward: true });
+      }
+      return Math.abs(boat.vel[2]);
+    };
+    fill(B.ICE);
+    const ice = boatSurface(w, [8.5, 40.05, 8.5]);
+    assert(ice.supports === 9, 'bådens AABB skal sample ni underlagsblokke');
+    approx(ice.friction, 0.4, 1e-12, 'is skal bruge Java-friktion 0.4');
+    approx(ice.slipperiness, 0.98, 1e-12, 'is skal bruge Java-slipperiness 0.98');
+    approx(topSpeed(B.ICE), 40, 1e-8, 'is skal give 40 blocks/s topfart');
+    approx(topSpeed(B.PACKED_ICE), 40, 1e-8, 'packed ice skal give samme topfart som is');
+    approx(topSpeed(B.BLUE_ICE), 72.72727272727273, 1e-8, 'blue ice skal give 72.73 blocks/s topfart');
+    fill(B.ICE); w.setBlockRaw(8, 39, 8, B.BLUE_ICE);
+    const mixed = boatSurface(w, [8.5, 40.05, 8.5]);
+    approx(mixed.slipperiness, (8 * 0.98 + 0.989) / 9, 1e-12, 'blandet underlag skal gennemsnittes');
+    approx(mixed.friction, (8 * 0.4 + 0.22) / 9, 1e-12, 'blandet friktion skal gennemsnittes');
+    w.setBlockRaw(8, 40, 8, B.WATER);
+    const underwater = boatSurface(w, [8.5, 40.1, 8.5]);
+    assert(underwater.submerged && underwater.friction === 16 && underwater.slipperiness === 0.45,
+      'underwater båd skal bruge slipperiness 0.45');
   });
 
   test('Redstone: dør følger power uden at overskrive manuel betjening', () => {
@@ -3403,7 +3571,7 @@ export function runTests(game) {
     const P = id => ({ id, count: 1 }), G = P(B.GLASS);
     const recipe = [G, G, G, G, P(I.EYE_OF_ENDER), G, G, P(I.GHAST_TEAR), G];
     assert(matchRecipe(recipe, 3)?.result === B.END_CRYSTAL, 'end-crystal-opskrift');
-    assert(RECIPES.length === 147, 'structure-opskriftstæller');
+    assert(RECIPES.length === 149, 'structure-opskriftstæller');
     // Gamle saves gemmer unlocked som indekser. Den nye opskrift skal derfor
     // ligge sidst, så v4/v5-saves ikke pludselig låser andre opskrifter op.
     assert(RECIPES[76]?.result === B.DIORITE && RECIPES[77]?.result === B.ANDESITE &&

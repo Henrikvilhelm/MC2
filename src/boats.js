@@ -60,17 +60,41 @@ export function canPlaceBoat(world, pos) {
   return !areaHasSolid(world, boatAABB({ pos }));
 }
 
+function boatBlockSurface(id) {
+  if (id === B.ICE || id === B.PACKED_ICE) return { friction: 0.4, slipperiness: 0.98 };
+  if (id === B.BLUE_ICE) return { friction: 0.22, slipperiness: 0.989 };
+  if (id === B.SLIME_BLOCK) return { friction: 4, slipperiness: 0.8 };
+  if (id && BLOCKS[id] && BLOCKS[id].solid) return { friction: 8, slipperiness: 0.6 };
+  return { friction: 2, slipperiness: 0.9 };
+}
+
 export function boatSurface(world, pos) {
   const x = Math.floor(pos[0]), z = Math.floor(pos[2]);
   const centerId = world.getBlock(x, Math.floor(pos[1] + 0.2), z);
-  const belowId = world.getBlock(x, Math.floor(pos[1] - 0.15), z);
+  const supportY = Math.floor(pos[1] - 0.15);
+  const belowId = world.getBlock(x, supportY, z);
   const inWater = centerId === B.WATER;
   const inLava = centerId === B.LAVA;
-  let friction = belowId && BLOCKS[belowId] && BLOCKS[belowId].solid ? 8 : 2;
-  if (inWater) friction = 2;
-  else if (belowId === B.SLIME_BLOCK) friction = 4;
-  else if (belowId === B.HONEY_BLOCK || belowId === B.SOUL_SAND) friction = 8;
-  return { inWater, inLava, belowId, friction };
+  const submerged = world.getBlock(x, Math.floor(pos[1] + BOAT_HEIGHT), z) === B.WATER;
+  const half = BOAT_WIDTH / 2;
+  let frictionTotal = 0, slipperinessTotal = 0, supports = 0;
+  for (let sx = Math.floor(pos[0] - half); sx <= Math.floor(pos[0] + half); sx++) {
+    for (let sz = Math.floor(pos[2] - half); sz <= Math.floor(pos[2] + half); sz++) {
+      const id = world.getBlock(sx, supportY, sz);
+      if (!id || !BLOCKS[id] || !BLOCKS[id].solid) continue;
+      const surface = boatBlockSurface(id);
+      frictionTotal += surface.friction;
+      slipperinessTotal += surface.slipperiness;
+      supports++;
+    }
+  }
+  let friction = supports ? frictionTotal / supports : 2;
+  let slipperiness = supports ? slipperinessTotal / supports : 0.9;
+  if (inWater) {
+    friction = submerged ? 16 : 2;
+    slipperiness = submerged ? 0.45 : 0.9;
+  }
+  return { inWater, inLava, submerged, belowId, friction, supports, slipperiness };
 }
 
 function moveBoatAxis(boat, world, dt, axis) {
@@ -109,7 +133,7 @@ function moveBoatAxis(boat, world, dt, axis) {
 export function tickBoat(boat, dt, world, input = {}) {
   if (!boat || boat.dead || !Number.isFinite(dt) || dt <= 0) return boat;
   const surface = boatSurface(world, boat.pos);
-  const drag = Math.exp(-surface.friction * dt);
+  const drag = Math.pow(surface.slipperiness, dt * 20);
   boat.vel[0] *= drag; boat.vel[2] *= drag; boat.angularVel *= drag;
   const forward = (input.forward ? 1 : 0) - (input.back ? 1 : 0);
   if (forward) {
@@ -120,8 +144,7 @@ export function tickBoat(boat, dt, world, input = {}) {
   const turn = (input.right ? 1 : 0) - (input.left ? 1 : 0);
   boat.angularVel += turn * BOAT_TURN_TORQUE * dt;
   boat.yaw += boat.angularVel * dt;
-  const submerged = world.getBlock(
-    Math.floor(boat.pos[0]), Math.floor(boat.pos[1] + BOAT_HEIGHT), Math.floor(boat.pos[2])) === B.WATER;
+  const submerged = surface.submerged;
   boat.vel[1] -= 24 * dt;
   if (surface.inWater) {
     boat.vel[1] += (submerged ? 36 : 24) * dt;
