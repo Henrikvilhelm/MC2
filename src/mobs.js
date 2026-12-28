@@ -327,6 +327,7 @@ let nextId = 1;
 export class Mob {
   constructor(type, x, y, z) {
     this.id = nextId++;
+    this.boatId = null;
     this.type = type;
     this.def = MOB_TYPES[type];
     this.pos = vec3.create(x, y, z);
@@ -1026,7 +1027,8 @@ export class Mob {
 // ---- Serialisering (gem/load af mobs) ----
 export function serializeMob(m) {
   return {
-    type: m.type, pos: [m.pos[0], m.pos[1], m.pos[2]], health: m.health,
+    id: m.id, type: m.type, pos: [m.pos[0], m.pos[1], m.pos[2]], health: m.health,
+    ...(m.boatId != null ? { boatId: m.boatId } : {}),
     ...(m.effects?.size ? { effects: serializeEffects(m.effects) } : {}),
     ...(m.profession ? { profession: m.profession } : {}),
     ...(Number.isFinite(m.tradeIndex) ? { tradeIndex: m.tradeIndex } : {}),
@@ -1036,6 +1038,11 @@ export function serializeMob(m) {
 export function deserializeMob(o) {
   if (!o || !MOB_TYPES[o.type]) return null;
   const m = new Mob(o.type, o.pos[0], o.pos[1], o.pos[2]);
+  if (Number.isFinite(o.id) && o.id >= 1) {
+    m.id = Math.floor(o.id);
+    nextId = Math.max(nextId, m.id + 1);
+  }
+  if (Number.isFinite(o.boatId) && o.boatId >= 1) m.boatId = Math.floor(o.boatId);
   m.health = o.health ?? m.def.health;
   if (o.effects) m.effects = deserializeEffects(o.effects);
   if (typeof o.profession === 'string') m.profession = o.profession;
@@ -1052,13 +1059,18 @@ export class MobManager {
 
   update(dt, game) {
     const player = game.player;
-    for (const m of this.mobs) m.update(dt, game);
+    for (const m of this.mobs) {
+      if (m.boatId != null) m.tickEffects(dt);
+      else m.update(dt, game);
+    }
     for (let i = this.mobs.length - 1; i >= 0; i--) {
       const m = this.mobs[i];
+      if (m.dead) { this.mobs.splice(i, 1); continue; }
+      if (m.boatId != null) continue;
       const d = Math.hypot(m.pos[0] - player.pos[0], m.pos[2] - player.pos[2]);
       // Passive og tæmmede mobs despawner (næsten) aldrig som i MC Java; fjendtlige forsvinder ved afstand
       const limit = (m.def.passive || m.tamed) ? 220 : 90;
-      if (m.dead || d > limit || Math.abs(m.pos[1] - player.pos[1]) > 70) this.mobs.splice(i, 1);
+      if (d > limit || Math.abs(m.pos[1] - player.pos[1]) > 70) this.mobs.splice(i, 1);
     }
     this.spawnTimer -= dt;
     if (this.spawnTimer <= 0) {
@@ -1070,7 +1082,7 @@ export class MobManager {
   countNear(player, passive, radius) {
     let n = 0;
     for (const m of this.mobs) {
-      if (m.def.passive !== passive) continue;
+      if (m.boatId != null || m.def.passive !== passive) continue;
       if (Math.hypot(m.pos[0] - player.pos[0], m.pos[2] - player.pos[2]) < radius) n++;
     }
     return n;
@@ -1084,7 +1096,7 @@ export class MobManager {
     const village = dim === 'overworld' && world.gen.villageCenter ? world.gen.villageCenter() : null;
     const nearVillage = village && Math.hypot(player.pos[0] - village.x, player.pos[2] - village.z) < 32;
     const near = (m, r) => Math.hypot(m.pos[0] - player.pos[0], m.pos[2] - player.pos[2]) < r;
-    const count = (pred, r) => this.mobs.filter(m => pred(m) && near(m, r)).length;
+    const count = (pred, r) => this.mobs.filter(m => m.boatId == null && pred(m) && near(m, r)).length;
     const passiveCount = count(m => m.def.passive, 48);
     const zombieCount = count(m => m.type === 'zombie', 40);
     const enderCount = count(m => m.type === 'enderman', 48);

@@ -54,7 +54,9 @@ export function saveGame(game) {
     if (game.mobsByDim) {
       for (const [dim, mm] of Object.entries(game.mobsByDim)) {
         mobs[dim] = mm.mobs.filter(m => !m.dead).map(m => ({
+          id: m.id,
           type: m.type,
+          ...(m.boatId != null ? { boatId: m.boatId } : {}),
           pos: [m.pos[0], m.pos[1], m.pos[2]],
           health: m.health,
           ...(m.effects?.size ? { effects: serializeEffects(m.effects) } : {}),

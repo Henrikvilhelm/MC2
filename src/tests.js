@@ -54,7 +54,7 @@ import {
 import {
   BOAT_WIDTH, BOAT_HEIGHT, BOAT_FORWARD_THRUST, BOAT_BACKWARD_THRUST, BOAT_TURN_TORQUE,
   createBoat, boatAABB, boatRenderParts, canPlaceBoat, boatSurface, tickBoat, damageBoat,
-  raycastBoats, findBoatDismount, serializeBoat, deserializeBoat,
+  raycastBoats, findBoatDismount, serializeBoat, deserializeBoat, canMobBoardBoat,
 } from './boats.js';
 
 export function runTests(game) {
@@ -1963,7 +1963,7 @@ export function runTests(game) {
       const mock = {
         worlds: {}, baseSeed: 42, dim: 'overworld', dimPositions: {},
         mobsByDim: { overworld: { mobs: [{
-          type: 'villager', pos: [1.5, 40, 1.5], health: 20, dead: false, profession: 'librarian', tradeIndex: 2,
+          id: 7, boatId: 42, type: 'villager', pos: [1.5, 40, 1.5], health: 20, dead: false, profession: 'librarian', tradeIndex: 2,
           effects: new Map([['speed', { type: 'speed', time: 12, duration: 20, amplifier: 1, timer: 0 }]]),
         }] } },
         xpOrbsByDim: { overworld: [{
@@ -1989,6 +1989,8 @@ export function runTests(game) {
       const restoredMob = deserializeMob(savedMob);
       assert(savedMob.profession === 'librarian' && savedMob.tradeIndex === 2, 'save skal bevare profession og tradeIndex');
       assert(restoredMob.profession === 'librarian' && restoredMob.tradeIndex === 2, 'villager-handel skal genindlæses');
+      assert(savedMob.id === 7 && savedMob.boatId === 42 && restoredMob.id === 7 && restoredMob.boatId === 42,
+        'mob-ID og boatId skal overleve det faktiske save-format');
       assert(savedMob.effects?.[0]?.time === 12 && restoredMob.hasEffect('speed') &&
         restoredMob.effects.get('speed').amplifier === 1, 'mob-effekter skal overleve det faktiske save-format');
       const savedOrb = loaded.xpOrbs.overworld[0];
@@ -2793,6 +2795,69 @@ export function runTests(game) {
       assert(!game.boats.includes(near) && near.dead && inv.countItem(I.OAK_BOAT) === 1,
         'eksplosion skal destruere nær båd og droppe item');
       assert(game.boats.includes(far) && !far.dead && far.damage === 0, 'fjern båd skal være upåvirket');
+    } finally { for (const k of keys) game[k] = saved[k]; }
+  });
+
+  test('Boats: mob-passagerer, kapacitet, AI-pause og destruction', () => {
+    const keys = ['world', 'player', 'inventory', 'mobs', 'ui', 'sfx', 'renderer', 'boats', 'boatsByDim',
+      'ridingBoat', 'targetBoat', 'state'];
+    const saved = {}; for (const k of keys) saved[k] = game[k];
+    try {
+      const w = flatMobWorld(8124), p = new Player(w), inv = new Inventory('survival');
+      p.mode = 'survival'; p.teleport(20.5, 40.02, 20.5);
+      game.world = w; game.player = p; game.inventory = inv; game.renderer = null;
+      game.mobs = new MobManager(w); game.mobs.spawnTimer = 999;
+      game.boatsByDim = { overworld: [] }; game.boats = game.boatsByDim.overworld;
+      game.ridingBoat = null; game.targetBoat = null; game.state = 'playing';
+      game.ui = { toastMsg() {}, refreshHotbar() {} }; game.sfx = { click() {}, pickup() {} };
+      const boat = createBoat(I.OAK_BOAT, [5.5, 40.05, 5.5]); game.boats.push(boat);
+      const cow = new Mob('cow', 5.5, 40.05, 5.5), pig = new Mob('pig', 5.8, 40.05, 5.5);
+      const bat = new Mob('bat', 5.5, 40.05, 5.5); game.mobs.mobs.push(cow, pig, bat);
+      assert(canMobBoardBoat(cow) && !canMobBoardBoat(bat), 'almindelige dyr må boarde, flagermus må ikke');
+      const spider = new Mob('spider', 5.5, 40.05, 5.5);
+      assert(!canMobBoardBoat(spider), 'voksen spider må ikke boarde');
+      spider.isBaby = true; assert(canMobBoardBoat(spider), 'baby-spider må boarde');
+      assert(!canMobBoardBoat(new Mob('dragon', 5.5, 40.05, 5.5)), 'for stor drage må ikke boarde');
+      game.tickBoats(0.1, {});
+      assert(cow.boatId === boat.id && pig.boatId === boat.id && bat.boatId == null && game.boatPassengerCount(boat) === 2,
+        'båden skal boarde op til to nærliggende mobs');
+      approx(cow.pos[1], boat.pos[1] + BOAT_HEIGHT, 1e-6, 'passager skal følge bådens sædehøjde');
+      cow.applyEffect('poison', 10, 0);
+      const effectTime = cow.effects.get('poison').time;
+      cow.pos[0] = 1000;
+      game.mobs.update(0.1, game);
+      assert(game.mobs.mobs.includes(cow) && cow.pos[0] === 1000 && cow.effects.get('poison').time < effectTime,
+        'riding skal pause AI/despawn men ikke status effects');
+      assert(!game.mountBoat(boat), 'spilleren må ikke mounte en allerede fuld båd');
+      game.releaseMobFromBoat(pig, boat);
+      assert(pig.boatId == null && game.mountBoat(boat) && game.boatPassengerCount(boat) === 2,
+        'én frigivet plads skal kunne bruges af spilleren');
+      const extra = new Mob('cow', boat.pos[0], boat.pos[1], boat.pos[2]); game.mobs.mobs.push(extra);
+      game.tickBoats(0.1, {});
+      assert(extra.boatId == null, 'spiller-riding skal forhindre nye mob-boardinger');
+      const orphan = new Mob('cow', 8.5, 40.05, 8.5); orphan.boatId = 999999; game.mobs.mobs.push(orphan);
+      game.tickBoats(0.1, {});
+      assert(orphan.boatId == null, 'orphan boatId skal ryddes så mob-AI kan genoptages');
+      assert(game.destroyBoat(boat, false) && !game.ridingBoat && cow.boatId == null && !game.boats.includes(boat),
+        'destruction skal frigive både spiller og mob-passagerer');
+    } finally { for (const k of keys) game[k] = saved[k]; }
+  });
+
+  test('Boats: underwater skubber spiller og mob ud', () => {
+    const keys = ['world', 'player', 'inventory', 'mobs', 'ui', 'sfx', 'boats', 'boatsByDim', 'ridingBoat', 'state'];
+    const saved = {}; for (const k of keys) saved[k] = game[k];
+    try {
+      const w = flatMobWorld(8125), p = new Player(w), inv = new Inventory('survival');
+      w.setBlockRaw(5, 40, 5, B.WATER); p.mode = 'survival'; p.teleport(5.5, 40.02, 8.5);
+      game.world = w; game.player = p; game.inventory = inv;
+      game.boatsByDim = { overworld: [] }; game.boats = game.boatsByDim.overworld;
+      game.ridingBoat = null; game.state = 'playing'; game.ui = { toastMsg() {} }; game.sfx = { click() {} };
+      const boat = createBoat(I.OAK_BOAT, [5.5, 40.1, 5.5]); game.boats.push(boat);
+      const cow = new Mob('cow', 5.5, 40.1, 5.5); cow.boatId = boat.id; game.mobs = { mobs: [cow] };
+      assert(game.mountBoat(boat), 'spilleren skal kunne mounte før underwater-tjekket');
+      game.tickBoats(0.1, {});
+      assert(boat.submerged && !game.ridingBoat && !boat.playerRiding && cow.boatId == null,
+        'underwater båd skal frigive både spiller og mob');
     } finally { for (const k of keys) game[k] = saved[k]; }
   });
 

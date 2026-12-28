@@ -33,8 +33,8 @@ import {
   splitXpValues, createXpOrb, mergeXpOrbs, deserializeXpOrb, XP_ORB_LIFETIME, XP_ORB_ATTRACT_RADIUS,
 } from './xp.js';
 import {
-  BOAT_HEIGHT, createBoat, canPlaceBoat, tickBoat, damageBoat, raycastBoats,
-  findBoatDismount, deserializeBoat,
+  BOAT_HEIGHT, createBoat, boatAABB, canPlaceBoat, tickBoat, damageBoat, raycastBoats,
+  findBoatDismount, deserializeBoat, canMobBoardBoat,
 } from './boats.js';
 import {
   tickBrewing, isBrewingIngredient, isBrewingFuel, isBrewingBottle,
@@ -900,6 +900,54 @@ class Game {
     }
   }
 
+  boatMobPassengers(boat) {
+    if (!this.mobs || !this.mobs.mobs) return [];
+    return this.mobs.mobs.filter(mob => !mob.dead && mob.boatId === boat.id);
+  }
+
+  boatPassengerCount(boat) {
+    return (boat.playerRiding ? 1 : 0) + this.boatMobPassengers(boat).length;
+  }
+
+  snapMobToBoat(mob, boat, index) {
+    const offset = boat.playerRiding ? 0.35 : (index % 2 === 0 ? -0.35 : 0.35);
+    mob.pos[0] = boat.pos[0] + Math.sin(boat.yaw) * offset;
+    mob.pos[1] = boat.pos[1] + BOAT_HEIGHT;
+    mob.pos[2] = boat.pos[2] + Math.cos(boat.yaw) * offset;
+    mob.vel[0] = boat.vel[0]; mob.vel[1] = 0; mob.vel[2] = boat.vel[2];
+    mob.yaw = boat.yaw;
+    mob.onGround = true;
+    mob.fallPeak = mob.pos[1];
+  }
+
+  releaseMobFromBoat(mob, boat) {
+    if (mob.boatId !== boat.id) return;
+    mob.boatId = null;
+    mob.pos[1] = boat.pos[1] + BOAT_HEIGHT + 0.1;
+    mob.vel[0] = boat.vel[0]; mob.vel[1] = 0; mob.vel[2] = boat.vel[2];
+    mob.onGround = false;
+    mob.fallPeak = mob.pos[1];
+  }
+
+  boardNearbyMobs(boat) {
+    if (!this.mobs || !this.mobs.mobs || boat.playerRiding) return 0;
+    let boarded = 0;
+    const boatBox = boatAABB(boat, 0.15);
+    for (const mob of this.mobs.mobs) {
+      if (this.boatPassengerCount(boat) >= 2) break;
+      if (!canMobBoardBoat(mob)) continue;
+      const mobBox = mob.aabb();
+      const overlaps = mobBox.min[0] <= boatBox.max[0] && mobBox.max[0] >= boatBox.min[0] &&
+        mobBox.min[1] <= boatBox.max[1] && mobBox.max[1] >= boatBox.min[1] &&
+        mobBox.min[2] <= boatBox.max[2] && mobBox.max[2] >= boatBox.min[2];
+      if (!overlaps) continue;
+      mob.boatId = boat.id;
+      this.snapMobToBoat(mob, boat, this.boatMobPassengers(boat).length - 1);
+      boarded++;
+    }
+    return boarded;
+  }
+
   snapPlayerToBoat(boat) {
     if (!boat || !this.player) return;
     this.player.pos[0] = boat.pos[0];
@@ -912,7 +960,7 @@ class Game {
   }
 
   mountBoat(boat) {
-    if (!boat || boat.dead || boat.playerRiding || this.ridingBoat) return false;
+    if (!boat || boat.dead || boat.playerRiding || this.ridingBoat || this.boatPassengerCount(boat) >= 2) return false;
     boat.playerRiding = true;
     this.ridingBoat = boat;
     this.player.flying = false;
@@ -975,6 +1023,7 @@ class Game {
       return false;
     }
     if (this.ridingBoat === boat) this.dismountBoat();
+    for (const mob of this.boatMobPassengers(boat)) this.releaseMobFromBoat(mob, boat);
     boat.dead = true;
     this.boats.splice(index, 1);
     if (this.targetBoat === boat) this.targetBoat = null;
@@ -999,7 +1048,20 @@ class Game {
         this.destroyBoat(boat, false);
         continue;
       }
+      if (boat.submerged) {
+        if (this.ridingBoat === boat) this.dismountBoat();
+        for (const mob of this.boatMobPassengers(boat)) this.releaseMobFromBoat(mob, boat);
+        continue;
+      }
+      this.boardNearbyMobs(boat);
+      const passengers = this.boatMobPassengers(boat);
+      for (let p = 0; p < passengers.length; p++) this.snapMobToBoat(passengers[p], boat, p);
       if (this.ridingBoat === boat) this.snapPlayerToBoat(boat);
+    }
+    if (this.mobs && this.mobs.mobs) {
+      for (const mob of this.mobs.mobs) {
+        if (mob.boatId != null && !this.boats.some(boat => !boat.dead && boat.id === mob.boatId)) mob.boatId = null;
+      }
     }
   }
 
@@ -1902,6 +1964,7 @@ class Game {
   }
 
   onMobDeath(mob) {
+    mob.boatId = null;
     const firstDragonKill = mob.type === 'dragon' && !this.dragonDefeated;
     // Ender-dragen: stor eksplosion og registrering af nederlag
     if (mob.type === 'dragon') {

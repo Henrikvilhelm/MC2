@@ -17,7 +17,7 @@ export function createBoat(itemId, pos = [0, 0, 0], yaw = 0) {
     id: nextBoatId++, itemId, type: type.key,
     pos: [pos[0], pos[1], pos[2]], vel: [0, 0, 0],
     yaw, angularVel: 0, damage: 0,
-    onGround: false, inWater: false, inLava: false,
+    onGround: false, inWater: false, inLava: false, submerged: false,
     playerRiding: false, dead: false,
   };
 }
@@ -129,7 +129,7 @@ export function tickBoat(boat, dt, world, input = {}) {
     boat.vel[1] = Math.max(-3, Math.min(3, boat.vel[1]));
   } else boat.vel[1] = Math.max(-55, boat.vel[1]);
   if (surface.inLava) boat.damage += 40 * dt;
-  boat.inWater = surface.inWater; boat.inLava = surface.inLava; boat.onGround = false;
+  boat.inWater = surface.inWater; boat.inLava = surface.inLava; boat.submerged = submerged; boat.onGround = false;
   moveBoatAxis(boat, world, dt, 0);
   moveBoatAxis(boat, world, dt, 1);
   moveBoatAxis(boat, world, dt, 2);
@@ -144,6 +144,16 @@ export function damageBoat(boat, amount, creative = false) {
   }
   boat.damage += Math.max(0, Number.isFinite(amount) ? amount : 0) * 10;
   return boat.damage > 40;
+}
+
+export function canMobBoardBoat(mob) {
+  if (!mob || mob.dead || mob.boatId != null || !mob.def) return false;
+  const width = mob.def.width * (mob.scale || 1);
+  if (width > BOAT_WIDTH) return false;
+  if (mob.isBaby) return true;
+  if (['bat', 'dragon', 'ghast', 'spider'].includes(mob.type)) return false;
+  if (mob.type === 'slime' && (mob.scale || 1) > 1) return false;
+  return true;
 }
 
 export function raycastBoats(boats, origin, dir, maxDist) {
