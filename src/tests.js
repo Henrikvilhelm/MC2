@@ -3964,6 +3964,7 @@ export function runTests(game) {
         inv.hotbar[0] = level ? withEnchantment({ id: I.WOOD_SWORD, count: 1, dur: 60 }, 'knockback', level) :
           { id: I.WOOD_SWORD, count: 1, dur: 60 };
         mob.vel[0] = mob.vel[1] = mob.vel[2] = 0; mob.health = 20;
+        mob.hurtTime = 0; mob.invulnerabilityTime = 0; mob.lastDamage = 0;
         game.attackMob(mob, [1, 0, 0]);
         return { x: mob.vel[0], y: mob.vel[1], health: mob.health };
       };
@@ -5598,6 +5599,80 @@ export function runTests(game) {
     approx(cow.loveTimer, 30, 1e-9, 'avlstimeren skal ikke erstatte flugt');
     approx(cow.vel[0], MOB_TYPES.cow.speed * 1.9, 1e-6, 'dyret skal bevæge sig væk fra spilleren med flugthastighed');
     approx(cow.vel[2], 0, 1e-9, 'flugtretningen skal være væk fra spilleren langs X');
+  });
+
+  test('Player physics: vand stopper faldskade og nulstiller fallPeak', () => {
+    const input = { forward: false, back: false, left: false, right: false, jump: false, sneak: false, sprint: false };
+    const fall = withWater => {
+      const w = flatMobWorld(8270);
+      if (withWater) for (let y = 40; y <= 45; y++) w.setBlockRaw(5, y, 5, B.WATER);
+      const p = new Player(w);
+      p.mode = 'survival'; p.health = 20; p.teleport(5.5, 50, 5.5);
+      for (let i = 0; i < 600 && !p.onGround; i++) p.update(1 / 60, input);
+      return p;
+    };
+    const air = fall(false), water = fall(true);
+    assert(air.onGround && air.health < 20, 'kontrolfaldet på land skal stadig give faldskade');
+    assert(water.onGround && water.inWater && water.health === 20,
+      'samme fald i vand skal ikke give faldskade: ' + water.health);
+    approx(water.fallPeak, water.pos[1], 1e-6, 'vand skal nulstille fallPeak ved landing');
+  });
+
+  test('Mob physics: invulnerability frames og skadesdifference', () => {
+    const g = { sfx: null, mobs: { mobs: [] }, onMobDeath() {} };
+    const pig = new Mob('pig', 5.5, 40.02, 5.5);
+    assert(pig.damage(4, g, null, 'player') === true && pig.health === 6 && pig.invulnerabilityTime === 0.5,
+      'første hit skal skade og starte 0,5 sekunders invulnerability');
+    assert(pig.damage(4, g, null, 'player') === false && pig.health === 6,
+      'et lige eller svagere hit under invulnerability skal ignoreres');
+    assert(pig.damage(6, g, null, 'player') === true && pig.health === 4 && pig.lastDamage === 6,
+      'et stærkere hit skal kun give forskellen mellem 6 og 4 skade');
+    assert(pig.damage(4, g, null, 'player') === false && pig.health === 4,
+      'det nye lastDamage-niveau skal også blokere svagere hits');
+    pig.invulnerabilityTime = 0;
+    assert(pig.damage(4, g, null, 'player') === true && pig.health === 0 && pig.dead,
+      'efter invulnerability skal et nyt hit igen give fuld skade');
+    const burning = new Mob('zombie', 5.5, 40.02, 5.5);
+    burning.hurtTime = 0.1; burning.lastDamage = 4;
+    assert(burning.damage(4, g, null, 'player') === true && burning.health === 16,
+      'visuel hurtTime fra brand eller fuse må ikke blokere et nyt hit');
+  });
+
+  test('Mob combat: ignorerede hits koster ikke durability eller kill credit', () => {
+    const keys = ['world', 'player', 'inventory', 'ui', 'sfx', 'elapsed', 'onMobDeath'];
+    const saved = {}; for (const k of keys) saved[k] = game[k];
+    try {
+      const w = flatMobWorld(8271), p = new Player(w), inv = new Inventory('survival');
+      p.mode = 'survival'; game.world = w; game.player = p; game.inventory = inv; game.elapsed = 10;
+      game.ui = { refreshHotbar() {}, toastMsg() {} };
+      game.sfx = { dig() {}, mobSound() {}, breakBlock() {} };
+      game.onMobDeath = () => {};
+      const sword = { id: I.WOOD_SWORD, count: 1, dur: 60 };
+      inv.hotbar[0] = sword;
+      approx(game.mobAttackCooldown(), 0.625, 1e-12, 'sværd skal bruge Java-cooldown 1/1,6 sekund');
+      const pig = new Mob('pig', 6.5, 40.02, 5.5);
+      game.attackMob(pig, [1, 0, 0]);
+      assert(pig.health === 6 && sword.dur === 59 && pig.lastPlayerHitTime === 10,
+        'første rigtige hit skal skade, slide durability og give player credit');
+      game.elapsed = 10.1;
+      game.attackMob(pig, [1, 0, 0]);
+      assert(pig.health === 6 && sword.dur === 59 && pig.lastPlayerHitTime === 10,
+        'ignoreret hit må ikke koste durability eller overskrive player credit');
+      pig.invulnerabilityTime = 0; game.elapsed = 10.2;
+      game.attackMob(pig, [1, 0, 0]);
+      assert(pig.health === 2 && sword.dur === 58 && pig.lastPlayerHitTime === 10.2,
+        'hit efter invulnerability skal igen anvende alle effekter');
+      let deathCredit = null;
+      game.onMobDeath = mob => { deathCredit = mob.lastPlayerHitTime; };
+      pig.invulnerabilityTime = 0; game.elapsed = 10.3;
+      game.attackMob(pig, [1, 0, 0]);
+      assert(pig.dead && deathCredit === 10.3 && sword.dur === 57,
+        'et lethalt hit skal have player credit allerede under onMobDeath');
+      inv.hotbar[0] = null;
+      approx(game.mobAttackCooldown(), 0.35, 1e-12, 'tom hånd beholder den eksisterende cooldown');
+      inv.hotbar[0] = { id: I.WOOD_AXE, count: 1, dur: 60 };
+      approx(game.mobAttackCooldown(), 0.35, 1e-12, 'øvrige våben ændres ikke i dette fix');
+    } finally { for (const k of keys) game[k] = saved[k]; }
   });
 
   return results;
