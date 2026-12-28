@@ -271,6 +271,9 @@ class Game {
       this.sfx.hurt(); this.ui.refreshHearts();
       if (this.ui.refreshArmor) this.ui.refreshArmor();
     };
+    this.player.onArmorDurability = () => {
+      if (this.ui.refreshArmor) this.ui.refreshArmor();
+    };
     this.player.onArmorBreak = (name) => {
       this.ui.toastMsg(name + ' gik i stykker!');
       if (this.ui.refreshArmor) this.ui.refreshArmor();

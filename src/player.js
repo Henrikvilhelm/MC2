@@ -7,7 +7,7 @@ import {
   EFFECT_DEFS, createEffect, speedMultiplier, serializeEffects, deserializeEffects,
 } from './effects.js';
 import { stackToSave, stackFromSave } from './save.js';
-import { xpForLevel, xpProgress, reduceIncomingDamage, rollDurability, armorStats, enchLevel, depthStriderMultiplier } from './enchanting.js';
+import { xpForLevel, xpProgress, reduceIncomingDamage, rollDurability, armorStats, enchLevel, depthStriderMultiplier, soulSandSpeedMultiplier, soulSpeedDurabilityChance } from './enchanting.js';
 import { getItemDef } from './items.js';
 import { iceSlipperiness, slideMomentum } from './ice.js';
 
@@ -66,6 +66,7 @@ export class Player {
     this.xpProgress = 0;
     this.xpNext = 7;
     this.armor = { helmet: null, chestplate: null, leggings: null, boots: null };
+    this.soulSpeedBlock = null;
   }
 
   recomputeXp() {
@@ -205,11 +206,14 @@ export class Player {
     else if (input.sneak) speed = 1.6;
     else if (sprint) speed = 7.0;
     else speed = 4.6;
-    if (!this.flying && this.inWater) speed *= depthStriderMultiplier(enchLevel(this.armor.boots, 'depthStrider'));
-    else if (!this.flying && this.inLava) speed *= 0.6;
-    if (this.blocking) speed = Math.min(speed, 1.6);
     const effectX = Math.floor(this.pos[0]), effectZ = Math.floor(this.pos[2]);
     const belowBlock = this.world.getBlock(effectX, Math.floor(this.pos[1] - 0.2), effectZ);
+    if (!this.flying && this.inWater) speed *= depthStriderMultiplier(enchLevel(this.armor.boots, 'depthStrider'));
+    else if (!this.flying && this.inLava) speed *= 0.6;
+    if (!this.flying && belowBlock === B.SOUL_SAND) {
+      speed *= soulSandSpeedMultiplier(enchLevel(this.armor.boots, 'soulSpeed'));
+    }
+    if (this.blocking) speed = Math.min(speed, 1.6);
     const feetHoney = this.world.getBlock(effectX, Math.floor(this.pos[1] + 0.4), effectZ);
     this.onHoney = !this.flying && (belowBlock === B.HONEY_BLOCK || feetHoney === B.HONEY_BLOCK);
     const speedEffect = this.effects.get('speed');
@@ -264,6 +268,7 @@ export class Player {
     this.onIce = !this.flying && this.onGround && iceSlipperiness(groundBlock) !== null;
     this.onHoney = !this.flying && (groundBlock === B.HONEY_BLOCK || feetBlock === B.HONEY_BLOCK || bodyBlock === B.HONEY_BLOCK);
     this.onSlime = this.onSlime || groundBlock === B.SLIME_BLOCK || feetBlock === B.SLIME_BLOCK;
+    this.tickSoulSpeed();
 
     // Faldskade
     if (this.flying || this.onLadder) {
@@ -292,6 +297,24 @@ export class Player {
     }
     // Loft over verden
     if (this.pos[1] > WORLD_H + 32) { this.pos[1] = WORLD_H + 32; this.vel[1] = Math.min(0, this.vel[1]); }
+  }
+
+  tickSoulSpeed(rng = Math.random) {
+    const x = Math.floor(this.pos[0]), y = Math.floor(this.pos[1] - 0.2), z = Math.floor(this.pos[2]);
+    const active = !this.flying && this.onGround && this.world.getBlock(x, y, z) === B.SOUL_SAND;
+    const key = active ? x + ',' + y + ',' + z : null;
+    const changed = key !== this.soulSpeedBlock;
+    this.soulSpeedBlock = key;
+    const boots = this.armor.boots;
+    if (!active || !changed || this.mode !== 'survival' || !boots || enchLevel(boots, 'soulSpeed') <= 0 ||
+      !Number.isFinite(boots.dur) || boots.dur <= 0 || rng() >= soulSpeedDurabilityChance(boots)) return false;
+    boots.dur--;
+    if (this.onArmorDurability) this.onArmorDurability(boots);
+    if (boots.dur <= 0) {
+      this.armor.boots = null;
+      if (this.onArmorBreak) this.onArmorBreak(getItemDef(boots.id).name);
+    }
+    return true;
   }
 
   updateBlocking(dt, stack, wantsBlocking) {

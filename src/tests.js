@@ -46,7 +46,7 @@ import {
   efficiencyMultiplier, rollDurability, armorStats, armorDamageMultiplier, reduceIncomingDamage, anvilQuote,
   withEnchantment, enchLevel, mobExperience, oreExperience, canEnchant, MAX_ANVIL_COST,
   applyMending, compatibleEnchantments, ENCHANTMENTS, PROTECTION_EPF, protectionMultiplierForCause,
-  depthStriderMultiplier,
+  depthStriderMultiplier, soulSandSpeedMultiplier, soulSpeedDurabilityChance,
 } from './enchanting.js';
 import {
   XP_ORB_ATTRACT_RADIUS, XP_ORB_LIFETIME, splitXpValues, createXpOrb, mergeXpOrbs,
@@ -3673,6 +3673,121 @@ export function runTests(game) {
     restored.deserialize(JSON.parse(JSON.stringify(saved.serialize())));
     assert(enchLevel(restored.armor.boots, 'depthStrider') === 2,
       'Depth Strider-niveau skal overleve den faktiske player-save');
+  });
+
+  test('Soul Speed: treasure, bastion-loot og støvle-konflikter', () => {
+    assert(ENCHANTMENTS.soulSpeed.maxLevel === 3 && ENCHANTMENTS.soulSpeed.treasure &&
+      ENCHANTMENTS.soulSpeed.anvilCost === 8 && canEnchant(I.GOLD_BOOTS, 'soulSpeed') &&
+      !canEnchant(I.GOLD_CHESTPLATE, 'soulSpeed') && !canEnchant(I.WOOD_PICKAXE, 'soulSpeed'),
+    'Soul Speed skal være treasure niveau III kun til støvler');
+    assert(compatibleEnchantments(I.GOLD_BOOTS).every(id => id !== 'soulSpeed') &&
+      compatibleEnchantments(I.GOLD_BOOTS, true).includes('soulSpeed') &&
+      getEnchantOffers({ id: I.BOOK, count: 1 }, 15).every(offer => offer.ench !== 'soulSpeed'),
+    'Soul Speed skal filtreres fra enchanting-bordet');
+    const seq = values => { let i = 0; return () => values[Math.min(i++, values.length - 1)]; };
+    for (let i = 0; i <= 20; i++) {
+      const loot = rollFishingLoot(seq([0.99, 0.99, i / 20]));
+      assert(!loot.ench || !loot.ench.soulSpeed, 'Soul Speed må ikke kunne fiskes');
+    }
+    const replaced = anvilQuote(
+      { id: I.GOLD_BOOTS, count: 1, dur: 91, ench: { frostWalker: 2 } },
+      { id: I.ENCHANTED_BOOK, count: 1, ench: { soulSpeed: 3 } });
+    assert(replaced.valid && replaced.result.ench.soulSpeed === 3 &&
+      replaced.result.ench.frostWalker === undefined && replaced.cost === 24,
+    'ambolt skal erstatte Frost Walker med Soul Speed');
+    const depthReplace = anvilQuote(
+      { id: I.GOLD_BOOTS, count: 1, dur: 91, ench: { soulSpeed: 2 } },
+      { id: I.ENCHANTED_BOOK, count: 1, ench: { depthStrider: 3 } });
+    assert(depthReplace.valid && depthReplace.result.ench.depthStrider === 3 &&
+      depthReplace.result.ench.soulSpeed === undefined && depthReplace.cost === 12,
+    'Depth Strider og Soul Speed skal også erstatte hinanden');
+    const forced = withEnchantment(withEnchantment(withEnchantment(
+      { id: I.GOLD_BOOTS, count: 1, dur: 91 }, 'frostWalker', 2), 'depthStrider', 3), 'soulSpeed', 3);
+    assert(enchLevel(forced, 'frostWalker') === 2 && enchLevel(forced, 'depthStrider') === 3 &&
+      enchLevel(forced, 'soulSpeed') === 3 && frostWalkerRadius(2) === 4 &&
+      depthStriderMultiplier(3) === 1 && soulSandSpeedMultiplier(3) === 1.615,
+    'tvungne kombinationer skal beholde alle tre støvle-effekter');
+    const restored = stackFromSave(JSON.parse(JSON.stringify(stackToSave(forced))));
+    assert(restored.ench.soulSpeed === 3 && restored.ench.depthStrider === 3 && restored.ench.frostWalker === 2,
+      'Soul Speed-metadata skal overleve save');
+    const bastion = () => {
+      const w = new World(9123, 'nether'); w.tileIndex = tileIndex;
+      const center = getBastionCenter(w.gen);
+      w.ensureChunk(Math.floor(center.x / CHUNK), Math.floor(center.z / CHUNK));
+      return w.containers.get(World.posKey(center.x, center.y + 1, center.z));
+    };
+    const first = bastion(), second = bastion();
+    const book = first.slots.find(stack => stack && stack.id === I.ENCHANTED_BOOK && stack.ench.soulSpeed);
+    const other = second.slots.find(stack => stack && stack.id === I.ENCHANTED_BOOK && stack.ench.soulSpeed);
+    assert(book && book.ench.soulSpeed >= 1 && book.ench.soulSpeed <= 3 && other &&
+      other.ench.soulSpeed === book.ench.soulSpeed, 'bastion skal give deterministisk Soul Speed I–III');
+  });
+
+  test('Soul Speed: soul-sand-faktorer og reel spillerhastighed', () => {
+    approx(soulSandSpeedMultiplier(0), 0.5809, 1e-12, 'soul sand uden Soul Speed');
+    approx(soulSandSpeedMultiplier(1), 1.405, 1e-12, 'Soul Speed I');
+    approx(soulSandSpeedMultiplier(2), 1.51, 1e-12, 'Soul Speed II');
+    approx(soulSandSpeedMultiplier(3), 1.615, 1e-12, 'Soul Speed III');
+    approx(soulSandSpeedMultiplier(4), 1.72, 1e-12, 'overlevel skal fortsat øge hastigheden');
+    const make = (level, block = B.SOUL_SAND, input = { forward: true }) => {
+      const w = flatMobWorld(8300 + level), p = new Player(w);
+      w.setBlock(5, 39, 5, block);
+      p.mode = 'survival'; p.teleport(5.5, 40.0001, 5.5); p.onGround = true;
+      p.armor.boots = { id: I.GOLD_BOOTS, count: 1, dur: Infinity, ench: { soulSpeed: level } };
+      p.update(0.1, input);
+      return p;
+    };
+    approx(make(0).vel[2], -2.67214, 1e-6, 'reel soul-sand-slowness uden enchant');
+    approx(make(1).vel[2], -6.463, 1e-6, 'reel hastighed med Soul Speed I');
+    approx(make(2).vel[2], -6.946, 1e-6, 'reel hastighed med Soul Speed II');
+    approx(make(3).vel[2], -7.429, 1e-6, 'reel hastighed med Soul Speed III');
+    approx(make(4).vel[2], -7.912, 1e-6, 'reel overlevel-hastighed');
+    approx(make(3, B.STONE).vel[2], -4.6, 1e-6, 'Soul Speed må ikke booste almindelig sten');
+    approx(make(3, B.SOUL_SAND, { forward: true, sprint: true }).vel[2], -11.305, 1e-6,
+      'Soul Speed skal også gælde sprint');
+    approx(make(3, B.SOUL_SAND, { forward: true, sneak: true }).vel[2], -2.584, 1e-6,
+      'Soul Speed skal også gælde sneaking');
+    const saved = make(3); saved.armor.boots.dur = 91;
+    const restored = new Player(saved.world); restored.deserialize(JSON.parse(JSON.stringify(saved.serialize())));
+    assert(enchLevel(restored.armor.boots, 'soulSpeed') === 3, 'Soul Speed skal overleve player-save');
+  });
+
+  test('Soul Speed: durability pr. blok, Unbreaking og correct break-slot', () => {
+    const boots = unbreaking => ({ id: I.GOLD_BOOTS, count: 1, dur: 91, ench: { soulSpeed: 1, unbreaking } });
+    approx(soulSpeedDurabilityChance(boots(0)), 0.04, 1e-12, 'ingen Unbreaking');
+    approx(soulSpeedDurabilityChance(boots(1)), 0.032, 1e-12, 'Unbreaking I');
+    approx(soulSpeedDurabilityChance(boots(2)), 0.029333333333333334, 1e-12, 'Unbreaking II');
+    approx(soulSpeedDurabilityChance(boots(3)), 0.028, 1e-12, 'Unbreaking III');
+    const w = flatMobWorld(8310);
+    for (let x = 5; x <= 8; x++) w.setBlock(x, 39, 5, B.SOUL_SAND);
+    const p = new Player(w); p.mode = 'survival'; p.teleport(5.5, 40.0001, 5.5); p.onGround = true;
+    p.armor.boots = { id: I.GOLD_BOOTS, count: 1, dur: 3, ench: { soulSpeed: 1 } };
+    p.armor.helmet = { id: I.GOLD_HELMET, count: 1, dur: 77 };
+    let durabilityUpdates = 0, breaks = 0;
+    p.onArmorDurability = () => { durabilityUpdates++; };
+    p.onArmorBreak = () => { breaks++; };
+    assert(p.tickSoulSpeed(() => 0.039) && p.armor.boots.dur === 2, '4%-roll skal slide støvlerne');
+    assert(!p.tickSoulSpeed(() => 0) && p.armor.boots.dur === 2, 'samme blok må ikke slide igen');
+    p.pos[0] = 6.5;
+    assert(!p.tickSoulSpeed(() => 0.04) && p.armor.boots.dur === 2, 'roll over chancen skal ikke slide');
+    p.pos[0] = 7.5;
+    assert(p.tickSoulSpeed(() => 0.039) && p.armor.boots.dur === 1, 'ny blok skal give nyt roll');
+    p.pos[0] = 8.5; p.armor.boots.dur = 1;
+    assert(p.tickSoulSpeed(() => 0) && !p.armor.boots && p.armor.helmet.dur === 77 && breaks === 1 && durabilityUpdates === 3,
+      'sidste durability skal fjerne kun boots og opdatere UI/callbacks');
+    const unbreaking = new Player(w); unbreaking.mode = 'survival';
+    unbreaking.teleport(5.5, 40.0001, 5.5); unbreaking.onGround = true; unbreaking.armor.boots = boots(3);
+    assert(!unbreaking.tickSoulSpeed(() => 0.029) && unbreaking.armor.boots.dur === 91,
+      'Unbreaking III skal blokere roll over 2.8%');
+    unbreaking.pos[0] = 6.5;
+    assert(unbreaking.tickSoulSpeed(() => 0.027) && unbreaking.armor.boots.dur === 90,
+      'Unbreaking III skal tillade roll under 2.8% på ny blok');
+    const plain = new Player(w); plain.mode = 'survival'; plain.teleport(5.5, 40.0001, 5.5); plain.onGround = true;
+    plain.armor.boots = { id: I.GOLD_BOOTS, count: 1, dur: 91 };
+    assert(!plain.tickSoulSpeed(() => 0) && plain.armor.boots.dur === 91, 'støvler uden Soul Speed må ikke slides');
+    const creative = new Player(w); creative.mode = 'creative'; creative.teleport(5.5, 40.0001, 5.5); creative.onGround = true;
+    creative.armor.boots = { id: I.GOLD_BOOTS, count: 1, dur: 91, ench: { soulSpeed: 3 } };
+    assert(!creative.tickSoulSpeed(() => 0) && creative.armor.boots.dur === 91, 'creative må ikke miste durability');
   });
 
   test('Ice physics: slipperiness og delt momentum-funktion', () => {

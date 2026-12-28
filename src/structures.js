@@ -198,6 +198,7 @@ function placeBastion(gen, chunk, center) {
   slots[1] = { id: I.NETHERITE_INGOT, count: 1 };
   slots[2] = { id: I.GOLD_INGOT, count: 4 };
   slots[3] = { id: B.ANCIENT_DEBRIS, count: 2 };
+  slots[4] = { id: I.ENCHANTED_BOOK, count: 1, ench: { soulSpeed: 1 + ((gen.seed >>> 8) % 3) } };
   putLoot(gen, chunk, x, y + 1, z, slots);
 }
 
