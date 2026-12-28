@@ -53,6 +53,7 @@ export class World {
     this.farmland = new Map();         // "x,y,z" -> farmland med fugtighed 0–7
     this.copper = new Map();
     this.ice = new Map();
+    this.water = new Map();
     this.endCrystals = new Map();      // "x,y,z" -> END_CRYSTAL (genopbygges fra chunks)
   }
 
@@ -88,6 +89,7 @@ export class World {
           if (isFarmlandBlock(id)) this.farmland.set(farmingKey, id);
           if (isCopperBlock(id)) this.copper.set(farmingKey, id);
           if (id === B.ICE) this.ice.set(farmingKey, id);
+          if (id === B.WATER) this.water.set(farmingKey, id);
           if (id === B.FURNACE || id === B.FURNACE_LIT) {
             const fk = World.posKey(cx * CHUNK + x, y, cz * CHUNK + z);
             if (!this.furnaces.has(fk)) this.furnaces.set(fk, createFurnaceState());
@@ -352,6 +354,10 @@ export class World {
       if (newId === B.ICE) this.ice.set(k, newId);
       else this.ice.delete(k);
     }
+    if (oldId === B.WATER || newId === B.WATER) {
+      if (newId === B.WATER) this.water.set(k, newId);
+      else this.water.delete(k);
+    }
   }
 
   nearRedstone(wx, wy, wz) {
@@ -494,7 +500,7 @@ export class World {
       const dx = chunk.cx - pcx, dz = chunk.cz - pcz;
       if (Math.max(Math.abs(dx), Math.abs(dz)) > unloadDist) {
         // Blok-registre genopbygges fra blocks + edits ved næste ensureChunk.
-        for (const registry of [this.crops, this.sugarCane, this.farmland, this.copper, this.ice, this.endCrystals]) {
+        for (const registry of [this.crops, this.sugarCane, this.farmland, this.copper, this.ice, this.water, this.endCrystals]) {
           for (const pos of registry.keys()) {
             const parts = pos.split(',');
             if (Math.floor(Number(parts[0]) / CHUNK) === chunk.cx &&

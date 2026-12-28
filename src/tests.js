@@ -57,7 +57,10 @@ import {
   raycastBoats, findBoatDismount, serializeBoat, deserializeBoat, canMobBoardBoat,
 } from './boats.js';
 import { SMITHING_SLOTS, SMITHING_UPGRADES, smithingQuote, smithingUpgradeId } from './smithing.js';
-import { isIceBlock, iceSlipperiness, slideMomentum, iceBreakReplacement, iceMeltReplacement, meltIceBlock } from './ice.js';
+import {
+  isIceBlock, iceSlipperiness, slideMomentum, iceBreakReplacement, iceMeltReplacement, meltIceBlock,
+  WATER_FREEZE_CHANCE, isSnowyBiome, waterFreezeReplacement, freezeWaterBlock,
+} from './ice.js';
 import { getBastionCenter } from './structures.js';
 import {
   ZOMBIE_WEAPON_CHANCE, MOB_EQUIPMENT_DROP_CHANCE, rollZombieWeapon, equipZombie, weaponFromSave,
@@ -3249,6 +3252,64 @@ export function runTests(game) {
       w.setBlockRaw(5, 40, 5, B.ICE);
       assert(iceMeltReplacement(w, 5, 40, 5, 'nether') === 0 && meltIceBlock(w, 5, 40, 5, 'nether') &&
         w.getBlock(5, 40, 5) === 0, 'smeltet is i Nether skal efterlade luft');
+    } finally { for (const k of keys) game[k] = saved[k]; }
+  });
+
+  test('Ice: post-generation freeze kræver snow, sky, mørke og ikke-vand-nabo', () => {
+    const w = flatMobWorld(8180), key = World.posKey(5, 40, 5);
+    w.setBlock(5, 40, 5, B.WATER);
+    assert(WATER_FREEZE_CHANCE === 0.05 && isSnowyBiome('snow') && isSnowyBiome('snowy_taiga') && !isSnowyBiome('taiga'),
+      'snowy-biomer og browser-tick-chance');
+    assert(w.water.has(key) && waterFreezeReplacement(w, 5, 40, 5, 'snow') === B.ICE &&
+      waterFreezeReplacement(w, 5, 40, 5, 'plains') === null, 'source water skal kunne fryse kun i snowy biome');
+    for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) w.setBlockRaw(5 + dx, 40, 5 + dz, B.WATER);
+    assert(waterFreezeReplacement(w, 5, 40, 5, 'snow') === null, 'fire vand-naboer skal forhindre frysning');
+    for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) w.setBlockRaw(5 + dx, 40, 5 + dz, 0);
+    w.setBlockRaw(6, 40, 5, B.TORCH);
+    assert(w.getBlockLight(5, 40, 5) >= 10 && waterFreezeReplacement(w, 5, 40, 5, 'snow') === null,
+      'block light 10 eller højere skal forhindre frysning');
+    w.setBlockRaw(6, 40, 5, 0);
+    assert(waterFreezeReplacement(w, 5, 40, 5, 'snow') === B.ICE, 'fjernelse af lyskilden skal genåbne frysning');
+    w.setBlockRaw(5, 41, 5, B.STONE);
+    assert(w.getLight(5, 41, 5) !== 15 && waterFreezeReplacement(w, 5, 40, 5, 'snow') === null,
+      'opaque tag skal blokere direkte sky-adgang');
+    w.setBlockRaw(5, 41, 5, 0);
+    assert(freezeWaterBlock(w, 5, 40, 5, 'snow') && w.getBlock(5, 40, 5) === B.ICE &&
+      !w.water.has(key) && w.ice.has(key), 'frysning skal opdatere blok og begge registre');
+  });
+
+  test('Ice: tickIce fryser kun kvalificeret vand og bevarer save-registre', () => {
+    const keys = ['world', 'player', 'dim', 'iceTimer'];
+    const saved = {}; for (const k of keys) saved[k] = game[k];
+    try {
+      const w = flatMobWorld(8181), p = new Player(w);
+      w.gen.biomeAt = x => x === 6 ? 'plains' : 'snow';
+      w.setBlock(5, 40, 5, B.WATER); w.setBlock(6, 40, 5, B.WATER);
+      p.teleport(5.5, 40.02, 5.5); game.world = w; game.player = p; game.dim = 'overworld'; game.iceTimer = 0;
+      game.tickIce(0.5, () => 0);
+      assert(w.getBlock(5, 40, 5) === B.WATER && w.getBlock(6, 40, 5) === B.WATER, 'timer skal nå ét sekund før tick');
+      game.tickIce(0.5, () => 0);
+      assert(w.getBlock(5, 40, 5) === B.ICE && w.getBlock(6, 40, 5) === B.WATER,
+        'snow-vand skal fryse mens varmt-biome-vand forbliver vand');
+      const coldKey = World.posKey(5, 40, 5), warmKey = World.posKey(6, 40, 5);
+      assert(w.ice.has(coldKey) && !w.water.has(coldKey) && w.water.has(warmKey) && !w.ice.has(warmKey),
+        'tick skal opdatere water/ice-registre korrekt');
+      const w2 = new World(w.seed); w2.tileIndex = tileIndex;
+      w2.loadEdits(JSON.parse(JSON.stringify(w.serializeEdits()))); w2.ensureChunk(0, 0);
+      assert(w2.getBlock(5, 40, 5) === B.ICE && w2.ice.has(coldKey) && !w2.water.has(coldKey) &&
+        w2.getBlock(6, 40, 5) === B.WATER && w2.water.has(warmKey) && !w2.ice.has(warmKey),
+      'save/reload skal genopbygge både frosne og flydende vandblokke');
+      w.setBlock(7, 40, 7, B.WATER); game.tickIce(1, () => 0.999);
+      assert(w.getBlock(7, 40, 7) === B.WATER, 'random roll over chancen skal ikke fryse vand');
+      game.dim = 'nether'; game.tickIce(1, () => 0);
+      assert(w.getBlock(7, 40, 7) === B.WATER, 'post-generation frysning skal kun køre i Overworld');
+      const streaming = flatMobWorld(8182), streamingKey = World.posKey(5, 40, 5);
+      streaming.setBlock(5, 40, 5, B.WATER);
+      streaming.update(1000, 1000, 0, 0, 0.016);
+      assert(!streaming.chunks.has(World.key(0, 0)) && !streaming.water.has(streamingKey),
+        'chunk-unload skal også rydde water-registry');
+      streaming.ensureChunk(0, 0);
+      assert(streaming.water.has(streamingKey), 'ensureChunk skal genopbygge water-registry fra edits');
     } finally { for (const k of keys) game[k] = saved[k]; }
   });
 

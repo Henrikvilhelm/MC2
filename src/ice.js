@@ -38,3 +38,23 @@ export function meltIceBlock(world, x, y, z, dim = 'overworld') {
   if (replacement === null) return false;
   return world.setBlock(x, y, z, replacement);
 }
+
+export const WATER_FREEZE_CHANCE = 0.05;
+
+export function isSnowyBiome(biome) {
+  return biome === 'snow' || biome === 'snowy_taiga';
+}
+
+export function waterFreezeReplacement(world, x, y, z, biome) {
+  if (world.getBlock(x, y, z) !== B.WATER || !isSnowyBiome(biome)) return null;
+  if (world.getBlockLight(x, y, z) >= 10 || world.getLight(x, y + 1, z) !== 15) return null;
+  const exposed = [[1, 0], [-1, 0], [0, 1], [0, -1]]
+    .some(([dx, dz]) => world.getBlock(x + dx, y, z + dz) !== B.WATER);
+  return exposed ? B.ICE : null;
+}
+
+export function freezeWaterBlock(world, x, y, z, biome) {
+  const replacement = waterFreezeReplacement(world, x, y, z, biome);
+  if (replacement === null) return false;
+  return world.setBlock(x, y, z, replacement);
+}

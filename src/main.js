@@ -29,7 +29,7 @@ import {
   tickFarmlandMoisture, farmlandTrampleChance, sugarCaneBaseY, sugarCaneHeight, sugarCaneHasWater,
 } from './farming.js';
 import { isCopperBlock, waxCopperBlock, scrapeCopperBlock, tickCopperOxidation } from './copper.js';
-import { isIceBlock, iceBreakReplacement, meltIceBlock } from './ice.js';
+import { isIceBlock, iceBreakReplacement, meltIceBlock, freezeWaterBlock, WATER_FREEZE_CHANCE } from './ice.js';
 import { scaledSplashEffect, distanceToAABB, isUndeadMob } from './splash.js';
 import {
   splitXpValues, createXpOrb, mergeXpOrbs, deserializeXpOrb, XP_ORB_LIFETIME, XP_ORB_ATTRACT_RADIUS,
@@ -3331,6 +3331,19 @@ class Game {
         continue;
       }
       if (rng() < 0.08 * step) meltIceBlock(this.world, x, y, z, this.dim);
+    }
+    if (this.dim === 'overworld') {
+      for (const [key] of [...this.world.water]) {
+        const [x, y, z] = key.split(',').map(Number);
+        if (Math.abs(x - px) > 64 || Math.abs(z - pz) > 64) continue;
+        if (this.world.getBlock(x, y, z) !== B.WATER) {
+          this.world.water.delete(key);
+          continue;
+        }
+        if (rng() < WATER_FREEZE_CHANCE * step) {
+          freezeWaterBlock(this.world, x, y, z, this.world.gen.biomeAt(x, z));
+        }
+      }
     }
   }
 
