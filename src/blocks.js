@@ -58,7 +58,7 @@ export const B = {
   WAXED_WEATHERED_COPPER: 365, WAXED_OXIDIZED_COPPER: 366,
   ANCIENT_DEBRIS: 387, NETHERITE_BLOCK: 390, SMITHING_TABLE: 391,
   ICE: 402, PACKED_ICE: 403, BLUE_ICE: 404,
-  RAIL_X: 406, RAIL_Z: 407,
+  RAIL_X: 406, RAIL_Z: 407, FROSTED_ICE: 409,
 };
 
 // solid: kollision · opaque: culler nabo-flader & blokerer lys · liquid: væske-pass
@@ -557,6 +557,10 @@ def(B.PACKED_ICE, 'Packed is', {
 });
 def(B.BLUE_ICE, 'Blå is', {
   tiles: { top: 'blue_ice' }, hardness: 2.8, toolKind: 'pickaxe', blastResistance: 2.8,
+});
+def(B.FROSTED_ICE, 'Frosted ice', {
+  tiles: { top: 'frosted_ice' }, hardness: 0.5, blastResistance: 0.5, drop: 0, placeable: false,
+  opaque: false, aoSolid: false, transparent: true, pass: 'glass', lightAtten: 1,
 });
 def(B.RAIL_X, 'Skinne X', {
   tiles: { top: 'iron_block' }, hardness: 0.7, toolKind: 'pickaxe', solid: false,

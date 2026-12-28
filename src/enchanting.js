@@ -36,6 +36,7 @@ export const ENCHANTMENTS = {
   fireProtection: { name: 'Brandbeskyttelse', maxLevel: 4, anvilCost: 2 },
   projectileProtection: { name: 'Projektilbeskyttelse', maxLevel: 4, anvilCost: 2 },
   featherFalling: { name: 'Fjerfald', maxLevel: 4, anvilCost: 2 },
+  frostWalker: { name: 'Frost Walker', maxLevel: 2, anvilCost: 4, treasure: true },
   silkTouch: { name: 'Silk Touch', maxLevel: 1, anvilCost: 4, treasure: true },
   mending: { name: 'Mending', maxLevel: 1, anvilCost: 4, treasure: true },
 };
@@ -104,7 +105,7 @@ export function canEnchant(itemId, enchId) {
   if (enchId === 'efficiency') return ['pickaxe', 'axe', 'shovel'].includes(kind);
   if (enchId === 'unbreaking') return !!def.armor || toolMaxDur(itemId) > 0;
   if (['protection', 'blastProtection', 'fireProtection', 'projectileProtection'].includes(enchId)) return !!def.armor;
-  if (enchId === 'featherFalling') return def.armor && def.armor.slot === 'boots';
+  if (enchId === 'featherFalling' || enchId === 'frostWalker') return def.armor && def.armor.slot === 'boots';
   if (enchId === 'silkTouch') return ['pickaxe', 'axe', 'shovel', 'hoe', 'shears'].includes(kind);
   if (enchId === 'mending') return toolMaxDur(itemId) > 0;
   return false;

@@ -45,11 +45,13 @@ export function saveGame(game) {
     const furnaces = {};
     const containers = {};
     const redstoneStates = {};
+    const frostedIce = {};
     for (const [dim, w] of Object.entries(game.worlds)) {
       edits[dim] = w.serializeEdits();
       furnaces[dim] = w.serializeFurnaces();
       containers[dim] = w.serializeContainers();
       redstoneStates[dim] = w.serializeRedstoneStates();
+      frostedIce[dim] = w.serializeFrostedIce();
     }
     const mobs = {};
     if (game.mobsByDim) {
@@ -100,6 +102,7 @@ export function saveGame(game) {
       furnaces,
       containers,
       redstoneStates,
+      frostedIce,
       unlocked: [...(game.unlocked || [])],
       mobs,
       xpOrbs,

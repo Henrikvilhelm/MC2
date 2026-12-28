@@ -60,6 +60,8 @@ import { SMITHING_SLOTS, SMITHING_UPGRADES, smithingQuote, smithingUpgradeId } f
 import {
   isIceBlock, iceSlipperiness, slideMomentum, iceBreakReplacement, iceMeltReplacement, meltIceBlock,
   WATER_FREEZE_CHANCE, isSnowyBiome, waterFreezeReplacement, freezeWaterBlock,
+  frostWalkerRadius, freezeWaterAround, frostedIceAge, setFrostedIceAge,
+  frostedIceNeighborCount, tickFrostedIceBlock,
 } from './ice.js';
 import { getBastionCenter } from './structures.js';
 import {
@@ -3439,6 +3441,174 @@ export function runTests(game) {
       streaming.ensureChunk(0, 0);
       assert(streaming.water.has(streamingKey), 'ensureChunk skal genopbygge water-registry fra edits');
     } finally { for (const k of keys) game[k] = saved[k]; }
+  });
+
+  test('Frost Walker: registry, treasure og cirkulær frysning', () => {
+    assert(B.FROSTED_ICE === 409 && isIceBlock(B.FROSTED_ICE) && iceSlipperiness(B.FROSTED_ICE) === 0.98,
+      'frosted ice skal bruge ID 409 og is-fysik');
+    const def = BLOCKS[B.FROSTED_ICE];
+    assert(def && def.hardness === 0.5 && def.blastResistance === 0.5 && def.drop === 0 &&
+      def.toolKind === null && !def.placeable && tileIndex[def.tiles.top] !== undefined,
+    'frosted ice skal have egen tekstur, vanilla hardness og intet drop');
+    assert(!CREATIVE_BLOCKS.includes(B.FROSTED_ICE), 'frosted ice må ikke være obtainable i creative');
+    assert(ENCHANTMENTS.frostWalker.maxLevel === 2 && ENCHANTMENTS.frostWalker.treasure &&
+      ENCHANTMENTS.frostWalker.anvilCost === 4 && canEnchant(I.LEATHER_BOOTS, 'frostWalker') &&
+      !canEnchant(I.LEATHER_CHESTPLATE, 'frostWalker') && !canEnchant(I.WOOD_PICKAXE, 'frostWalker'),
+    'Frost Walker skal være treasure niveau II kun til støvler');
+    assert(compatibleEnchantments(I.LEATHER_BOOTS).every(id => id !== 'frostWalker') &&
+      compatibleEnchantments(I.LEATHER_BOOTS, true).includes('frostWalker') &&
+      getEnchantOffers({ id: I.LEATHER_BOOTS, count: 1 }, 15).every(offer => offer.ench !== 'frostWalker'),
+    'Frost Walker skal filtreres fra enchanting-bordet');
+    const quote = anvilQuote(
+      { id: I.LEATHER_BOOTS, count: 1, dur: 65, ench: { featherFalling: 4 } },
+      { id: I.ENCHANTED_BOOK, count: 1, ench: { frostWalker: 2 } });
+    assert(quote.valid && quote.result.ench.frostWalker === 2 && quote.result.ench.featherFalling === 4 && quote.cost === 8,
+      'Frost Walker-bog skal virke i ambolten og kunne kombineres med Feather Falling');
+    const seq = values => { let i = 0; return () => values[Math.min(i++, values.length - 1)]; };
+    const loot = rollFishingLoot(seq([0.99, 0.99, 0.65]));
+    assert(loot.id === I.ENCHANTED_BOOK && loot.ench.frostWalker === 2, 'fishing skal kunne give Frost Walker II');
+    assert(frostWalkerRadius(1) === 3 && frostWalkerRadius(2) === 4 &&
+      frostWalkerRadius(14) === 16 && frostWalkerRadius(15) === 16 && frostWalkerRadius(0) === 0,
+    'Java-radius skal være 2 + level med cap 16');
+    const w = flatMobWorld(8190);
+    for (let dx = -4; dx <= 4; dx++) for (let dz = -4; dz <= 4; dz++) {
+      w.setBlock(5 + dx, 40, 5 + dz, B.WATER);
+      w.setBlock(5 + dx, 41, 5 + dz, 0);
+    }
+    w.setBlock(6, 41, 5, B.STONE);
+    const changed = freezeWaterAround(w, 5, 40, 5, 1);
+    assert(changed === 28 && w.getBlock(5, 40, 5) === B.FROSTED_ICE &&
+      w.getBlock(8, 40, 5) === B.FROSTED_ICE && w.getBlock(9, 40, 5) === B.WATER,
+    'Frost Walker I skal fryse 29 cirkepunkter undtagen tag og radius 4');
+    assert(w.getBlock(6, 40, 5) === B.WATER, 'vand uden luft over må ikke fryse');
+    const key = World.posKey(5, 40, 5);
+    assert(!w.water.has(key) && w.frostedIce.get(key) === 0 && frostedIceAge(w, 5, 40, 5) === 0,
+      'frysning skal opdatere water/frosted-registre med age 0');
+  });
+
+  test('Frost Walker: Game-trigger, entity-kollision og skadesimmunitet', () => {
+    const keys = ['world', 'player', 'mobs', 'boats', 'minecarts', 'ridingBoat', 'ridingMinecart',
+      'state', 'frostWalkerLevel', 'frostWalkerGround', 'dim', 'iceTimer'];
+    const saved = {}; for (const k of keys) saved[k] = game[k];
+    try {
+      const w = flatMobWorld(8191), p = new Player(w);
+      for (let dx = -4; dx <= 4; dx++) for (let dz = -4; dz <= 4; dz++) {
+        w.setBlock(5 + dx, 40, 5 + dz, B.WATER);
+        w.setBlock(5 + dx, 41, 5 + dz, 0);
+      }
+      p.mode = 'survival'; p.health = 20; p.teleport(5.5, 40.2, 5.5);
+      p.onGround = true; p.inWater = true;
+      p.armor.boots = { id: I.LEATHER_BOOTS, count: 1, dur: 65, ench: { frostWalker: 1 } };
+      game.world = w; game.player = p; game.mobs = { mobs: [] }; game.boats = []; game.minecarts = [];
+      game.ridingBoat = null; game.ridingMinecart = null; game.state = 'playing';
+      game.frostWalkerLevel = 0; game.frostWalkerGround = false;
+      assert(game.tickFrostWalker() > 0 && w.getBlock(5, 40, 5) === B.FROSTED_ICE,
+        'udrustning/join skal udløse frysning selv uden bevægelse');
+      w.setBlock(5, 40, 5, B.WATER);
+      assert(game.tickFrostWalker() === 0 && w.getBlock(5, 40, 5) === B.WATER,
+        'stationær spiller skal ikke vedligeholde ny is');
+      p.vel[0] = 1;
+      assert(game.tickFrostWalker() > 0 && w.getBlock(5, 40, 5) === B.FROSTED_ICE,
+        'bevægelse på ground skal udløse frysning');
+      w.setBlock(7, 40, 5, B.WATER);
+      const pig = new Mob('pig', 7.5, 40.2, 5.5);
+      game.mobs.mobs = [pig];
+      game.tickFrostWalker();
+      assert(w.getBlock(7, 40, 5) === B.WATER && w.getBlock(6, 40, 5) === B.FROSTED_ICE,
+        'vand optaget af en anden entity må ikke fryse');
+      w.setBlock(5, 40, 5, B.WATER); game.ridingBoat = {};
+      assert(game.tickFrostWalker() === 0 && w.getBlock(5, 40, 5) === B.WATER,
+        'Frost Walker må ikke fryse under riding');
+      game.ridingBoat = null; game.mobs.mobs = [];
+      w.setBlock(15, 40, 15, B.FROSTED_ICE); setFrostedIceAge(w, 15, 40, 15, 3);
+      game.dim = 'overworld'; game.iceTimer = 0; game.tickIce(1, () => 0);
+      assert(w.getBlock(15, 40, 15) === B.WATER, 'Game.tickIce skal også smelte frosted ice med age 4');
+      const durability = p.armor.boots.dur;
+      assert(p.damage(1, 'magma_block') === 0 && p.damage(1, 'campfire') === 0 &&
+        p.health === 20 && p.armor.boots.dur === durability,
+      'Frost Walker skal give magma/campfire-immunitet uden durability-tab');
+      assert(p.damage(2, 'lava') > 0 && p.health < 20 && p.armor.boots.dur === durability - 1,
+        'Frost Walker må ikke give lava-immunitet');
+    } finally { for (const k of keys) game[k] = saved[k]; }
+  });
+
+  test('Frosted ice: age, lys og ikke-rekursiv nabosmeltning', () => {
+    const w = flatMobWorld(8192);
+    for (let x = 4; x <= 6; x++) for (let z = 4; z <= 6; z++) w.setBlock(x, 40, z, B.FROSTED_ICE);
+    assert(frostedIceNeighborCount(w, 5, 40, 5) === 4, 'center skal have fire horisontale frosted-naboer');
+    assert(!tickFrostedIceBlock(w, 5, 40, 5, 'overworld', () => 0.99) && frostedIceAge(w, 5, 40, 5) === 0,
+      'fire naboer og fejlet 1/3-roll skal ikke ældde center');
+    assert(tickFrostedIceBlock(w, 4, 40, 5, 'overworld', () => 0.99) && frostedIceAge(w, 4, 40, 5) === 1,
+      'færre end fire naboer skal ældde selv uden random-roll');
+    assert(tickFrostedIceBlock(w, 5, 40, 5, 'overworld', () => 0) && frostedIceAge(w, 5, 40, 5) === 1,
+      'successfuld random-roll skal øge age');
+    w.setBlock(10, 40, 10, B.FROSTED_ICE); w.setBlock(10, 41, 10, B.STONE);
+    assert(w.getLight(10, 40, 10) <= 11 && !tickFrostedIceBlock(w, 10, 40, 10, 'overworld', () => 0) &&
+      frostedIceAge(w, 10, 40, 10) === 0, 'lavt lys skal stoppe aldring');
+    const melting = flatMobWorld(8193);
+    const center = [5, 40, 5], arms = [[6, 40, 5], [4, 40, 5], [5, 40, 6], [5, 40, 4]];
+    for (const [x, y, z] of [center, ...arms, [3, 40, 5]]) melting.setBlock(x, y, z, B.FROSTED_ICE);
+    setFrostedIceAge(melting, ...center, 3);
+    assert(tickFrostedIceBlock(melting, ...center, 'overworld', () => 0) &&
+      melting.getBlock(...center) === B.WATER && arms.every(([x, y, z]) => melting.getBlock(x, y, z) === B.WATER),
+    'age 4 og færre end to naboer skal smelte center og direkte naboer');
+    assert(melting.getBlock(3, 40, 5) === B.FROSTED_ICE,
+      'nabosmeltning må ikke rekursere videre gennem ydre is');
+    assert(!melting.frostedIceAges.has(World.posKey(...center)), 'smeltet is skal slette sin gemte age');
+  });
+
+  test('Frosted ice: breaking med og uden Silk Touch dropper aldrig blokken', () => {
+    const keys = ['world', 'player', 'inventory', 'ui', 'sfx', 'renderer', 'dim'];
+    const saved = {}; for (const k of keys) saved[k] = game[k];
+    try {
+      const w = flatMobWorld(8194), p = new Player(w), inv = new Inventory('survival');
+      w.setBlock(5, 40, 5, B.FROSTED_ICE); w.setBlock(15, 40, 5, B.FROSTED_ICE);
+      p.mode = 'survival'; game.world = w; game.player = p; game.inventory = inv; game.dim = 'overworld';
+      game.ui = { refreshHotbar() {}, toastMsg() {} }; game.sfx = { breakBlock() {}, pickup() {} }; game.renderer = null;
+      inv.hotbar[0] = { id: I.WOOD_PICKAXE, count: 1, dur: 60 };
+      game.breakBlock({ x: 5, y: 40, z: 5 });
+      assert(w.getBlock(5, 40, 5) === B.WATER, 'breaking uden Silk Touch skal efterlade vand over solidt underlag');
+      inv.hotbar[0] = withEnchantment({ id: I.DIAMOND_PICKAXE, count: 1, dur: 100 }, 'silkTouch', 1);
+      game.breakBlock({ x: 15, y: 40, z: 5 });
+      assert(w.getBlock(15, 40, 5) === 0, 'breaking med Silk Touch skal efterlade luft og stadig intet drop');
+      assert(inv.hotbar.concat(inv.storage).every(stack => !stack || stack.id !== B.FROSTED_ICE),
+        'frosted ice må aldrig droppes som item');
+    } finally { for (const k of keys) game[k] = saved[k]; }
+  });
+
+  test('Frost Walker: v5-save og chunk streaming bevarer age', () => {
+    const storageKey = 'mc2-save-v2', previous = localStorage.getItem(storageKey);
+    try {
+      const w = flatMobWorld(8195), key = World.posKey(5, 40, 5);
+      w.setBlock(5, 40, 5, B.FROSTED_ICE); setFrostedIceAge(w, 5, 40, 5, 2);
+      const mock = {
+        worlds: { overworld: w }, baseSeed: w.seed, dim: 'overworld', dimPositions: {},
+        mobsByDim: {}, xpOrbsByDim: {}, boatsByDim: {}, minecartsByDim: {},
+        ridingBoat: null, ridingMinecart: null, timeOfDay: 0.3, renderDist: 4, unlocked: new Set(),
+        weather: { mode: 'clear', timer: 42, intensity: 0, thunderTimer: 9 },
+        player: { serialize: () => ({ mode: 'survival' }) }, inventory: { serialize: () => ({ mode: 'survival' }) },
+      };
+      assert(saveGame(mock), 'frosted-ice save skal kunne skrives');
+      const loaded = loadGame();
+      assert(loaded && loaded.version === 5 && loaded.frostedIce.overworld[key] === 2,
+        'age skal med i det faktiske v5-format');
+      const restored = new World(w.seed); restored.tileIndex = tileIndex;
+      restored.loadEdits(loaded.edits.overworld); restored.loadFrostedIce(loaded.frostedIce.overworld);
+      restored.ensureChunk(0, 0);
+      assert(restored.getBlock(5, 40, 5) === B.FROSTED_ICE && frostedIceAge(restored, 5, 40, 5) === 2 &&
+        restored.frostedIce.get(key) === 2, 'load skal genopbygge blok, aktivt registry og age');
+      const legacy = new World(w.seed); legacy.loadFrostedIce(undefined);
+      assert(legacy.frostedIce.size === 0 && legacy.frostedIceAges.size === 0, 'gamle saves uden felt skal stadig loade');
+      w.update(1000, 1000, 0, 0, 0.016);
+      assert(!w.frostedIce.has(key) && w.frostedIceAges.get(key) === 2,
+        'chunk-unload skal rydde aktivt registry men bevare age');
+      w.ensureChunk(0, 0);
+      assert(w.frostedIce.get(key) === 2 && frostedIceAge(w, 5, 40, 5) === 2,
+        'ensureChunk skal genopbygge den gemte age');
+    } finally {
+      if (previous === null) localStorage.removeItem(storageKey);
+      else localStorage.setItem(storageKey, previous);
+    }
   });
 
   test('Ice physics: slipperiness og delt momentum-funktion', () => {

@@ -29,7 +29,10 @@ import {
   tickFarmlandMoisture, farmlandTrampleChance, sugarCaneBaseY, sugarCaneHeight, sugarCaneHasWater,
 } from './farming.js';
 import { isCopperBlock, waxCopperBlock, scrapeCopperBlock, tickCopperOxidation } from './copper.js';
-import { isIceBlock, iceBreakReplacement, meltIceBlock, freezeWaterBlock, WATER_FREEZE_CHANCE } from './ice.js';
+import {
+  isIceBlock, iceBreakReplacement, meltIceBlock, freezeWaterBlock, WATER_FREEZE_CHANCE,
+  freezeWaterAround, tickFrostedIceBlock, ageAdjacentFrostedIce,
+} from './ice.js';
 import { scaledSplashEffect, distanceToAABB, isUndeadMob } from './splash.js';
 import {
   splitXpValues, createXpOrb, mergeXpOrbs, deserializeXpOrb, XP_ORB_LIFETIME, XP_ORB_ATTRACT_RADIUS,
@@ -211,6 +214,7 @@ class Game {
       if (this.pendingFurnaces && this.pendingFurnaces[dim]) w.loadFurnaces(this.pendingFurnaces[dim]);
       if (this.pendingContainers && this.pendingContainers[dim]) w.loadContainers(this.pendingContainers[dim]);
       if (this.pendingRedstoneStates && this.pendingRedstoneStates[dim]) w.loadRedstoneStates(this.pendingRedstoneStates[dim]);
+      if (this.pendingFrostedIce && this.pendingFrostedIce[dim]) w.loadFrostedIce(this.pendingFrostedIce[dim]);
       this.worlds[dim] = w;
     }
     return this.worlds[dim];
@@ -256,6 +260,7 @@ class Game {
     this.pendingFurnaces = (save && save.furnaces) || null;
     this.pendingContainers = (save && save.containers) || null;
     this.pendingRedstoneStates = (save && save.redstoneStates) || null;
+    this.pendingFrostedIce = (save && save.frostedIce) || null;
     this.projectiles = [];
     this.splashCooldown = 0;
     this.dim = (save && save.dim) || 'overworld';
@@ -327,6 +332,8 @@ class Game {
     this.farmingTimer = 0;
     this.copperTimer = 0;
     this.iceTimer = 0;
+    this.frostWalkerLevel = 0;
+    this.frostWalkerGround = false;
   }
 
   pregenerate() {
@@ -1277,7 +1284,8 @@ class Game {
     const heldStack = this.inventory.selectedItem();
     const heldTool = heldStack ? getItemDef(heldStack.id).tool : null;
     const silkTouch = heldTool && canEnchant(heldStack.id, 'silkTouch') && enchLevel(heldStack, 'silkTouch') > 0;
-    const replacement = id === B.ICE && !silkTouch ? iceBreakReplacement(this.world, hit.x, hit.y, hit.z, this.dim) : 0;
+    const replacement = (id === B.ICE || id === B.FROSTED_ICE) && !silkTouch ?
+      iceBreakReplacement(this.world, hit.x, hit.y, hit.z, this.dim) : 0;
     const info = this.player.mode === 'survival' ? this.breakInfo(def) : { canDrop: false };
     // Container-indhold skal passe samlet (inkl. blokkens eget drop), før noget
     // ændres. Ellers bliver blokken stående med hele sit indhold intakt.
@@ -1297,6 +1305,7 @@ class Game {
       if (cropInfo(aboveId)) this.breakBlock({ x: hit.x, y: hit.y + 1, z: hit.z, id: aboveId });
     }
     if (!this.world.setBlock(hit.x, hit.y, hit.z, replacement)) return;
+    if (id === B.FROSTED_ICE) ageAdjacentFrostedIce(this.world, hit.x, hit.y, hit.z, this.dim);
     if (this.renderer) this.renderer.spawnBreakParticles(hit.x, hit.y, hit.z, id, 16);
     this.sfx.breakBlock(materialOf(id, BLOCKS));
     if (this.player.mode === 'survival' && info.canDrop) {
@@ -1307,7 +1316,7 @@ class Game {
         }
         if (drops.length) this.sfx.pickup();
       } else {
-        let dropId = isIceBlock(id) ? (silkTouch ? id : 0) : def.drop, count = def.dropCount || 1;
+        let dropId = id === B.FROSTED_ICE ? 0 : (isIceBlock(id) ? (silkTouch ? id : 0) : def.drop), count = def.dropCount || 1;
         if (def.dropMin != null) {
           const max = def.dropMax ?? def.dropMin;
           count = def.dropMin + Math.floor(Math.random() * (max - def.dropMin + 1));
@@ -3318,6 +3327,37 @@ class Game {
     }
   }
 
+  frostWalkerBlocked(x, y, z) {
+    const intersects = aabb => aabb &&
+      aabb.min[0] < x + 1 && aabb.max[0] > x &&
+      aabb.min[1] < y + 1 && aabb.max[1] > y &&
+      aabb.min[2] < z + 1 && aabb.max[2] > z;
+    if (this.mobs) for (const mob of this.mobs.mobs) {
+      if (!mob.dead && intersects(mob.aabb())) return true;
+    }
+    if (this.boats) for (const boat of this.boats) {
+      if (!boat.dead && intersects(boatAABB(boat))) return true;
+    }
+    if (this.minecarts) for (const cart of this.minecarts) {
+      if (!cart.dead && intersects(minecartAABB(cart))) return true;
+    }
+    return false;
+  }
+
+  tickFrostWalker() {
+    if (!this.world || !this.player) return 0;
+    const level = enchLevel(this.player.armor.boots, 'frostWalker');
+    const grounded = !this.player.flying && (this.player.onGround || this.player.inWater);
+    const moving = this.state === 'playing' && Math.hypot(this.player.vel[0], this.player.vel[2]) > 0.05;
+    const changed = level !== this.frostWalkerLevel || grounded !== this.frostWalkerGround;
+    this.frostWalkerLevel = level;
+    this.frostWalkerGround = grounded;
+    if (level <= 0 || !grounded || this.ridingBoat || this.ridingMinecart || (!changed && !moving)) return 0;
+    const x = Math.floor(this.player.pos[0]), z = Math.floor(this.player.pos[2]);
+    const y = Math.floor(this.player.pos[1] - 0.2);
+    return freezeWaterAround(this.world, x, y, z, level, (wx, wy, wz) => !this.frostWalkerBlocked(wx, wy, wz));
+  }
+
   tickIce(dt, rng = Math.random) {
     if (!this.world || !this.player) return;
     this.iceTimer = (this.iceTimer || 0) + dt;
@@ -3333,6 +3373,16 @@ class Game {
         continue;
       }
       if (rng() < 0.08 * step) meltIceBlock(this.world, x, y, z, this.dim);
+    }
+    for (const [key] of [...this.world.frostedIce]) {
+      const [x, y, z] = key.split(',').map(Number);
+      if (Math.abs(x - px) > 64 || Math.abs(z - pz) > 64) continue;
+      if (this.world.getBlock(x, y, z) !== B.FROSTED_ICE) {
+        this.world.frostedIce.delete(key);
+        this.world.frostedIceAges.delete(key);
+        continue;
+      }
+      tickFrostedIceBlock(this.world, x, y, z, this.dim, rng, step);
     }
     if (this.dim === 'overworld') {
       for (const [key] of [...this.world.water]) {
@@ -3745,6 +3795,7 @@ class Game {
     if (this.world && this.player) this.tickHoppers(dt);
     if (this.world && this.player) this.tickFarming(dt);
     if (this.world && this.player) this.tickCopper(dt);
+    if (this.world && this.player) this.tickFrostWalker();
     if (this.world && this.player) this.tickIce(dt);
     if (this.world && this.player) this.updateProjectiles(dt);
     if (this.world && this.player) this.tickBoats(dt, this.state === 'playing' ? this.readInput() : {});

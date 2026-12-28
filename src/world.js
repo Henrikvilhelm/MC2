@@ -54,6 +54,8 @@ export class World {
     this.copper = new Map();
     this.ice = new Map();
     this.water = new Map();
+    this.frostedIce = new Map();
+    this.frostedIceAges = new Map();
     this.endCrystals = new Map();      // "x,y,z" -> END_CRYSTAL (genopbygges fra chunks)
   }
 
@@ -90,6 +92,10 @@ export class World {
           if (isCopperBlock(id)) this.copper.set(farmingKey, id);
           if (id === B.ICE) this.ice.set(farmingKey, id);
           if (id === B.WATER) this.water.set(farmingKey, id);
+          if (id === B.FROSTED_ICE) {
+            if (!this.frostedIceAges.has(farmingKey)) this.frostedIceAges.set(farmingKey, 0);
+            this.frostedIce.set(farmingKey, this.frostedIceAges.get(farmingKey));
+          }
           if (id === B.FURNACE || id === B.FURNACE_LIT) {
             const fk = World.posKey(cx * CHUNK + x, y, cz * CHUNK + z);
             if (!this.furnaces.has(fk)) this.furnaces.set(fk, createFurnaceState());
@@ -354,6 +360,15 @@ export class World {
       if (newId === B.ICE) this.ice.set(k, newId);
       else this.ice.delete(k);
     }
+    if (oldId === B.FROSTED_ICE || newId === B.FROSTED_ICE) {
+      if (newId === B.FROSTED_ICE) {
+        if (!this.frostedIceAges.has(k)) this.frostedIceAges.set(k, 0);
+        this.frostedIce.set(k, this.frostedIceAges.get(k));
+      } else {
+        this.frostedIce.delete(k);
+        this.frostedIceAges.delete(k);
+      }
+    }
     if (oldId === B.WATER || newId === B.WATER) {
       if (newId === B.WATER) this.water.set(k, newId);
       else this.water.delete(k);
@@ -500,7 +515,7 @@ export class World {
       const dx = chunk.cx - pcx, dz = chunk.cz - pcz;
       if (Math.max(Math.abs(dx), Math.abs(dz)) > unloadDist) {
         // Blok-registre genopbygges fra blocks + edits ved næste ensureChunk.
-        for (const registry of [this.crops, this.sugarCane, this.farmland, this.copper, this.ice, this.water, this.endCrystals]) {
+        for (const registry of [this.crops, this.sugarCane, this.farmland, this.copper, this.ice, this.water, this.frostedIce, this.endCrystals]) {
           for (const pos of registry.keys()) {
             const parts = pos.split(',');
             if (Math.floor(Number(parts[0]) / CHUNK) === chunk.cx &&
@@ -589,6 +604,30 @@ export class World {
           brewKey: o.brewKey != null ? o.brewKey : brewingRecipeKey({ slots }),
         } : {}),
       });
+    }
+  }
+
+  serializeFrostedIce() {
+    const out = {};
+    for (const [key, age] of this.frostedIceAges) {
+      if (Number.isFinite(age)) out[key] = Math.max(0, Math.min(3, Math.floor(age)));
+    }
+    return out;
+  }
+
+  loadFrostedIce(obj) {
+    this.frostedIce = new Map();
+    this.frostedIceAges = new Map();
+    if (!obj) return;
+    for (const [key, rawAge] of Object.entries(obj)) {
+      const parts = key.split(',').map(Number);
+      const age = Number(rawAge);
+      if (parts.length !== 3 || parts.some(n => !Number.isFinite(n)) || !Number.isFinite(age)) continue;
+      this.frostedIceAges.set(key, Math.max(0, Math.min(3, Math.floor(age))));
+    }
+    for (const [key, age] of this.frostedIceAges) {
+      const [x, y, z] = key.split(',').map(Number);
+      if (this.getBlock(x, y, z) === B.FROSTED_ICE) this.frostedIce.set(key, age);
     }
   }
 

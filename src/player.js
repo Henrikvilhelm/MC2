@@ -7,7 +7,7 @@ import {
   EFFECT_DEFS, createEffect, speedMultiplier, serializeEffects, deserializeEffects,
 } from './effects.js';
 import { stackToSave, stackFromSave } from './save.js';
-import { xpForLevel, xpProgress, reduceIncomingDamage, rollDurability, armorStats } from './enchanting.js';
+import { xpForLevel, xpProgress, reduceIncomingDamage, rollDurability, armorStats, enchLevel } from './enchanting.js';
 import { getItemDef } from './items.js';
 import { iceSlipperiness, slideMomentum } from './ice.js';
 
@@ -367,6 +367,7 @@ export class Player {
   damage(amount, cause = '', sourcePos = null, options = {}) {
     this.lastDamageBlocked = false;
     if (this.mode !== 'survival' || this.hurtCooldown > 0) return 0;
+    if (enchLevel(this.armor.boots, 'frostWalker') > 0 && (cause === 'magma_block' || cause === 'campfire')) return 0;
     if (this.tryBlockDamage(amount, cause, sourcePos, options)) {
       this.hurtCooldown = 0.6;
       return 0;
