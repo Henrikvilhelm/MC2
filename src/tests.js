@@ -46,6 +46,7 @@ import {
   efficiencyMultiplier, rollDurability, armorStats, armorDamageMultiplier, reduceIncomingDamage, anvilQuote,
   withEnchantment, enchLevel, mobExperience, oreExperience, canEnchant, MAX_ANVIL_COST,
   applyMending, compatibleEnchantments, ENCHANTMENTS, PROTECTION_EPF, protectionMultiplierForCause,
+  depthStriderMultiplier,
 } from './enchanting.js';
 import {
   XP_ORB_ATTRACT_RADIUS, XP_ORB_LIFETIME, splitXpValues, createXpOrb, mergeXpOrbs,
@@ -2134,7 +2135,7 @@ export function runTests(game) {
     assert(high[2].ench === 'efficiency' && high[2].level === 5 && high[1].level === 3, 'bookshelves skal give højere niveauer');
     const bookEnchants = Array.from({ length: 16 }, (_, books) =>
       getEnchantOffers({ id: I.BOOK, count: 1 }, books).map(offer => offer.ench)).flat();
-    for (const id of ['protection', 'blastProtection', 'fireProtection', 'projectileProtection', 'featherFalling'])
+    for (const id of ['protection', 'blastProtection', 'fireProtection', 'projectileProtection', 'featherFalling', 'depthStrider'])
       assert(bookEnchants.includes(id), 'almindelige bøger skal kunne give ' + id + ' i survival');
     assert(getEnchantOffers(withEnchantment(pick, 'efficiency', 2), 15).length === 0,
       'allerede fortryllede items må ikke overskrives i bordet');
@@ -3609,6 +3610,69 @@ export function runTests(game) {
       if (previous === null) localStorage.removeItem(storageKey);
       else localStorage.setItem(storageKey, previous);
     }
+  });
+
+  test('Depth Strider: registry, acquisition og Frost Walker-konflikt', () => {
+    assert(ENCHANTMENTS.depthStrider.maxLevel === 3 && !ENCHANTMENTS.depthStrider.treasure &&
+      ENCHANTMENTS.depthStrider.anvilCost === 4 && canEnchant(I.LEATHER_BOOTS, 'depthStrider') &&
+      !canEnchant(I.LEATHER_CHESTPLATE, 'depthStrider') && !canEnchant(I.WOOD_PICKAXE, 'depthStrider'),
+    'Depth Strider skal være bord-enchantment niveau III kun til støvler');
+    assert(compatibleEnchantments(I.LEATHER_BOOTS).includes('depthStrider'),
+      'Depth Strider skal kunne tilbydes ved enchanting-bordet');
+    const seq = values => { let i = 0; return () => values[Math.min(i++, values.length - 1)]; };
+    const loot = rollFishingLoot(seq([0.99, 0.99, 0.55]));
+    assert(loot.id === I.ENCHANTED_BOOK && loot.ench.depthStrider === 2, 'fishing skal også kunne give Depth Strider');
+    const replaced = anvilQuote(
+      { id: I.LEATHER_BOOTS, count: 1, dur: 65, ench: { frostWalker: 2 } },
+      { id: I.ENCHANTED_BOOK, count: 1, ench: { depthStrider: 3 } });
+    assert(replaced.valid && replaced.result.ench.depthStrider === 3 &&
+      replaced.result.ench.frostWalker === undefined && replaced.cost === 12,
+    'ambolt skal erstatte Frost Walker med Depth Strider');
+    const reverse = anvilQuote(
+      { id: I.LEATHER_BOOTS, count: 1, dur: 65, ench: { depthStrider: 2 } },
+      { id: I.ENCHANTED_BOOK, count: 1, ench: { frostWalker: 2 } });
+    assert(reverse.valid && reverse.result.ench.frostWalker === 2 &&
+      reverse.result.ench.depthStrider === undefined && reverse.cost === 8,
+    'den omvendte anvil-kombination skal erstatte Depth Strider med Frost Walker');
+    const forced = withEnchantment(withEnchantment(
+      { id: I.LEATHER_BOOTS, count: 1, dur: 65 }, 'frostWalker', 2), 'depthStrider', 3);
+    assert(enchLevel(forced, 'frostWalker') === 2 && enchLevel(forced, 'depthStrider') === 3 &&
+      frostWalkerRadius(enchLevel(forced, 'frostWalker')) === 4 && depthStriderMultiplier(enchLevel(forced, 'depthStrider')) === 1,
+    'tvungne kombinationer skal beholde begge effekter som commands');
+    const restored = stackFromSave(JSON.parse(JSON.stringify(stackToSave(forced))));
+    assert(restored.ench.frostWalker === 2 && restored.ench.depthStrider === 3,
+      'Depth Strider og Frost Walker-metadata skal overleve save');
+  });
+
+  test('Depth Strider: vanilla-niveauer og reel spillerhastighed', () => {
+    approx(depthStriderMultiplier(0), 0.6, 1e-12, 'ingen Depth Strider skal bevare klonens vandfaktor');
+    approx(depthStriderMultiplier(1), 0.7333333333333333, 1e-12, 'Depth Strider I');
+    approx(depthStriderMultiplier(2), 0.8666666666666667, 1e-12, 'Depth Strider II');
+    assert(depthStriderMultiplier(3) === 1 && depthStriderMultiplier(99) === 1 && depthStriderMultiplier(-1) === 0.6,
+      'niveau III skal fjerne vandstraffen og højere niveauer må ikke give mere');
+    const make = (level, water = true, lava = false, speed = false) => {
+      const w = flatMobWorld(8200 + level), p = new Player(w);
+      p.mode = 'survival'; p.teleport(5.5, 50, 5.5); p.onGround = true;
+      p.inWater = water; p.inLava = lava;
+      p.armor.boots = { id: I.LEATHER_BOOTS, count: 1, dur: 65, ench: { depthStrider: level } };
+      if (speed) p.applyEffect('speed', 10, 1);
+      p.update(0.1, { forward: true });
+      return p;
+    };
+    approx(make(0).vel[2], -2.76, 1e-6, 'spiller uden Depth Strider i vand');
+    approx(make(1).vel[2], -3.373333333333333, 1e-6, 'reel spillerhastighed med Depth Strider I');
+    approx(make(2).vel[2], -3.986666666666667, 1e-6, 'reel spillerhastighed med Depth Strider II');
+    approx(make(3).vel[2], -4.6, 1e-6, 'niveau III skal svare til landhastighed');
+    approx(make(99).vel[2], -4.6, 1e-6, 'overlevel skal ikke øge hastigheden yderligere');
+    approx(make(0, false).vel[2], -4.6, 1e-6, 'landhastighed uden enchant');
+    approx(make(3, false).vel[2], -4.6, 1e-6, 'Depth Strider må ikke ændre landhastighed');
+    approx(make(3, false, true).vel[2], -2.76, 1e-6, 'Depth Strider må ikke ændre lava-hastighed');
+    approx(make(3, true, false, true).vel[2], -6.44, 1e-6, 'Speed II skal virke som på land ved niveau III');
+    approx(make(3, false, false, true).vel[2], -6.44, 1e-6, 'samme Speed II på land');
+    const saved = make(2), restored = new Player(saved.world);
+    restored.deserialize(JSON.parse(JSON.stringify(saved.serialize())));
+    assert(enchLevel(restored.armor.boots, 'depthStrider') === 2,
+      'Depth Strider-niveau skal overleve den faktiske player-save');
   });
 
   test('Ice physics: slipperiness og delt momentum-funktion', () => {

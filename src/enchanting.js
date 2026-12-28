@@ -36,6 +36,7 @@ export const ENCHANTMENTS = {
   fireProtection: { name: 'Brandbeskyttelse', maxLevel: 4, anvilCost: 2 },
   projectileProtection: { name: 'Projektilbeskyttelse', maxLevel: 4, anvilCost: 2 },
   featherFalling: { name: 'Fjerfald', maxLevel: 4, anvilCost: 2 },
+  depthStrider: { name: 'Depth Strider', maxLevel: 3, anvilCost: 4 },
   frostWalker: { name: 'Frost Walker', maxLevel: 2, anvilCost: 4, treasure: true },
   silkTouch: { name: 'Silk Touch', maxLevel: 1, anvilCost: 4, treasure: true },
   mending: { name: 'Mending', maxLevel: 1, anvilCost: 4, treasure: true },
@@ -52,6 +53,8 @@ export const PROTECTION_EPF = {
 export const GENERAL_PROTECTION_ENCHANTMENTS = [
   'protection', 'blastProtection', 'fireProtection', 'projectileProtection',
 ];
+
+export const BOOTS_EXCLUSIVE_ENCHANTMENTS = ['frostWalker', 'depthStrider'];
 
 export const PROTECTION_CAUSES = {
   eksplosion: ['blastProtection'],
@@ -105,7 +108,7 @@ export function canEnchant(itemId, enchId) {
   if (enchId === 'efficiency') return ['pickaxe', 'axe', 'shovel'].includes(kind);
   if (enchId === 'unbreaking') return !!def.armor || toolMaxDur(itemId) > 0;
   if (['protection', 'blastProtection', 'fireProtection', 'projectileProtection'].includes(enchId)) return !!def.armor;
-  if (enchId === 'featherFalling' || enchId === 'frostWalker') return def.armor && def.armor.slot === 'boots';
+  if (['featherFalling', 'frostWalker', 'depthStrider'].includes(enchId)) return def.armor && def.armor.slot === 'boots';
   if (enchId === 'silkTouch') return ['pickaxe', 'axe', 'shovel', 'hoe', 'shears'].includes(kind);
   if (enchId === 'mending') return toolMaxDur(itemId) > 0;
   return false;
@@ -135,7 +138,7 @@ export function getEnchantOffers(stack, bookshelves) {
   return [0.5, 0.75, 1].map((factor, i) => {
     const power = Math.max(1, Math.floor(base * factor));
     // Bøger roterer tilbuddene, så også Protection kan opnås i survival.
-    const offset = stack.id === I.BOOK ? Math.floor(books / 3) : 0;
+    const offset = stack.id === I.BOOK ? Math.floor(books * compatible.length / (MAX_BOOKSHELVES + 1)) : 0;
     const ench = compatible[(i + offset) % compatible.length];
     const max = ENCHANTMENTS[ench].maxLevel;
     const level = Math.max(1, Math.min(max, 1 + Math.floor(power / 6)));
@@ -166,6 +169,11 @@ export function sharpnessBonus(stack) {
 export function efficiencyMultiplier(stack) {
   const level = enchLevel(stack, 'efficiency');
   return level > 0 ? level * level + 1 : 1;
+}
+
+export function depthStriderMultiplier(level) {
+  const efficiency = Math.min(1, Math.max(0, (Number.isFinite(level) ? level : 0) / 3));
+  return 0.6 + 0.4 * efficiency;
 }
 
 // Return true hvis durability skal bruges. Unbreaking III giver 75% chance
@@ -252,8 +260,10 @@ function mergeEnchants(target, sacrifice) {
     const level = Math.floor(rawLevel);
     if (!def || level <= 0) continue;
     if (target.id !== I.ENCHANTED_BOOK && !canEnchant(target.id, id)) continue;
-    if (GENERAL_PROTECTION_ENCHANTMENTS.includes(id)) {
-      for (const existing of GENERAL_PROTECTION_ENCHANTMENTS) {
+    const exclusiveGroup = GENERAL_PROTECTION_ENCHANTMENTS.includes(id) ? GENERAL_PROTECTION_ENCHANTMENTS :
+      (BOOTS_EXCLUSIVE_ENCHANTMENTS.includes(id) ? BOOTS_EXCLUSIVE_ENCHANTMENTS : null);
+    if (exclusiveGroup) {
+      for (const existing of exclusiveGroup) {
         if (existing !== id) delete ench[existing];
       }
     }

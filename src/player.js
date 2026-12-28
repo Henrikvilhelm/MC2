@@ -7,7 +7,7 @@ import {
   EFFECT_DEFS, createEffect, speedMultiplier, serializeEffects, deserializeEffects,
 } from './effects.js';
 import { stackToSave, stackFromSave } from './save.js';
-import { xpForLevel, xpProgress, reduceIncomingDamage, rollDurability, armorStats, enchLevel } from './enchanting.js';
+import { xpForLevel, xpProgress, reduceIncomingDamage, rollDurability, armorStats, enchLevel, depthStriderMultiplier } from './enchanting.js';
 import { getItemDef } from './items.js';
 import { iceSlipperiness, slideMomentum } from './ice.js';
 
@@ -205,7 +205,8 @@ export class Player {
     else if (input.sneak) speed = 1.6;
     else if (sprint) speed = 7.0;
     else speed = 4.6;
-    if ((this.inWater || this.inLava) && !this.flying) speed *= 0.6;
+    if (!this.flying && this.inWater) speed *= depthStriderMultiplier(enchLevel(this.armor.boots, 'depthStrider'));
+    else if (!this.flying && this.inLava) speed *= 0.6;
     if (this.blocking) speed = Math.min(speed, 1.6);
     const effectX = Math.floor(this.pos[0]), effectZ = Math.floor(this.pos[2]);
     const belowBlock = this.world.getBlock(effectX, Math.floor(this.pos[1] - 0.2), effectZ);
