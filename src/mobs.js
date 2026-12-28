@@ -12,13 +12,15 @@ import {
   equipZombie, weaponFromSave, mobAttackDamage, mobWeaponOptions, damageMobWeapon,
 } from './mob_equipment.js';
 
-export function mobDropCount(drop, rng = Math.random) {
+export function mobDropCount(drop, rng = Math.random, looting = 0) {
   if (!drop) return 0;
+  let count = drop.count || 1;
   if (drop.min != null) {
     const max = drop.max ?? drop.min;
-    return drop.min + Math.floor(rng() * (max - drop.min + 1));
+    count = drop.min + Math.floor(rng() * (max - drop.min + 1));
   }
-  return drop.count || 1;
+  const level = Math.max(0, Math.floor(Number.isFinite(looting) ? looting : 0));
+  return count + (level > 0 ? Math.floor(rng() * (level + 1)) : 0);
 }
 
 // Model: liste af kasser. off = centrum ift. mob-origin (fødder), size = mål i blokke.

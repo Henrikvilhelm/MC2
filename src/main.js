@@ -2206,6 +2206,7 @@ class Game {
     mob.boatId = null;
     const firstDragonKill = mob.type === 'dragon' && !this.dragonDefeated;
     const playerKill = mob.lastPlayerHitTime != null && this.elapsed - mob.lastPlayerHitTime <= 5;
+    const looting = playerKill && this.inventory ? enchLevel(this.inventory.selectedItem(), 'looting') : 0;
     // Ender-dragen: stor eksplosion og registrering af nederlag
     if (mob.type === 'dragon') {
       this.dragonDefeated = true;
@@ -2221,7 +2222,7 @@ class Game {
     this.sfx.breakBlock('leaves');
     if (this.sfx.mobSound) this.sfx.mobSound('death', mob.type);
     if (this.player.mode === 'survival' && mob.def.drop) {
-      const count = mobDropCount(mob.def.drop);
+      const count = mobDropCount(mob.def.drop, Math.random, looting);
       if (count > 0) {
         this.inventory.addItem(mob.def.drop.id, count);
         this.sfx.pickup();
@@ -2231,15 +2232,16 @@ class Game {
     }
     if (this.player.mode === 'survival') {
       for (const drop of [mob.def.drop2, mob.def.drop3]) {
-        if (!drop || (drop.chance != null && Math.random() >= drop.chance)) continue;
-        const count = mobDropCount(drop);
+        const chance = drop && drop.chance != null ? Math.min(1, drop.chance + looting * 0.01) : null;
+        if (!drop || (chance != null && Math.random() >= chance)) continue;
+        const count = mobDropCount(drop, Math.random);
         if (count <= 0) continue;
         this.inventory.addItem(drop.id, count);
         this.ui.toastMsg('+ ' + getItemDef(drop.id).name);
       }
     }
     if (this.player.mode === 'survival' && playerKill) {
-      const equipment = rollMobEquipmentDrop(mob, rng);
+      const equipment = rollMobEquipmentDrop(mob, rng, looting);
       if (equipment) {
         this.inventory.addItem(equipment.id, 1, false, equipment.dur, equipment);
         this.ui.refreshHotbar();
@@ -2248,7 +2250,7 @@ class Game {
     }
     // Sjældent zombie-drop gør carrot/potato-farms mulige i en frisk survival-verden.
     if (this.player.mode === 'survival' && mob.type === 'zombie') {
-      const cropDrop = zombieCropDrop();
+      const cropDrop = zombieCropDrop(Math.random, looting);
       if (cropDrop) {
         this.inventory.addItem(cropDrop, 1);
         this.ui.toastMsg('+ ' + getItemDef(cropDrop).name);
@@ -2256,7 +2258,8 @@ class Game {
     }
     // Lille slime dropper slimeball
     if (this.player.mode === 'survival' && mob.type === 'slime' && mob.scale <= 0.4) {
-      this.inventory.addItem(I.SLIMEBALL, 1);
+      const count = mobDropCount({ count: 1 }, Math.random, looting);
+      this.inventory.addItem(I.SLIMEBALL, count);
       this.ui.toastMsg('+ Slimeball');
     }
     if (this.player.mode === 'survival' && playerKill && !mob.isBaby && mob.type !== 'bat') {

@@ -74,8 +74,10 @@ export function damageMobWeapon(mob, amount = 1) {
   return 0;
 }
 
-export function rollMobEquipmentDrop(mob, rng = Math.random) {
-  if (!mob || !mob.weapon || unitRng(rng) >= MOB_EQUIPMENT_DROP_CHANCE) return null;
+export function rollMobEquipmentDrop(mob, rng = Math.random, looting = 0) {
+  const level = Math.max(0, Math.floor(Number.isFinite(looting) ? looting : 0));
+  const chance = Math.min(1, MOB_EQUIPMENT_DROP_CHANCE + level * 0.01);
+  if (!mob || !mob.weapon || unitRng(rng) >= chance) return null;
   return { id: mob.weapon.id, count: 1, dur: randomWeaponDurability(mob.weapon.id, rng) };
 }
 

@@ -30,6 +30,7 @@ export function xpProgress(total) {
 export const ENCHANTMENTS = {
   sharpness: { name: 'Skarphed', maxLevel: 5, anvilCost: 1 },
   knockback: { name: 'Knockback', maxLevel: 2, anvilCost: 2 },
+  looting: { name: 'Looting', maxLevel: 3, anvilCost: 2 },
   efficiency: { name: 'Effektivitet', maxLevel: 5, anvilCost: 1 },
   unbreaking: { name: 'Ubrydelighed', maxLevel: 3, anvilCost: 2 },
   protection: { name: 'Beskyttelse', maxLevel: 4, anvilCost: 1 },
@@ -110,7 +111,7 @@ export function canEnchant(itemId, enchId) {
   if (itemId === I.ENCHANTED_BOOK) return false;
   const kind = def.tool && def.tool.kind;
   if (enchId === 'sharpness') return kind === 'sword' || kind === 'axe';
-  if (enchId === 'knockback') return kind === 'sword';
+  if (enchId === 'knockback' || enchId === 'looting') return kind === 'sword';
   if (enchId === 'efficiency') return ['pickaxe', 'axe', 'shovel'].includes(kind);
   if (enchId === 'unbreaking') return !!def.armor || toolMaxDur(itemId) > 0;
   if (['protection', 'blastProtection', 'fireProtection', 'projectileProtection'].includes(enchId)) return !!def.armor;

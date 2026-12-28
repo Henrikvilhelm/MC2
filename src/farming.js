@@ -124,8 +124,9 @@ export function cropDrops(id, rng = Math.random) {
 
 // Zombies er den overlevelsesvenlige kilde til de første carrots/potatoes,
 // indtil village-generering findes. 2,5 % samlet chance, fordelt på tre drops.
-export function zombieCropDrop(rng = Math.random) {
-  if (rng() >= 0.025) return null;
+export function zombieCropDrop(rng = Math.random, looting = 0) {
+  const level = Math.max(0, Math.floor(Number.isFinite(looting) ? looting : 0));
+  if (rng() >= Math.min(1, 0.025 + level * 0.01)) return null;
   const drops = [I.CARROT, I.POTATO, I.BAKED_POTATO];
   return drops[Math.min(drops.length - 1, Math.floor(rng() * drops.length))];
 }

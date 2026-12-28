@@ -2135,7 +2135,7 @@ export function runTests(game) {
     assert(high[2].ench === 'efficiency' && high[2].level === 5 && high[1].level === 3, 'bookshelves skal give højere niveauer');
     const bookEnchants = Array.from({ length: 16 }, (_, books) =>
       getEnchantOffers({ id: I.BOOK, count: 1 }, books).map(offer => offer.ench)).flat();
-    for (const id of ['protection', 'blastProtection', 'fireProtection', 'projectileProtection', 'featherFalling', 'depthStrider', 'aquaAffinity', 'infinity', 'knockback'])
+    for (const id of ['protection', 'blastProtection', 'fireProtection', 'projectileProtection', 'featherFalling', 'depthStrider', 'aquaAffinity', 'infinity', 'knockback', 'looting'])
       assert(bookEnchants.includes(id), 'almindelige bøger skal kunne give ' + id + ' i survival');
     assert(getEnchantOffers(withEnchantment(pick, 'efficiency', 2), 15).length === 0,
       'allerede fortryllede items må ikke overskrives i bordet');
@@ -3466,7 +3466,7 @@ export function runTests(game) {
     assert(quote.valid && quote.result.ench.frostWalker === 2 && quote.result.ench.featherFalling === 4 && quote.cost === 8,
       'Frost Walker-bog skal virke i ambolten og kunne kombineres med Feather Falling');
     const seq = values => { let i = 0; return () => values[Math.min(i++, values.length - 1)]; };
-    const loot = rollFishingLoot(seq([0.99, 0.99, 0.65]));
+    const loot = rollFishingLoot(seq([0.99, 0.99, 0.7]));
     assert(loot.id === I.ENCHANTED_BOOK && loot.ench.frostWalker === 2, 'fishing skal kunne give Frost Walker II');
     assert(frostWalkerRadius(1) === 3 && frostWalkerRadius(2) === 4 &&
       frostWalkerRadius(14) === 16 && frostWalkerRadius(15) === 16 && frostWalkerRadius(0) === 0,
@@ -3620,7 +3620,7 @@ export function runTests(game) {
     assert(compatibleEnchantments(I.LEATHER_BOOTS).includes('depthStrider'),
       'Depth Strider skal kunne tilbydes ved enchanting-bordet');
     const seq = values => { let i = 0; return () => values[Math.min(i++, values.length - 1)]; };
-    const loot = rollFishingLoot(seq([0.99, 0.99, 0.55]));
+    const loot = rollFishingLoot(seq([0.99, 0.99, 0.6]));
     assert(loot.id === I.ENCHANTED_BOOK && loot.ench.depthStrider === 2, 'fishing skal også kunne give Depth Strider');
     const replaced = anvilQuote(
       { id: I.LEATHER_BOOTS, count: 1, dur: 65, ench: { frostWalker: 2 } },
@@ -3973,6 +3973,70 @@ export function runTests(game) {
       approx(two.y, one.y, 1e-6, 'Knockback II skal have samme vertikale ratio som I');
       assert(base.health === one.health && base.health === two.health, 'Knockback må ikke ændre angrebsskade');
     } finally { for (const k of keys) game[k] = saved[k]; }
+  });
+
+  test('Looting: registry, fishing, anvil og drop-hjælpere', () => {
+    assert(ENCHANTMENTS.looting.maxLevel === 3 && !ENCHANTMENTS.looting.treasure &&
+      ENCHANTMENTS.looting.anvilCost === 2 && canEnchant(I.WOOD_SWORD, 'looting') &&
+      !canEnchant(I.WOOD_AXE, 'looting') && !canEnchant(I.WOOD_PICKAXE, 'looting'),
+    'Looting skal være bord-enchantment niveau III kun til sværd');
+    assert(compatibleEnchantments(I.WOOD_SWORD).includes('looting'), 'Looting skal kunne tilbydes ved bordet');
+    const seq = values => { let i = 0; return () => values[Math.min(i++, values.length - 1)]; };
+    const loot = rollFishingLoot(seq([0.99, 0.99, 0.4]));
+    assert(loot.id === I.ENCHANTED_BOOK && loot.ench.looting === 2, 'fishing skal kunne give Looting');
+    const quote = anvilQuote(
+      { id: I.WOOD_SWORD, count: 1, dur: 60 },
+      { id: I.ENCHANTED_BOOK, count: 1, ench: { looting: 3 } });
+    assert(quote.valid && quote.result.ench.looting === 3 && quote.cost === 6,
+      'Looting-bog skal kunne bruges i ambolten');
+    const wrongItem = anvilQuote(
+      { id: I.WOOD_AXE, count: 1, dur: 60 },
+      { id: I.ENCHANTED_BOOK, count: 1, ench: { looting: 3 } });
+    assert(!wrongItem.valid, 'Looting må ikke påføres en økse i survival');
+    let calls = 0;
+    const rng = () => { calls++; return 0.99; };
+    assert(mobDropCount({ count: 2 }, rng, 0) === 2 && calls === 0, 'niveau 0 må ikke ændre gamle fixed-drop-rolls');
+    assert(mobDropCount({ count: 2 }, () => 0.99, 3) === 5 && mobDropCount({ count: 2 }, () => 0, 3) === 2,
+      'Looting III skal give ekstra 0–3 common drops');
+    assert(mobDropCount({ min: 1, max: 2 }, seq([0, 0.99]), 2) === 3,
+      'base-random og Looting-random skal kunne kombineres');
+    const armed = { weapon: { id: I.WOOD_AXE, count: 1, dur: 1 } };
+    assert(!rollMobEquipmentDrop(armed, seq([0.1, 0.5]), 0), 'equipment-roll over basis-chance skal fejle uden Looting');
+    assert(rollMobEquipmentDrop(armed, seq([0.1, 0.5]), 3)?.id === I.WOOD_AXE,
+      'Looting III skal give +3 procentpoint equipment-chance');
+    assert(!zombieCropDrop(seq([0.05, 0.5]), 0), 'crop-roll over basis-chance skal fejle uden Looting');
+    assert(zombieCropDrop(seq([0.05, 0.5]), 3) === I.POTATO, 'Looting III skal give +3 procentpoint crop-chance');
+  });
+
+  test('Looting: onMobDeath bruger current main hand og player-kill', () => {
+    const keys = ['world', 'player', 'inventory', 'mobs', 'ui', 'sfx', 'renderer', 'xpOrbs', 'elapsed', 'spawnXpOrbs'];
+    const saved = {}; for (const k of keys) saved[k] = game[k];
+    const random = Math.random;
+    try {
+      Math.random = () => 0.99;
+      const w = flatMobWorld(8350), p = new Player(w), inv = new Inventory('survival');
+      p.mode = 'survival'; game.world = w; game.player = p; game.inventory = inv; game.mobs = { mobs: [] };
+      game.renderer = null; game.xpOrbs = []; game.elapsed = 10; game.spawnXpOrbs = () => {};
+      game.ui = { refreshHotbar() {}, toastMsg() {} };
+      game.sfx = { breakBlock() {}, mobSound() {}, pickup() {} };
+      const dropId = MOB_TYPES.pig.drop.id;
+      const kill = looting => {
+        inv.hotbar[0] = looting ? withEnchantment({ id: I.WOOD_SWORD, count: 1, dur: 60 }, 'looting', looting) :
+          { id: I.WOOD_SWORD, count: 1, dur: 60 };
+        const mob = new Mob('pig', 5.5, 40.5, 5.5); mob.lastPlayerHitTime = 10;
+        game.onMobDeath(mob, () => 0);
+      };
+      kill(0);
+      assert(inv.countItem(dropId) === 2, 'death uden Looting skal bevare basis-droppet');
+      kill(3);
+      assert(inv.countItem(dropId) === 7, 'current main hand med Looting III skal give fem drops ved 0.99');
+      const environmental = new Mob('pig', 5.5, 40.5, 5.5);
+      game.onMobDeath(environmental, () => { throw new Error('miljø-død må ikke bruge equipment-rng'); });
+      assert(inv.countItem(dropId) === 9, 'miljø-død må ikke arve Looting fra current main hand');
+    } finally {
+      Math.random = random;
+      for (const k of keys) game[k] = saved[k];
+    }
   });
 
   test('Ice physics: slipperiness og delt momentum-funktion', () => {
