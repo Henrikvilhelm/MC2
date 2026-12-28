@@ -50,7 +50,7 @@ import {
 import {
   xpProgress, getEnchantOffers, countBookshelves, sharpnessBonus, efficiencyMultiplier,
   rollDurability, mobExperience, oreExperience, anvilQuote, cloneStack, withEnchantment,
-  ENCHANTMENTS, enchLevel, applyMending, canEnchant,
+  ENCHANTMENTS, enchLevel, applyMending, canEnchant, armorStats,
 } from './enchanting.js';
 
 function parseSeed(str) {
@@ -1445,7 +1445,9 @@ class Game {
       const fireImmune = cause === 'fireball' && this.player.hasEffect('fire_resistance');
       this.player.lastDamageBlocked = false;
       if (!fireImmune) this.player.damage(Math.max(1, Math.round(18 * (1 - pd / (R * 1.6)))), 'eksplosion', [x, y, z]);
-      const k = (1 - pd / (R * 1.6)) * (this.player.lastDamageBlocked ? 0.25 : 1);
+      const protection = armorStats(this.player.armor);
+      const resistance = (1 - protection.knockbackResistance) * (1 - protection.explosionKnockbackResistance);
+      const k = (1 - pd / (R * 1.6)) * (this.player.lastDamageBlocked ? 0.25 : 1) * resistance;
       this.player.vel[0] += (this.player.pos[0] - x) * k * 1.5;
       this.player.vel[2] += (this.player.pos[2] - z) * k * 1.5;
       this.player.vel[1] = Math.max(this.player.vel[1], 6 * k);
@@ -3716,7 +3718,7 @@ class Game {
         Math.floor(this.player.pos[0]), Math.floor(this.player.pos[1] - 0.2), Math.floor(this.player.pos[2]));
       if (!this.ridingBoat && !this.ridingMinecart && groundId === B.MAGMA_BLOCK && this.player.onGround && this.player.mode === 'survival' && !this.player.hasEffect('fire_resistance')) {
         this.magmaTimer += dt;
-        if (this.magmaTimer > 0.5) { this.magmaTimer = 0; this.player.damage(1, 'magma'); }
+        if (this.magmaTimer > 0.5) { this.magmaTimer = 0; this.player.damage(1, 'magma_block'); }
       } else this.magmaTimer = 0;
 
       if (this.mobs) { this.mobs.update(dt, this); this.tickEndCrystals(dt); }

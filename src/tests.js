@@ -45,7 +45,7 @@ import {
   xpForLevel, xpProgress, getEnchantOffers, countBookshelves, sharpnessBonus,
   efficiencyMultiplier, rollDurability, armorStats, armorDamageMultiplier, reduceIncomingDamage, anvilQuote,
   withEnchantment, enchLevel, mobExperience, oreExperience, canEnchant, MAX_ANVIL_COST,
-  applyMending, compatibleEnchantments, ENCHANTMENTS,
+  applyMending, compatibleEnchantments, ENCHANTMENTS, PROTECTION_EPF, protectionMultiplierForCause,
 } from './enchanting.js';
 import {
   XP_ORB_ATTRACT_RADIUS, XP_ORB_LIFETIME, splitXpValues, createXpOrb, mergeXpOrbs,
@@ -2130,8 +2130,10 @@ export function runTests(game) {
     const low = getEnchantOffers(pick, 0), high = getEnchantOffers(pick, 15);
     assert(low.length === 3 && low.every((o, i) => o.costLevels === i + 1 && o.lapis === i + 1), '1/2/3 level og lapis');
     assert(high[2].ench === 'efficiency' && high[2].level === 5 && high[1].level === 3, 'bookshelves skal give højere niveauer');
-    assert(getEnchantOffers({ id: I.BOOK, count: 1 }, 15)[2].ench === 'protection',
-      'almindelige bøger skal kunne give Protection i survival');
+    const bookEnchants = Array.from({ length: 16 }, (_, books) =>
+      getEnchantOffers({ id: I.BOOK, count: 1 }, books).map(offer => offer.ench)).flat();
+    for (const id of ['protection', 'blastProtection', 'fireProtection', 'projectileProtection', 'featherFalling'])
+      assert(bookEnchants.includes(id), 'almindelige bøger skal kunne give ' + id + ' i survival');
     assert(getEnchantOffers(withEnchantment(pick, 'efficiency', 2), 15).length === 0,
       'allerede fortryllede items må ikke overskrives i bordet');
     const w = flatMobWorld(8001); w.setBlockRaw(5, 40, 5, B.ENCHANTING_TABLE);
@@ -2169,6 +2171,81 @@ export function runTests(game) {
     assert(stats.points === 7 && stats.protection === 16, 'full leather + Protection IV på alle dele');
     approx(reduceIncomingDamage(10, armor), 3.312, 1e-9, 'vanilla armor toughness + protection-formel');
     assert(mobExperience('zombie') === 5 && mobExperience('dragon') === 500, 'mob-XP rewards');
+  });
+
+  test('Protection-enchantments: EPF, skadesårsager og cap 20', () => {
+    assert(PROTECTION_EPF.protection === 1 && PROTECTION_EPF.blastProtection === 2 &&
+      PROTECTION_EPF.fireProtection === 2 && PROTECTION_EPF.projectileProtection === 2 &&
+      PROTECTION_EPF.featherFalling === 3, 'vanilla EPF-vægte');
+    const enchanted = (id, ench, level = 4) => withEnchantment({ id, count: 1 }, ench, level);
+    for (const id of ['protection', 'blastProtection', 'fireProtection', 'projectileProtection']) {
+      assert(ENCHANTMENTS[id].maxLevel === 4 && canEnchant(I.LEATHER_CHESTPLATE, id), id + ' skal virke på rustning');
+      assert(!canEnchant(I.WOOD_PICKAXE, id), id + ' må ikke virke på værktøj');
+    }
+    assert(canEnchant(I.LEATHER_BOOTS, 'featherFalling') && !canEnchant(I.LEATHER_CHESTPLATE, 'featherFalling'),
+      'Feather Falling skal kun kunne påføres støvler');
+    const forced = withEnchantment(enchanted(I.LEATHER_CHESTPLATE, 'protection'), 'blastProtection', 4);
+    let stats = armorStats({ chestplate: forced });
+    assert(stats.protection === 4 && stats.specialProtectionEpf.blastProtection === 8,
+      'tvungne kombinationer skal stacke som commands');
+    approx(protectionMultiplierForCause(stats, 'eksplosion'), 0.52, 1e-12, 'Protection IV + Blast IV giver EPF 12');
+    approx(protectionMultiplierForCause(stats, 'test'), 0.84, 1e-12, 'Blast må ikke reducere almindelig skade');
+    approx(protectionMultiplierForCause(stats, 'arrow'), 0.84, 1e-12, 'Blast må ikke reducere projektiler');
+    stats = armorStats({
+      helmet: enchanted(I.LEATHER_HELMET, 'protection'),
+      chestplate: enchanted(I.LEATHER_CHESTPLATE, 'blastProtection'),
+      leggings: enchanted(I.LEATHER_LEGGINGS, 'blastProtection'),
+    });
+    approx(protectionMultiplierForCause(stats, 'eksplosion'), 0.2, 1e-12, 'EPF 20 skal give 80% reduktion');
+    approx(protectionMultiplierForCause(stats, 'test'), 0.84, 1e-12, 'cap for explosion må ikke ændre generel EPF');
+    stats = armorStats({ chestplate: enchanted(I.LEATHER_CHESTPLATE, 'fireProtection') });
+    approx(protectionMultiplierForCause(stats, 'lava'), 0.68, 1e-12, 'Fire IV mod lava');
+    approx(protectionMultiplierForCause(stats, 'magma_block'), 0.68, 1e-12, 'Fire IV mod magma-blok');
+    approx(protectionMultiplierForCause(stats, 'arrow'), 1, 1e-12, 'Fire IV må ikke reducere pile');
+    stats = armorStats({ chestplate: enchanted(I.LEATHER_CHESTPLATE, 'projectileProtection') });
+    approx(protectionMultiplierForCause(stats, 'arrow'), 0.68, 1e-12, 'Projectile IV mod pil');
+    approx(protectionMultiplierForCause(stats, 'fireball'), 0.68, 1e-12, 'direkte fireball er projektil-skade');
+    approx(protectionMultiplierForCause(stats, 'lava'), 1, 1e-12, 'Projectile IV må ikke reducere lava');
+    const blaze = withEnchantment(enchanted(I.LEATHER_CHESTPLATE, 'projectileProtection'), 'fireProtection', 4);
+    stats = armorStats({ chestplate: blaze });
+    approx(protectionMultiplierForCause(stats, 'small_fireball'), 0.36, 1e-12, 'blaze fireball har både projectile- og fire-tags');
+    approx(protectionMultiplierForCause(stats, 'fireball'), 0.68, 1e-12, 'ghast-kontakt skal ikke bruge Fire EPF');
+    stats = armorStats({ boots: enchanted(I.LEATHER_BOOTS, 'featherFalling') });
+    approx(protectionMultiplierForCause(stats, 'fald'), 0.52, 1e-12, 'Feather Falling IV giver EPF 12');
+    approx(protectionMultiplierForCause(stats, 'test'), 1, 1e-12, 'Feather Falling må kun reducere fald');
+    stats = armorStats({
+      helmet: enchanted(I.LEATHER_HELMET, 'protection'),
+      chestplate: enchanted(I.LEATHER_CHESTPLATE, 'protection'),
+      leggings: enchanted(I.LEATHER_LEGGINGS, 'protection'),
+      boots: enchanted(I.LEATHER_BOOTS, 'featherFalling'),
+    });
+    approx(protectionMultiplierForCause(stats, 'fald'), 0.2, 1e-12, 'Feather Falling og Protection skal dele cap 20');
+    const restored = stackFromSave(JSON.parse(JSON.stringify(stackToSave(blaze))));
+    assert(restored.ench.projectileProtection === 4 && restored.ench.fireProtection === 4,
+      'nye enchantments skal overleve stack-save');
+  });
+
+  test('Protection-enchantments: anvil-konflikter og Feather Falling-kombination', () => {
+    const replaced = anvilQuote(
+      { id: I.LEATHER_CHESTPLATE, count: 1, dur: 80, ench: { protection: 4 } },
+      { id: I.ENCHANTED_BOOK, count: 1, ench: { blastProtection: 2 } });
+    assert(replaced.valid && replaced.result.ench.blastProtection === 2 &&
+      replaced.result.ench.protection === undefined && replaced.cost === 8,
+      'ambolt skal erstatte den konflikterende Protection med offerets Blast Protection');
+    const upgraded = anvilQuote(
+      { id: I.LEATHER_CHESTPLATE, count: 1, dur: 80, ench: { blastProtection: 2 } },
+      { id: I.ENCHANTED_BOOK, count: 1, ench: { blastProtection: 2 } });
+    assert(upgraded.valid && upgraded.result.ench.blastProtection === 3 && upgraded.cost === 12,
+      'samme specialiserede enchantment skal stadig kunne opgraderes');
+    const feather = anvilQuote(
+      { id: I.LEATHER_BOOTS, count: 1, dur: 65, ench: { protection: 4 } },
+      { id: I.ENCHANTED_BOOK, count: 1, ench: { featherFalling: 4 } });
+    assert(feather.valid && feather.result.ench.protection === 4 && feather.result.ench.featherFalling === 4,
+      'Feather Falling skal kunne kombineres med Protection');
+    const wrongSlot = anvilQuote(
+      { id: I.LEATHER_CHESTPLATE, count: 1, dur: 80 },
+      { id: I.ENCHANTED_BOOK, count: 1, ench: { featherFalling: 4 } });
+    assert(!wrongSlot.valid, 'Feather Falling må ikke påføres en chestplate');
   });
 
   test('Survival: gunpowder, vanilla TNT og fem rustningstyper', () => {
@@ -2365,6 +2442,57 @@ export function runTests(game) {
     one.armor = { helmet: { id: I.NETHERITE_HELMET, count: 1 } };
     one.knockback(1, 0, 10);
     approx(one.vel[0], 9, 1e-6, 'én netherite-del skal reducere knockback med 10%');
+  });
+
+  test('Protection-enchantments: Player.damage og explosion knockback', () => {
+    const p = new Player(flatMobWorld(8006));
+    p.mode = 'survival'; p.health = 20;
+    p.armor = { chestplate: { id: I.LEATHER_CHESTPLATE, count: 1, dur: 80, ench: { blastProtection: 4 } } };
+    approx(p.damage(10, 'eksplosion'), 6.6368, 1e-9, 'Player.damage skal bruge Blast EPF mod eksplosion');
+    p.hurtCooldown = 0; p.health = 20;
+    approx(p.damage(10, 'test'), 9.76, 1e-9, 'Blast EPF må ikke bruges mod almindelig skade');
+    p.hurtCooldown = 0; p.health = 20;
+    p.armor = { chestplate: { id: I.LEATHER_CHESTPLATE, count: 1, dur: 80, ench: { fireProtection: 4 } } };
+    approx(p.damage(2, 'lava'), 1.2512, 1e-9, 'Player.damage skal bruge Fire EPF mod lava');
+
+    const keys = ['world', 'player', 'mobs', 'boats', 'renderer', 'sfx'];
+    const saved = {}; for (const k of keys) saved[k] = game[k];
+    try {
+      const w = flatMobWorld(8007);
+      game.world = w; game.mobs = { mobs: [] }; game.boats = []; game.renderer = null;
+      game.sfx = { explosion() {} };
+      const makePlayer = () => {
+        const player = new Player(w);
+        player.mode = 'survival'; player.health = 20; player.teleport(5.5, 40, 5.5);
+        return player;
+      };
+      const distance = Math.hypot(0.5, 0.9, 1.5);
+      const base = 1 - distance / 3.2;
+      const bare = makePlayer(); game.player = bare;
+      game.explode(5, 40, 4, 2);
+      approx(bare.vel[0], 0.5 * base * 1.5, 1e-6, 'bar spiller skal have fuld explosion knockback');
+      approx(bare.vel[1], 6 * base, 1e-6, 'bar spiller skal have fuld vertikal knockback');
+      const blast = makePlayer(); game.player = blast;
+      blast.armor = { chestplate: { id: I.LEATHER_CHESTPLATE, count: 1, dur: 80, ench: { blastProtection: 4 } } };
+      game.explode(5, 40, 4, 2);
+      approx(blast.vel[0], 0.5 * base * 1.5 * 0.4, 1e-6, 'Blast IV skal reducere explosion knockback med 60%');
+      approx(blast.vel[1], 6 * base * 0.4, 1e-6, 'Blast-reduktion skal også gælde vertikalt');
+      const netherite = makePlayer(); game.player = netherite;
+      netherite.armor = { chestplate: { id: I.NETHERITE_CHESTPLATE, count: 1, dur: 592 } };
+      game.explode(5, 40, 4, 2);
+      approx(netherite.vel[0], 0.5 * base * 1.5 * 0.9, 1e-6, 'netherite resistance skal også gælde explosioner');
+      const capped = makePlayer(); game.player = capped;
+      capped.armor = {
+        helmet: { id: I.LEATHER_HELMET, count: 1, dur: 55, ench: { blastProtection: 4 } },
+        chestplate: { id: I.LEATHER_CHESTPLATE, count: 1, dur: 80, ench: { blastProtection: 4 } },
+      };
+      game.explode(5, 40, 4, 2);
+      approx(capped.vel[0], 0, 1e-12, 'to Blast IV-dele skal cappe explosion resistance til 100%');
+      approx(capped.vel[1], 0, 1e-12, 'capped resistance skal fjerne vertikal knockback');
+      assert(capped.health < 20, 'knockback-immunitet må ikke fjerne explosionsskade');
+    } finally {
+      for (const k of keys) game[k] = saved[k];
+    }
   });
 
   test('Enchanting: stack-serialisering og kreative faner', () => {

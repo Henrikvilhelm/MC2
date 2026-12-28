@@ -32,8 +32,38 @@ export const ENCHANTMENTS = {
   efficiency: { name: 'Effektivitet', maxLevel: 5, anvilCost: 1 },
   unbreaking: { name: 'Ubrydelighed', maxLevel: 3, anvilCost: 2 },
   protection: { name: 'Beskyttelse', maxLevel: 4, anvilCost: 1 },
+  blastProtection: { name: 'Eksplosionsbeskyttelse', maxLevel: 4, anvilCost: 4 },
+  fireProtection: { name: 'Brandbeskyttelse', maxLevel: 4, anvilCost: 2 },
+  projectileProtection: { name: 'Projektilbeskyttelse', maxLevel: 4, anvilCost: 2 },
+  featherFalling: { name: 'Fjerfald', maxLevel: 4, anvilCost: 2 },
   silkTouch: { name: 'Silk Touch', maxLevel: 1, anvilCost: 4, treasure: true },
   mending: { name: 'Mending', maxLevel: 1, anvilCost: 4, treasure: true },
+};
+
+export const PROTECTION_EPF = {
+  protection: 1,
+  blastProtection: 2,
+  fireProtection: 2,
+  projectileProtection: 2,
+  featherFalling: 3,
+};
+
+export const GENERAL_PROTECTION_ENCHANTMENTS = [
+  'protection', 'blastProtection', 'fireProtection', 'projectileProtection',
+];
+
+export const PROTECTION_CAUSES = {
+  eksplosion: ['blastProtection'],
+  explosion: ['blastProtection'],
+  arrow: ['projectileProtection'],
+  fireball: ['projectileProtection'],
+  small_fireball: ['projectileProtection', 'fireProtection'],
+  lava: ['fireProtection'],
+  magma_block: ['fireProtection'],
+  fire: ['fireProtection'],
+  campfire: ['fireProtection'],
+  fald: ['featherFalling'],
+  fall: ['featherFalling'],
 };
 
 export function cloneStack(stack) {
@@ -73,7 +103,8 @@ export function canEnchant(itemId, enchId) {
   if (enchId === 'sharpness') return kind === 'sword' || kind === 'axe';
   if (enchId === 'efficiency') return ['pickaxe', 'axe', 'shovel'].includes(kind);
   if (enchId === 'unbreaking') return !!def.armor || toolMaxDur(itemId) > 0;
-  if (enchId === 'protection') return !!def.armor;
+  if (['protection', 'blastProtection', 'fireProtection', 'projectileProtection'].includes(enchId)) return !!def.armor;
+  if (enchId === 'featherFalling') return def.armor && def.armor.slot === 'boots';
   if (enchId === 'silkTouch') return ['pickaxe', 'axe', 'shovel', 'hoe', 'shears'].includes(kind);
   if (enchId === 'mending') return toolMaxDur(itemId) > 0;
   return false;
@@ -146,6 +177,10 @@ export function rollDurability(stack, random = Math.random) {
 
 export function armorStats(armor) {
   let points = 0, protection = 0, toughness = 0, knockbackResistance = 0;
+  const specialProtectionEpf = {
+    blastProtection: 0, fireProtection: 0, projectileProtection: 0, featherFalling: 0,
+  };
+  let blastProtectionLevels = 0;
   for (const stack of Object.values(armor || {})) {
     if (!stack) continue;
     const def = getItemDef(stack.id);
@@ -155,9 +190,16 @@ export function armorStats(armor) {
       knockbackResistance += def.armor.knockbackResistance || 0;
     }
     protection += enchLevel(stack, 'protection');
+    for (const id of Object.keys(specialProtectionEpf)) {
+      const level = enchLevel(stack, id);
+      specialProtectionEpf[id] += level * PROTECTION_EPF[id];
+      if (id === 'blastProtection') blastProtectionLevels += level;
+    }
   }
   return {
-    points, protection, toughness, knockbackResistance: Math.min(1, knockbackResistance),
+    points, protection, toughness, specialProtectionEpf,
+    knockbackResistance: Math.min(1, knockbackResistance),
+    explosionKnockbackResistance: Math.min(1, blastProtectionLevels * 0.15),
     armorMultiplier: 1 - Math.min(0.8, points * 0.04),
     protectionMultiplier: 1 - Math.min(0.8, protection * 0.04),
   };
@@ -171,9 +213,17 @@ export function armorDamageMultiplier(amount, stats) {
   return 1 - defense / 25;
 }
 
-export function reduceIncomingDamage(amount, armor) {
+export function protectionMultiplierForCause(stats, cause = '') {
+  let epf = stats.protection || 0;
+  for (const id of PROTECTION_CAUSES[cause] || []) {
+    epf += (stats.specialProtectionEpf && stats.specialProtectionEpf[id]) || 0;
+  }
+  return 1 - Math.min(20, Math.max(0, epf)) / 25;
+}
+
+export function reduceIncomingDamage(amount, armor, cause = '') {
   const stats = armorStats(armor);
-  return amount * armorDamageMultiplier(amount, stats) * stats.protectionMultiplier;
+  return amount * armorDamageMultiplier(amount, stats) * protectionMultiplierForCause(stats, cause);
 }
 
 export function mobExperience(type) {
@@ -201,6 +251,11 @@ function mergeEnchants(target, sacrifice) {
     const level = Math.floor(rawLevel);
     if (!def || level <= 0) continue;
     if (target.id !== I.ENCHANTED_BOOK && !canEnchant(target.id, id)) continue;
+    if (GENERAL_PROTECTION_ENCHANTMENTS.includes(id)) {
+      for (const existing of GENERAL_PROTECTION_ENCHANTMENTS) {
+        if (existing !== id) delete ench[existing];
+      }
+    }
     const old = ench[id] || 0;
     const merged = old === level ? Math.min(def.maxLevel, old + 1) : Math.max(old, level);
     if (merged !== old) {

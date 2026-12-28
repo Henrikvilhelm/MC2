@@ -374,7 +374,7 @@ export class Player {
     let finalAmount = amount;
     const bypassArmor = ['void', 'sult', 'starve', 'poison'].includes(cause);
     if (!bypassArmor && amount > 0) {
-      finalAmount = reduceIncomingDamage(amount, this.armor);
+      finalAmount = reduceIncomingDamage(amount, this.armor, cause);
       // Armor slides kun når skaden rammer; Unbreaking kan springe tab over.
       for (const slot of Object.keys(this.armor)) {
         const stack = this.armor[slot];
