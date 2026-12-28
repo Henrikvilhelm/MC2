@@ -926,6 +926,20 @@ const PAINTERS = {
   lapis_ore: (p) => { PAINTERS.stone(p); oreBlobs(p, C(38, 78, 190), 7); oreBlobs(p, C(70, 120, 240), 3); },
   lapis_block: noiseTile([38, 72, 170], [[50, 90, 205], [28, 54, 135], [75, 120, 230]], 0.08, 32),
   iron_block: noiseTile([190, 190, 190], [[215, 215, 215], [160, 160, 165], [235, 235, 235]], 0.05, 20),
+  copper_ore: (p) => {
+    PAINTERS.stone(p); oreBlobs(p, C(190, 105, 66), 6); oreBlobs(p, C(230, 145, 95), 3);
+  },
+  deepslate_copper_ore: (p) => {
+    PAINTERS.deepslate(p); oreBlobs(p, C(190, 105, 66), 6); oreBlobs(p, C(230, 145, 95), 3);
+  },
+  copper_block: noiseTile([184, 104, 66], [[205, 125, 82], [155, 82, 52], [225, 145, 96]], 0.06, 34),
+  exposed_copper: (p) => {
+    PAINTERS.copper_block(p); p.speckle(null, 20, [C(77, 145, 125), C(96, 155, 132)]);
+  },
+  weathered_copper: (p) => {
+    p.fill(C(91, 145, 120)); p.vary(0.07); p.speckle(null, 24, [C(145, 100, 68), C(70, 125, 105), C(120, 165, 140)]);
+  },
+  oxidized_copper: noiseTile([70, 145, 135], [[85, 165, 150], [55, 120, 115], [110, 180, 160]], 0.07, 36),
   emerald_ore: (p) => { PAINTERS.stone(p); oreBlobs(p, C(40, 190, 90), 6); oreBlobs(p, C(90, 240, 140), 3); },
   emerald_block: noiseTile([38, 168, 82], [[50, 195, 105], [28, 135, 62], [75, 215, 125]], 0.07, 30),
   nether_wart: (p) => {

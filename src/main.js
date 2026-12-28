@@ -25,6 +25,7 @@ import {
   isFarmlandBlock, isHydratedFarmland, cropSoilMatches, farmlandMoisture,
   tickFarmlandMoisture, farmlandTrampleChance, sugarCaneBaseY, sugarCaneHeight, sugarCaneHasWater,
 } from './farming.js';
+import { isCopperBlock, waxCopperBlock, scrapeCopperBlock, tickCopperOxidation } from './copper.js';
 import {
   tickBrewing, isBrewingIngredient, isBrewingFuel, isBrewingBottle,
   BREW_TIME, BREWING_SLOTS,
@@ -121,6 +122,7 @@ class Game {
     this.lavaTimer = 0;
     this.magmaTimer = 0;
     this.farmingTimer = 0;
+    this.copperTimer = 0;
     this.sky = { sunDir: [0, 1, 0], day: 1, timeOfDay: 0.3, fogNear: 60, fogFar: 120 };
 
     try {
@@ -250,6 +252,7 @@ class Game {
     this.lavaTimer = 0;
     this.magmaTimer = 0;
     this.farmingTimer = 0;
+    this.copperTimer = 0;
   }
 
   pregenerate() {
@@ -1217,6 +1220,21 @@ class Game {
     return true;
   }
 
+  tryCopperInteraction(hit, held, heldDef) {
+    if (!hit || !held || !heldDef || this.targetMob) return false;
+    const id = this.world.getBlock(hit.x, hit.y, hit.z);
+    const waxing = heldDef.id === I.HONEYCOMB;
+    const result = waxing ? waxCopperBlock(id) : heldDef.tool?.kind === 'axe' ? scrapeCopperBlock(id) : null;
+    if (!result || !this.world.setBlock(hit.x, hit.y, hit.z, result)) return false;
+    if (waxing) this.inventory.consumeSelected();
+    else if (this.player.mode === 'survival') this.slideDur(held);
+    this.sfx.click();
+    this.player.swing = 1;
+    this.ui.refreshHotbar();
+    this.ui.toastMsg(waxing ? 'Kobberet er vokset' : 'Kobberet er skrabet');
+    return true;
+  }
+
   onRightClick() {
     const hit = this.target;
     const held = this.inventory ? this.inventory.selectedItem() : null;
@@ -1279,6 +1297,7 @@ class Game {
     if (!this.targetMob && heldDef && heldDef.armor && this.equipArmor(held)) return;
     // Landbrug har prioritet over almindelig blokplacering.
     if (hit && !this.targetMob && held && heldDef) {
+      if (this.tryCopperInteraction(hit, held, heldDef)) return;
       if (heldDef.tool && heldDef.tool.kind === 'hoe' && this.tillSoil(hit, held)) return;
       if (heldDef.crop && this.plantCrop(hit, heldDef)) return;
     }
@@ -2564,6 +2583,24 @@ class Game {
     return this.tryTrampleFarmland(entity, fallHeight);
   }
 
+  tickCopper(dt, rng = Math.random) {
+    if (!this.world || !this.player) return;
+    this.copperTimer = (this.copperTimer || 0) + dt;
+    if (this.copperTimer < 1) return;
+    const step = Math.min(5, this.copperTimer);
+    this.copperTimer = 0;
+    const px = this.player.pos[0], pz = this.player.pos[2];
+    for (const [key] of [...this.world.copper]) {
+      const [x, y, z] = key.split(',').map(Number);
+      if (Math.abs(x - px) > 64 || Math.abs(z - pz) > 64) continue;
+      if (!isCopperBlock(this.world.getBlock(x, y, z))) {
+        this.world.copper.delete(key);
+        continue;
+      }
+      tickCopperOxidation(this.world, x, y, z, rng, step);
+    }
+  }
+
   tickFarming(dt) {
     if (!this.world || !this.player) return;
     this.farmingTimer = (this.farmingTimer || 0) + dt;
@@ -2950,6 +2987,7 @@ class Game {
     if (this.world && this.player) this.tickBrews(dt);
     if (this.world && this.player) this.tickHoppers(dt);
     if (this.world && this.player) this.tickFarming(dt);
+    if (this.world && this.player) this.tickCopper(dt);
     if (this.world && this.player) this.updateProjectiles(dt);
     if (this.world && this.player) this.tickFishing();
     if (this.player) this.tickWeather(dt);

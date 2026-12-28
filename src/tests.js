@@ -23,6 +23,10 @@ import {
   farmlandMoisture, farmlandBlockForMoisture, tickFarmlandMoisture, farmlandTrampleChance, isHydratedFarmland,
   sugarCaneBaseY, sugarCaneHeight, sugarCaneHasWater,
 } from './farming.js';
+import {
+  COPPER_STAGES, WAXED_COPPER_STAGES, COPPER_OXIDATION_CHANCE,
+  copperInfo, waxCopperBlock, scrapeCopperBlock, tickCopperOxidation,
+} from './copper.js';
 import { saveGame, loadGame, weatherFromSave, stackToSave, stackFromSave } from './save.js';
 import {
   BREW_TIME, BREWING_SLOTS, brewedPotion, brewingRecipeKey, createBrewingState, tickBrewing,
@@ -2029,7 +2033,7 @@ export function runTests(game) {
 
   test('Enchanting: registry, opskrifter, tilbud og 15-bookshelf-cap', () => {
     assert(B.ENCHANTING_TABLE === 235 && B.IRON_BLOCK === 239 && I.LAPIS_LAZULI === 270 && I.LEATHER_BOOTS === 275, 'nye ID-er');
-    assert(RECIPES.length === 130, '104 gamle + 26 nye opskrifter: ' + RECIPES.length);
+    assert(RECIPES.length === 137, '104 gamle + 33 nye opskrifter: ' + RECIPES.length);
     for (const id of [B.ENCHANTING_TABLE, B.ANVIL, B.LAPIS_ORE, B.LAPIS_BLOCK, B.IRON_BLOCK])
       assert(BLOCKS[id] && tileIndex[BLOCKS[id].tiles.top] !== undefined, 'mangler tekstur: ' + id);
     const P = id => ({ id, count: 1 });
@@ -2671,13 +2675,14 @@ export function runTests(game) {
     const P = id => ({ id, count: 1 }), G = P(B.GLASS);
     const recipe = [G, G, G, G, P(I.EYE_OF_ENDER), G, G, P(I.GHAST_TEAR), G];
     assert(matchRecipe(recipe, 3)?.result === B.END_CRYSTAL, 'end-crystal-opskrift');
-    assert(RECIPES.length === 130, 'structure-opskriftstæller');
+    assert(RECIPES.length === 137, 'structure-opskriftstæller');
     // Gamle saves gemmer unlocked som indekser. Den nye opskrift skal derfor
     // ligge sidst, så v4/v5-saves ikke pludselig låser andre opskrifter op.
     assert(RECIPES[76]?.result === B.DIORITE && RECIPES[77]?.result === B.ANDESITE &&
       RECIPES[102]?.result === I.MAGMA_CREAM && RECIPES[103]?.result === B.END_CRYSTAL &&
       RECIPES[115]?.result === I.DIAMOND_BOOTS && RECIPES[125]?.result === I.PUMPKIN_PIE && RECIPES[126]?.result === B.GLOWSTONE &&
-      RECIPES[127]?.result === I.FISHING_ROD && RECIPES[128]?.result === B.EMERALD_BLOCK && RECIPES[129]?.result === I.EMERALD,
+      RECIPES[127]?.result === I.FISHING_ROD && RECIPES[128]?.result === B.EMERALD_BLOCK && RECIPES[129]?.result === I.EMERALD &&
+      RECIPES[136]?.result === B.WAXED_OXIDIZED_COPPER,
       'nye opskrifter må ikke forskubbe gamle unlocked-indekser');
   });
 
@@ -2757,6 +2762,145 @@ export function runTests(game) {
       assert(JSON.stringify(full.serialize()) === beforeFull, 'rollback skal genskabe hele inventaret efter delvis tilføjelse');
       assert(fullMob.tradeIndex === 1 && game.player.xpTotal === 4, 'rollback skal bevare tilbud og XP');
       assert(messages[messages.length - 1] === 'Inventory fuld — handelen er annulleret', 'rollback-besked');
+    } finally {
+      for (const k of keys) game[k] = saved[k];
+    }
+  });
+
+  test('Copper: registry, opskrifter, smelting og naturlig generering', () => {
+    assert(B.COPPER_ORE === 357 && B.DEEPSLATE_COPPER_ORE === 358 && B.COPPER_BLOCK === 359 &&
+      B.WAXED_OXIDIZED_COPPER === 366 && I.RAW_COPPER === 367 && I.COPPER_INGOT === 368, 'copper-ID-er');
+    assert(COPPER_STAGES.length === 4 && WAXED_COPPER_STAGES.length === 4, 'fire oxidationstrin med voks-varianter');
+    for (let stage = 0; stage < 4; stage++) {
+      for (const id of [COPPER_STAGES[stage], WAXED_COPPER_STAGES[stage]]) {
+        assert(BLOCKS[id] && BLOCKS[id].toolRequired === 'pickaxe' && BLOCKS[id].toolTier === 'stone',
+          'kobberblok skal kræve stone pickaxe: ' + id);
+        assert(tileIndex[BLOCKS[id].tiles.top] !== undefined && CREATIVE_BLOCKS.includes(id),
+          'mangler kobber-tekstur/creative: ' + id);
+        assert(copperInfo(id).stage === stage, 'forkert oxidationstrin: ' + id);
+      }
+    }
+    for (const id of [B.COPPER_ORE, B.DEEPSLATE_COPPER_ORE]) {
+      assert(BLOCKS[id].drop === I.RAW_COPPER && BLOCKS[id].dropMin === 2 && BLOCKS[id].dropMax === 5,
+        'kobbermalm skal droppe 2–5 raw copper: ' + id);
+      assert(BLOCKS[id].toolTier === 'stone' && tileIndex[BLOCKS[id].tiles.top] !== undefined,
+        'mangler kobbermalm-registry/tekstur: ' + id);
+      assert(SMELTING[id].result === I.COPPER_INGOT, 'kobbermalm skal kunne smeltes: ' + id);
+    }
+    assert(BLOCKS[B.COPPER_ORE].hardness === 3 && BLOCKS[B.DEEPSLATE_COPPER_ORE].hardness === 4.5,
+      'kobbermalmens hardness');
+    assert(getItemDef(I.RAW_COPPER).icon === 'raw_metal' && getItemDef(I.COPPER_INGOT).icon === 'ingot',
+      'copper-itemikoner');
+    assert(SMELTING[I.RAW_COPPER].result === I.COPPER_INGOT, 'raw copper skal smeltes til ingot');
+    const P = id => ({ id, count: 1 });
+    const packed = matchRecipe(Array.from({ length: 9 }, () => P(I.COPPER_INGOT)), 3);
+    assert(packed === RECIPES[130] && packed.result === B.COPPER_BLOCK, 'ni kobberbarrer skal pakkes til blok');
+    for (const [index, id] of [[131, B.COPPER_BLOCK], [132, B.WAXED_COPPER_BLOCK]]) {
+      const recipe = matchRecipe([P(id)], 1);
+      assert(recipe === RECIPES[index] && recipe.result === I.COPPER_INGOT && recipe.count === 9,
+        'uoxideret kobberblok skal pakkes op: ' + id);
+    }
+    for (let stage = 1; stage < 4; stage++) {
+      assert(!matchRecipe([P(COPPER_STAGES[stage])], 1), 'oxideret kobber må ikke pakkes til ingots');
+      assert(!matchRecipe([P(WAXED_COPPER_STAGES[stage])], 1), 'vokset oxideret kobber må ikke pakkes til ingots');
+    }
+    for (let stage = 0; stage < 4; stage++) {
+      const recipe = matchRecipe([P(COPPER_STAGES[stage]), P(I.HONEYCOMB)], 2);
+      assert(recipe?.result === WAXED_COPPER_STAGES[stage], 'honeycomb-opskrift skal vokse matching trin: ' + stage);
+    }
+    const w = new World(42);
+    for (let cx = -2; cx <= 2; cx++) for (let cz = -2; cz <= 2; cz++) w.ensureChunk(cx, cz);
+    let copper = 0, deepslate = 0;
+    for (const chunk of w.chunks.values()) for (const id of chunk.blocks) {
+      if (id === B.COPPER_ORE) copper++;
+      else if (id === B.DEEPSLATE_COPPER_ORE) deepslate++;
+    }
+    assert(copper > 0 && deepslate > 0, 'begge kobbermalm-varianter skal genereres: ' + { copper, deepslate });
+  });
+
+  test('Copper: oxidation, voks, scraping og save-registry', () => {
+    for (let stage = 0; stage < 4; stage++) {
+      const id = COPPER_STAGES[stage], waxed = WAXED_COPPER_STAGES[stage];
+      assert(waxCopperBlock(id) === waxed && waxCopperBlock(waxed) === null, 'voksning skal bevare trin: ' + stage);
+      assert(scrapeCopperBlock(waxed) === id, 'første scraping skal fjerne voks: ' + stage);
+      assert(scrapeCopperBlock(id) === (stage > 0 ? COPPER_STAGES[stage - 1] : null),
+        'anden scraping skal fjerne ét oxidationstrin: ' + stage);
+    }
+    const w = flatMobWorld(2030);
+    w.setBlock(5, 40, 5, B.COPPER_BLOCK);
+    for (let stage = 1; stage < 4; stage++) {
+      assert(tickCopperOxidation(w, 5, 40, 5, () => 0), 'kobber skal kunne oxidere til trin ' + stage);
+      assert(w.getBlock(5, 40, 5) === COPPER_STAGES[stage], 'forkert oxidationstilstand: ' + stage);
+    }
+    assert(!tickCopperOxidation(w, 5, 40, 5, () => 0), 'fuldt oxideret kobber kan ikke oxidere videre');
+    assert(w.copper.get('5,40,5') === B.OXIDIZED_COPPER, 'oxidation skal opdatere world-registry');
+    w.setBlock(6, 40, 5, B.WAXED_COPPER_BLOCK);
+    assert(!tickCopperOxidation(w, 6, 40, 5, () => 0) && w.getBlock(6, 40, 5) === B.WAXED_COPPER_BLOCK,
+      'voks skal stoppe oxidation');
+    w.setBlock(7, 40, 5, B.COPPER_BLOCK);
+    w.setBlockRaw(7, 41, 5, B.WATER);
+    assert(tickCopperOxidation(w, 7, 40, 5, () => 0) && w.getBlock(7, 40, 5) === B.EXPOSED_COPPER,
+      'vand må ikke ændre oxidationsreglen');
+    w.setBlock(8, 40, 5, B.COPPER_BLOCK);
+    w.setBlockRaw(8, 41, 5, B.STONE);
+    assert(tickCopperOxidation(w, 8, 40, 5, () => 0) && w.getBlock(8, 40, 5) === B.EXPOSED_COPPER,
+      'overdækning må ikke stoppe oxidation');
+    w.setBlock(9, 40, 5, B.COPPER_BLOCK);
+    assert(!tickCopperOxidation(w, 9, 40, 5, () => COPPER_OXIDATION_CHANCE), 'rng over tærsklen må ikke oxidere');
+    assert(tickCopperOxidation(w, 9, 40, 5, () => COPPER_OXIDATION_CHANCE / 2), 'rng under tærsklen skal oxidere');
+    w.setBlock(10, 40, 5, B.WAXED_EXPOSED_COPPER);
+    const restored = new World(w.seed);
+    restored.tileIndex = tileIndex;
+    restored.loadEdits(JSON.parse(JSON.stringify(w.serializeEdits())));
+    restored.ensureChunk(0, 0);
+    assert(restored.getBlock(10, 40, 5) === B.WAXED_EXPOSED_COPPER &&
+      restored.copper.get('10,40,5') === B.WAXED_EXPOSED_COPPER, 'kobber-state og registry skal overleve save');
+  });
+
+  test('Copper: højreklik og timer bruger korrekt forbrug og durability', () => {
+    const keys = ['world', 'player', 'inventory', 'ui', 'sfx', 'renderer', 'target', 'targetMob', 'keys', 'copperTimer', 'farmingTimer'];
+    const saved = {}; for (const k of keys) saved[k] = game[k];
+    try {
+      const w = flatMobWorld(2031);
+      game.world = w;
+      game.player = new Player(w); game.player.mode = 'survival';
+      game.inventory = new Inventory('survival');
+      game.ui = { toastMsg() {}, refreshHotbar() {} };
+      game.sfx = { click() {} };
+      game.renderer = null; game.targetMob = null; game.keys = {}; game.copperTimer = 0; game.farmingTimer = 0;
+      w.setBlock(5, 40, 5, B.COPPER_BLOCK);
+      const hit = { x: 5, y: 40, z: 5, nx: 0, ny: 1, nz: 0, id: B.COPPER_BLOCK };
+      const honeycomb = { id: I.HONEYCOMB, count: 2 };
+      game.inventory.hotbar[0] = honeycomb;
+      game.target = hit;
+      game.onRightClick();
+      assert(w.getBlock(5, 40, 5) === B.WAXED_COPPER_BLOCK && honeycomb.count === 1,
+        'højreklik med honeycomb skal vokse og forbruge ét item');
+      assert(!game.tryCopperInteraction(hit, honeycomb, getItemDef(I.HONEYCOMB)) && honeycomb.count === 1,
+        'allerede vokset kobber skal ikke forbruge mere honeycomb');
+      const axe = { id: I.STONE_AXE, count: 1, dur: toolMaxDur(I.STONE_AXE) };
+      const maxDur = axe.dur;
+      game.inventory.hotbar[0] = axe;
+      hit.id = B.WAXED_COPPER_BLOCK;
+      game.onRightClick();
+      assert(w.getBlock(5, 40, 5) === B.COPPER_BLOCK && axe.dur === maxDur - 1,
+        'økse skal først fjerne voks og bruge durability');
+      w.setBlock(5, 40, 5, B.EXPOSED_COPPER);
+      hit.id = B.EXPOSED_COPPER;
+      game.onRightClick();
+      assert(w.getBlock(5, 40, 5) === B.COPPER_BLOCK && axe.dur === maxDur - 2,
+        'næste økse-klik skal skrabe ét oxidationstrin');
+      assert(!game.tryCopperInteraction(hit, axe, getItemDef(I.STONE_AXE)) && axe.dur === maxDur - 2,
+        'uoxideret uvokset kobber skal ikke bruge mere durability');
+      w.setBlock(6, 40, 5, B.COPPER_BLOCK);
+      w.setBlock(7, 40, 5, B.WAXED_COPPER_BLOCK);
+      game.tickFarming(0.5); game.tickCopper(0.5, () => 0);
+      game.tickFarming(0.5); game.tickCopper(0.5, () => 0);
+      assert(w.getBlock(6, 40, 5) === B.EXPOSED_COPPER && w.getBlock(7, 40, 5) === B.WAXED_COPPER_BLOCK,
+        'game-timeren skal oxidere uvokset men ikke vokset kobber');
+      w.setBlock(6, 40, 5, 0);
+      game.tickCopper(1, () => 0.99);
+      assert(!w.copper.has('6,40,5'), 'fjernet kobber skal slettes fra registry');
     } finally {
       for (const k of keys) game[k] = saved[k];
     }

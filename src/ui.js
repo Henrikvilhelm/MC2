@@ -34,7 +34,7 @@ const HUNGER_PX = [
 // Splash-tekster til hovedmenuen (som Minecrafts gule roterede tekst)
 const SPLASHES = [
   'Nu med TNT!', '100% procedurel!', 'Ingen build-step!', 'WebGL2 power!',
-  'Også med redstone!', 'Free look!', '115 tests bestået!', 'Nu med Vibrant Visuals!', 'Nu med landbrug!', 'Nu med brygning!', 'Nu med pistons!', 'Nu med strongholds!',
+  'Også med redstone!', 'Free look!', '118 tests bestået!', 'Nu med Vibrant Visuals!', 'Nu med landbrug!', 'Nu med brygning!', 'Nu med pistons!', 'Nu med strongholds!',
   'Nu med enchanting!', 'Ambolten virker!', 'Blokken er større!', 'Husk at spise!', 'Nether venter!', 'Crafting since 2025!',
   'Armen er 3D!', 'Lavet fra bunden!', 'Ingen eksterne assets!',
 ];
@@ -53,7 +53,10 @@ const CREATIVE_TABS = [
   },
   {
     name: 'Malm & decoration', icon: B.CRAFTING_TABLE, ids: [
-      B.COAL_ORE, B.IRON_ORE, B.GOLD_ORE, B.DIAMOND_ORE, B.EMERALD_ORE, B.EMERALD_BLOCK, B.LEAVES, B.CRAFTING_TABLE, B.FURNACE,
+      B.COAL_ORE, B.IRON_ORE, B.GOLD_ORE, B.DIAMOND_ORE, B.EMERALD_ORE, B.EMERALD_BLOCK,
+      B.COPPER_ORE, B.DEEPSLATE_COPPER_ORE, B.COPPER_BLOCK, B.EXPOSED_COPPER, B.WEATHERED_COPPER, B.OXIDIZED_COPPER,
+      B.WAXED_COPPER_BLOCK, B.WAXED_EXPOSED_COPPER, B.WAXED_WEATHERED_COPPER, B.WAXED_OXIDIZED_COPPER,
+      B.LEAVES, B.CRAFTING_TABLE, B.FURNACE,
       B.DOOR_CLOSED, B.TORCH, B.CHEST, B.LADDER, B.FENCE, B.TRAPDOOR_CLOSED, B.BED,
       B.QUARTZ_ORE, B.SEA_LANTERN, B.BOOKSHELF, B.NOTE_BLOCK, B.BEE_NEST,
     ],
@@ -83,7 +86,8 @@ const CREATIVE_TABS = [
   },
   {
     name: 'Diverse', icon: I.DIAMOND, ids: [
-      I.STICK, I.COAL, I.GUNPOWDER, I.IRON_INGOT, I.GOLD_INGOT, I.DIAMOND, I.EMERALD, I.FLINT, I.MAGMA_CREAM,
+      I.STICK, I.COAL, I.GUNPOWDER, I.IRON_INGOT, I.GOLD_INGOT, I.RAW_COPPER, I.COPPER_INGOT,
+      I.DIAMOND, I.EMERALD, I.FLINT, I.MAGMA_CREAM,
       I.STRING, I.FEATHER, I.LEATHER, I.SNOWBALL, I.BONE, I.SLIMEBALL,
       I.QUARTZ, I.CLAY_BALL, I.BRICK, I.NETHER_BRICK, I.HONEYCOMB,
       I.PRISMARINE_SHARD, I.PRISMARINE_CRYSTAL, I.PAPER, I.BOOK,

@@ -7,6 +7,7 @@ import { BLOCKS, B, isRedstoneComponent } from './blocks.js';
 import { recomputeRedstone, tickRedstone, cleanupPistonBlock } from './redstone.js';
 import { createFurnaceState, serializeFurnace, deserializeFurnace } from './furnace.js';
 import { isCropBlock, isFarmlandBlock } from './farming.js';
+import { isCopperBlock } from './copper.js';
 import { createBrewingState, brewingRecipeKey } from './brewing.js';
 import { stackToSave, stackFromSave } from './save.js';
 
@@ -49,6 +50,7 @@ export class World {
     this.crops = new Map();            // "x,y,z" -> crop-blok-id (vækststadie)
     this.sugarCane = new Map();
     this.farmland = new Map();         // "x,y,z" -> farmland med fugtighed 0–7
+    this.copper = new Map();
     this.endCrystals = new Map();      // "x,y,z" -> END_CRYSTAL (genopbygges fra chunks)
   }
 
@@ -82,6 +84,7 @@ export class World {
           if (isCropBlock(id)) this.crops.set(farmingKey, id);
           if (id === B.SUGAR_CANE) this.sugarCane.set(farmingKey, id);
           if (isFarmlandBlock(id)) this.farmland.set(farmingKey, id);
+          if (isCopperBlock(id)) this.copper.set(farmingKey, id);
           if (id === B.FURNACE || id === B.FURNACE_LIT) {
             const fk = World.posKey(cx * CHUNK + x, y, cz * CHUNK + z);
             if (!this.furnaces.has(fk)) this.furnaces.set(fk, createFurnaceState());
@@ -338,6 +341,10 @@ export class World {
       if (isFarmlandBlock(newId)) this.farmland.set(k, newId);
       else this.farmland.delete(k);
     }
+    if (isCopperBlock(oldId) || isCopperBlock(newId)) {
+      if (isCopperBlock(newId)) this.copper.set(k, newId);
+      else this.copper.delete(k);
+    }
   }
 
   nearRedstone(wx, wy, wz) {
@@ -479,8 +486,8 @@ export class World {
     for (const [key, chunk] of this.chunks) {
       const dx = chunk.cx - pcx, dz = chunk.cz - pcz;
       if (Math.max(Math.abs(dx), Math.abs(dz)) > unloadDist) {
-        // Crop/farmland-registre genopbygges fra blocks + edits ved næste ensureChunk.
-        for (const registry of [this.crops, this.sugarCane, this.farmland, this.endCrystals]) {
+        // Crop/farmland/kobber-registre genopbygges fra blocks + edits ved næste ensureChunk.
+        for (const registry of [this.crops, this.sugarCane, this.farmland, this.copper, this.endCrystals]) {
           for (const pos of registry.keys()) {
             const parts = pos.split(',');
             if (Math.floor(Number(parts[0]) / CHUNK) === chunk.cx &&

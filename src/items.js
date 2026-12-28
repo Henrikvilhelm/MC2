@@ -42,6 +42,7 @@ export const I = {
   POTION_POISON_ENHANCED: 333, POTION_REGENERATION_ENHANCED: 334,
   FISHING_ROD: 335, RAW_COD: 336, COOKED_COD: 337, RAW_SALMON: 338, COOKED_SALMON: 339,
   TROPICAL_FISH: 340, PUFFERFISH: 341, INK_SAC: 342, SADDLE: 343, NAME_TAG: 344, EMERALD: 345,
+  RAW_COPPER: 367, COPPER_INGOT: 368,
 };
 
 export const TIERS = {
@@ -62,6 +63,8 @@ def(I.COAL, 'Kul', { icon: 'coal' });
 def(I.GUNPOWDER, 'Krudt', { icon: 'gunpowder' });
 def(I.IRON_INGOT, 'Jernbarre', { icon: 'ingot', color: '#d8d8d8' });
 def(I.GOLD_INGOT, 'Guldbarre', { icon: 'ingot', color: '#f5d040' });
+def(I.RAW_COPPER, 'Rå kobber', { icon: 'raw_metal', color: '#d87a4a' });
+def(I.COPPER_INGOT, 'Kobberbarre', { icon: 'ingot', color: '#d87a4a' });
 def(I.DIAMOND, 'Diamant', { icon: 'diamond' });
 def(I.EMERALD, 'Smaragd', { icon: 'emerald' });
 def(I.FLINT, 'Flint', { icon: 'flint' });
@@ -265,7 +268,7 @@ export function isPlaceableBlock(id) {
 
 // Alle items til kreativ-paletten
 export const CREATIVE_ITEMS = [
-  I.STICK, I.COAL, I.GUNPOWDER, I.IRON_INGOT, I.GOLD_INGOT, I.DIAMOND, I.EMERALD, I.FLINT,
+  I.STICK, I.COAL, I.GUNPOWDER, I.IRON_INGOT, I.GOLD_INGOT, I.RAW_COPPER, I.COPPER_INGOT, I.DIAMOND, I.EMERALD, I.FLINT,
   I.FLINT_STEEL, I.ENDER_PEARL, I.EYE_OF_ENDER, I.REDSTONE_DUST, I.GLOWSTONE_DUST,
   I.WOOD_PICKAXE, I.STONE_PICKAXE, I.IRON_PICKAXE, I.DIAMOND_PICKAXE,
   I.WOOD_AXE, I.STONE_AXE, I.IRON_AXE, I.DIAMOND_AXE,
@@ -354,6 +357,12 @@ export function drawItemIcon(canvas, itemDef) {
     case 'coal':
       R(5, 5, 6, 6, '#1c1c1c'); R(4, 7, 8, 3, '#1c1c1c'); R(6, 4, 3, 2, '#3a3a3a'); R(7, 6, 2, 2, '#4a4a4a');
       break;
+    case 'raw_metal': {
+      const col = d.color || '#d87a4a';
+      R(4, 5, 7, 7, col); R(3, 7, 9, 4, col); R(6, 3, 4, 3, shade(col, 20));
+      R(5, 6, 2, 2, shade(col, 35)); R(9, 9, 2, 2, shade(col, -30)); R(4, 11, 6, 2, shade(col, -20));
+      break;
+    }
     case 'ingot':
       R(3, 6, 10, 5, d.color || '#ccc'); R(4, 5, 8, 1, '#ffffff55'); R(3, 10, 10, 1, '#00000055');
       R(5, 7, 2, 2, '#ffffff66');

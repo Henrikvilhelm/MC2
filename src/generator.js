@@ -145,7 +145,12 @@ export class Generator {
         const wx = chunk.cx * CHUNK + lx, wz = chunk.cz * CHUNK + lz;
         if (this.heightAt(wx, wz) < 40) return;
       }
-      if (chunk.get(lx, y, lz) === B.STONE) chunk.set(lx, y, lz, id);
+      const current = chunk.get(lx, y, lz);
+      const copper = id === B.COPPER_ORE;
+      const replaces = current === B.STONE || (copper &&
+        [B.ANDESITE, B.DIORITE, B.GRANITE, B.TUFF, B.DEEPSLATE].includes(current));
+      if (!replaces) return;
+      chunk.set(lx, y, lz, copper && current === B.DEEPSLATE ? B.DEEPSLATE_COPPER_ORE : id);
     };
     const vein = (id, count, minY, maxY, size) => {
       for (let i = 0; i < count; i++) {
@@ -175,6 +180,7 @@ export class Generator {
     vein(B.TUFF, 8, 20, 52, 8);
     vein(B.CALCITE, 5, 28, 54, 6);
     vein(B.CLAY, 5, 20, 32, 5);
+    vein(B.COPPER_ORE, 16, 1, 60, 12);
   }
 
   decorationForBiome(biome) {

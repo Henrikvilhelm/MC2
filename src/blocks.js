@@ -52,6 +52,10 @@ export const B = {
   EMERALD_ORE: 250, EMERALD_BLOCK: 251,
   FARMLAND_MOISTURE_1: 351, FARMLAND_MOISTURE_2: 352, FARMLAND_MOISTURE_3: 353,
   FARMLAND_MOISTURE_4: 354, FARMLAND_MOISTURE_5: 355, FARMLAND_MOISTURE_6: 356,
+  COPPER_ORE: 357, DEEPSLATE_COPPER_ORE: 358, COPPER_BLOCK: 359,
+  EXPOSED_COPPER: 360, WEATHERED_COPPER: 361, OXIDIZED_COPPER: 362,
+  WAXED_COPPER_BLOCK: 363, WAXED_EXPOSED_COPPER: 364,
+  WAXED_WEATHERED_COPPER: 365, WAXED_OXIDIZED_COPPER: 366,
 };
 
 // solid: kollision · opaque: culler nabo-flader & blokerer lys · liquid: væske-pass
@@ -409,6 +413,28 @@ def(B.EMERALD_ORE, 'Smaragdmalm', {
 def(B.EMERALD_BLOCK, 'Smaragdblok', {
   tiles: { top: 'emerald_block' }, hardness: 5, toolKind: 'pickaxe', toolRequired: 'pickaxe',
 });
+def(B.COPPER_ORE, 'Kobbermalm', {
+  tiles: { top: 'copper_ore' }, hardness: 3, toolKind: 'pickaxe', toolRequired: 'pickaxe', toolTier: 'stone',
+  drop: 367, dropMin: 2, dropMax: 5,
+});
+def(B.DEEPSLATE_COPPER_ORE, 'Dyb skifer-kobbermalm', {
+  tiles: { top: 'deepslate_copper_ore' }, hardness: 4.5, toolKind: 'pickaxe', toolRequired: 'pickaxe', toolTier: 'stone',
+  drop: 367, dropMin: 2, dropMax: 5,
+});
+for (const [id, name, tile] of [
+  [B.COPPER_BLOCK, 'Kobberblok', 'copper_block'],
+  [B.EXPOSED_COPPER, 'Eksponeret kobber', 'exposed_copper'],
+  [B.WEATHERED_COPPER, 'Forvitret kobber', 'weathered_copper'],
+  [B.OXIDIZED_COPPER, 'Oxideret kobber', 'oxidized_copper'],
+  [B.WAXED_COPPER_BLOCK, 'Vokset kobberblok', 'copper_block'],
+  [B.WAXED_EXPOSED_COPPER, 'Vokset eksponeret kobber', 'exposed_copper'],
+  [B.WAXED_WEATHERED_COPPER, 'Vokset forvitret kobber', 'weathered_copper'],
+  [B.WAXED_OXIDIZED_COPPER, 'Vokset oxideret kobber', 'oxidized_copper'],
+]) {
+  def(id, name, {
+    tiles: { top: tile }, hardness: 3, toolKind: 'pickaxe', toolRequired: 'pickaxe', toolTier: 'stone',
+  });
+}
 
 // ---- Brygning og ingredienser (ID 231-234) ----
 def(B.BREWING_STAND, 'Bryggestand', {
@@ -510,7 +536,10 @@ export const MAX_BLOCK_ID = BLOCKS.length - 1;
 export const CREATIVE_BLOCKS = [
   B.GRASS, B.DIRT, B.STONE, B.COBBLE, B.SAND, B.SANDSTONE, B.GRAVEL, B.LOG, B.PLANKS,
   B.LEAVES, B.GLASS, B.BRICKS, B.SNOW, B.SNOW_GRASS, B.CACTUS, B.GLOWSTONE,
-  B.COAL_ORE, B.IRON_ORE, B.GOLD_ORE, B.DIAMOND_ORE, B.EMERALD_ORE, B.EMERALD_BLOCK, B.REDSTONE_ORE, B.BEDROCK,
+  B.COAL_ORE, B.IRON_ORE, B.GOLD_ORE, B.DIAMOND_ORE, B.EMERALD_ORE, B.EMERALD_BLOCK,
+  B.COPPER_ORE, B.DEEPSLATE_COPPER_ORE, B.COPPER_BLOCK, B.EXPOSED_COPPER, B.WEATHERED_COPPER, B.OXIDIZED_COPPER,
+  B.WAXED_COPPER_BLOCK, B.WAXED_EXPOSED_COPPER, B.WAXED_WEATHERED_COPPER, B.WAXED_OXIDIZED_COPPER,
+  B.REDSTONE_ORE, B.BEDROCK,
   B.CRAFTING_TABLE, B.TORCH, B.REDSTONE_TORCH_ON, B.LEVER_OFF, B.BUTTON,
   B.REDSTONE_LAMP, B.REDSTONE_BLOCK, B.OBSIDIAN, B.NETHERRACK, B.SOUL_SAND,
   B.LAVA, B.WATER, B.END_STONE, B.DRAGON_EGG, B.FURNACE, B.DOOR_CLOSED, B.TNT,

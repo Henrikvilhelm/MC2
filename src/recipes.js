@@ -162,12 +162,22 @@ shaped(['DD', 'DD'], { D: I.GLOWSTONE_DUST }, B.GLOWSTONE);
 shaped(['..S', '.SL', 'S.L'], { S: I.STICK, L: I.STRING }, I.FISHING_ROD);
 shaped(['EEE', 'EEE', 'EEE'], { E: I.EMERALD }, B.EMERALD_BLOCK);
 shapeless([B.EMERALD_BLOCK], I.EMERALD, 9);
+shaped(['CCC', 'CCC', 'CCC'], { C: I.COPPER_INGOT }, B.COPPER_BLOCK);
+shapeless([B.COPPER_BLOCK], I.COPPER_INGOT, 9);
+shapeless([B.WAXED_COPPER_BLOCK], I.COPPER_INGOT, 9);
+shapeless([B.COPPER_BLOCK, I.HONEYCOMB], B.WAXED_COPPER_BLOCK);
+shapeless([B.EXPOSED_COPPER, I.HONEYCOMB], B.WAXED_EXPOSED_COPPER);
+shapeless([B.WEATHERED_COPPER, I.HONEYCOMB], B.WAXED_WEATHERED_COPPER);
+shapeless([B.OXIDIZED_COPPER, I.HONEYCOMB], B.WAXED_OXIDIZED_COPPER);
 
 // ---- Smelting (ovn) ----
 // SMELTING[inputId] = { result, count } · FUELS[id] = brændetid i sekunder
 export const SMELTING = {
   [B.IRON_ORE]: { result: I.IRON_INGOT, count: 1 },
   [B.GOLD_ORE]: { result: I.GOLD_INGOT, count: 1 },
+  [B.COPPER_ORE]: { result: I.COPPER_INGOT, count: 1 },
+  [B.DEEPSLATE_COPPER_ORE]: { result: I.COPPER_INGOT, count: 1 },
+  [I.RAW_COPPER]: { result: I.COPPER_INGOT, count: 1 },
   [B.SAND]: { result: B.GLASS, count: 1 },
   [B.COBBLE]: { result: B.STONE, count: 1 },
   [B.STONE]: { result: B.SMOOTH_STONE, count: 1 },
