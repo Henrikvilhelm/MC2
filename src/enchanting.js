@@ -32,6 +32,7 @@ export const ENCHANTMENTS = {
   efficiency: { name: 'Effektivitet', maxLevel: 5, anvilCost: 1 },
   unbreaking: { name: 'Ubrydelighed', maxLevel: 3, anvilCost: 2 },
   protection: { name: 'Beskyttelse', maxLevel: 4, anvilCost: 1 },
+  mending: { name: 'Mending', maxLevel: 1, anvilCost: 4, treasure: true },
 };
 
 export function cloneStack(stack) {
@@ -41,6 +42,24 @@ export function cloneStack(stack) {
 
 export function enchLevel(stack, id) {
   return stack && stack.ench && Number.isFinite(stack.ench[id]) ? stack.ench[id] : 0;
+}
+
+export function applyMending(stacks, points, random = Math.random) {
+  const xp = Math.max(0, Math.floor(Number.isFinite(points) ? points : 0));
+  if (!xp) return { xp: 0, used: 0, repaired: 0, stack: null };
+  const candidates = (stacks || []).filter(stack => {
+    if (!stack || enchLevel(stack, 'mending') <= 0 || !Number.isFinite(stack.dur)) return false;
+    const maxDur = toolMaxDur(stack.id);
+    return maxDur > 0 && stack.dur < maxDur;
+  });
+  if (!candidates.length) return { xp, used: 0, repaired: 0, stack: null };
+  const index = Math.max(0, Math.min(candidates.length - 1, Math.floor(random() * candidates.length)));
+  const stack = candidates[index];
+  const missing = toolMaxDur(stack.id) - stack.dur;
+  const used = Math.min(xp, Math.ceil(missing / 2));
+  const repaired = Math.min(missing, used * 2);
+  stack.dur += repaired;
+  return { xp: xp - used, used, repaired, stack };
 }
 
 export function canEnchant(itemId, enchId) {
@@ -54,11 +73,13 @@ export function canEnchant(itemId, enchId) {
   if (enchId === 'efficiency') return ['pickaxe', 'axe', 'shovel'].includes(kind);
   if (enchId === 'unbreaking') return !!def.armor || toolMaxDur(itemId) > 0;
   if (enchId === 'protection') return !!def.armor;
+  if (enchId === 'mending') return toolMaxDur(itemId) > 0;
   return false;
 }
 
-export function compatibleEnchantments(itemId) {
-  return Object.keys(ENCHANTMENTS).filter(id => canEnchant(itemId, id));
+export function compatibleEnchantments(itemId, includeTreasure = false) {
+  return Object.keys(ENCHANTMENTS).filter(id =>
+    (includeTreasure || !ENCHANTMENTS[id].treasure) && canEnchant(itemId, id));
 }
 
 export function withEnchantment(stack, id, level) {

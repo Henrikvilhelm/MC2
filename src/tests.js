@@ -9,7 +9,7 @@ import { buildAtlas, ATLAS_COLS, ATLAS_SIZE, TILE } from './textures.js';
 import { BLOCKS, B, CREATIVE_BLOCKS, BIOME_BLOCK_IDS } from './blocks.js';
 import { vec3 } from './math.js';
 import { MobManager, Mob, rayAABB, MOB_TYPES, serializeMob, deserializeMob, mobDropCount } from './mobs.js';
-import { matchRecipe, consumeGrid, SMELTING, FUELS, RECIPES } from './recipes.js';
+import { matchRecipe, consumeGrid, SMELTING, FUELS, RECIPES, COOK_TIME } from './recipes.js';
 import {
   recomputeRedstone, tickRedstone, containerSignal, prepareComponent,
   directionFromLook, toggleComparator,
@@ -18,7 +18,10 @@ import {
   I, ITEMS, getItemDef, TIER_ORDER, toolMaxDur, SPLASH_POTION_BY_BASE, SPLASH_POTION_ITEMS,
 } from './items.js';
 import { detectPortalFrame, detectEndPortalFrame } from './portal.js';
-import { createFurnaceState, tickFurnace } from './furnace.js';
+import {
+  createFurnaceState, tickFurnace, takeFurnaceOutput, drainFurnaceXp,
+  serializeFurnace, deserializeFurnace, randomizedFurnaceXp,
+} from './furnace.js';
 import {
   CROP_TYPES, cropInfo, cropDrops, cropGrowthChance, zombieCropDrop, cropStageId,
   hasWaterNearby, updateFarmlandHydration, cropSoilMatches, FARMLAND_BLOCK_IDS,
@@ -41,6 +44,7 @@ import {
   xpForLevel, xpProgress, getEnchantOffers, countBookshelves, sharpnessBonus,
   efficiencyMultiplier, rollDurability, armorStats, reduceIncomingDamage, anvilQuote,
   withEnchantment, enchLevel, mobExperience, oreExperience, canEnchant, MAX_ANVIL_COST,
+  applyMending, compatibleEnchantments, ENCHANTMENTS,
 } from './enchanting.js';
 import {
   XP_ORB_ATTRACT_RADIUS, XP_ORB_LIFETIME, splitXpValues, createXpOrb, mergeXpOrbs,
@@ -2456,6 +2460,170 @@ export function runTests(game) {
       game.xpOrbs = []; game.onMobDeath(dragon);
       assert(orbTotal() === 500, 'efterfølgende drage-drab skal give 500 XP');
     } finally { for (const k of keys) game[k] = saved[k]; }
+  });
+
+  test('Ovn-XP: recepter, fraktioner, delvis udtagelse og save', () => {
+    assert(SMELTING[B.IRON_ORE].xp === 0.7 && SMELTING[B.GOLD_ORE].xp === 1 &&
+      SMELTING[B.COAL_ORE].xp === 0.1 && SMELTING[I.RAW_BEEF].xp === 0.35, 'smelting-recepternes XP-værdier');
+    assert(SMELTING[B.DIAMOND_ORE].result === I.DIAMOND && SMELTING[B.EMERALD_ORE].result === I.EMERALD &&
+      SMELTING[B.REDSTONE_ORE].result === I.REDSTONE_DUST && SMELTING[B.LAPIS_ORE].result === I.LAPIS_LAZULI &&
+      SMELTING[B.QUARTZ_ORE].result === I.QUARTZ, 'flere vanilla-malm skal kunne smeltes');
+    assert(randomizedFurnaceXp(1.2, () => 0) === 2 && randomizedFurnaceXp(1.2, () => 0.99) === 1,
+      'fraktionel XP skal bruge integer-del plus fraktionel chance');
+    const st = createFurnaceState();
+    const smelt = (id, count) => {
+      st.input = { id, count }; st.fuel = { id: I.COAL, count: 1 };
+      st.burn = st.burnMax = 80; st.cook = 0;
+      for (let i = 0; i < count; i++) tickFurnace(st, COOK_TIME);
+    };
+    smelt(B.COAL_ORE, 1);
+    approx(st.xp, 0.1, 1e-9, 'kulmalm skal akkumulere 0,1 XP');
+    approx(st.outputXp, 0.1, 1e-9, 'output skal holde sin andel af XP');
+    let taken = takeFurnaceOutput(st, 1, true, () => 0.99);
+    assert(taken.xp === 0 && !st.output, 'første kul kan give nul XP ved fraktionel roll');
+    approx(st.xp, 0.1, 1e-9, 'fraktionel rest skal blive i ovnen');
+    smelt(B.COAL_ORE, 9);
+    approx(st.xp, 1, 1e-9, 'ti kul skal tilsammen have én XP');
+    taken = takeFurnaceOutput(st, st.output.count, true, () => 0.99);
+    assert(taken.xp === 1 && taken.stack.count === 9 && !st.output, 'senere udtagelse skal frigive den gemte fraktion');
+    approx(st.xp, 0, 1e-9, 'kontoen skal være nul efter præcis én XP');
+
+    smelt(B.IRON_ORE, 3);
+    taken = takeFurnaceOutput(st, 1, false);
+    assert(taken.xp === 0 && st.output.count === 2, 'hopper-udtagelse må ikke udløse XP');
+    approx(st.xp, 2.1, 1e-9, 'hopper skal bevare hele XP-kontoen');
+    approx(st.outputXp, 1.4, 1e-9, 'kun output som stadig ligger i ovnen skal beholde output-XP');
+    taken = takeFurnaceOutput(st, 1, true, () => 0.99);
+    assert(taken.xp === 1 && st.output.count === 1, 'delvis manuel udtagelse skal frigive hopper- og fjernet output-XP');
+    approx(st.xp, 1.1, 1e-9, 'delvis udtagelse skal bevare rest-XP og fraktion');
+    approx(st.outputXp, 0.7, 1e-9, 'det tilbageværende jern skal beholde 0,7 XP');
+    const restored = deserializeFurnace(JSON.parse(JSON.stringify(serializeFurnace(st))));
+    approx(restored.xp, 1.1, 1e-9, 'XP-kontoen skal overleve save');
+    approx(restored.outputXp, 0.7, 1e-9, 'output-XP skal overleve save');
+    taken = takeFurnaceOutput(restored, 1, true, () => 0.99);
+    assert(taken.xp === 1 && !restored.output, 'sidste output skal kunne udløse den gemte rest');
+    approx(restored.xp, 0.1, 1e-9, 'afrundingsresten skal fortsætte til næste smelting');
+    restored.xp = 1.4;
+    assert(drainFurnaceXp(restored, () => 0.99) === 1 && restored.xp === 0 && restored.outputXp === 0,
+      'breaking skal kunne tømme hele XP-kontoen');
+  });
+
+  test('Ovn-XP: UI, hopper og breaking spawner orbs', () => {
+    const keys = ['world', 'player', 'inventory', 'ui', 'sfx', 'renderer', 'furnaceOpen', 'state',
+      'hopperTimer', 'xpOrbs', 'xpPickupTimer'];
+    const saved = {}; for (const k of keys) saved[k] = game[k];
+    const random = Math.random;
+    const orbTotal = () => game.xpOrbs.reduce((sum, orb) => sum + orb.value * orb.count, 0);
+    try {
+      const w = flatMobWorld(8010), p = new Player(w), inv = new Inventory('survival');
+      p.mode = 'survival'; p.teleport(5.5, 40.02, 5.5); p.xpTotal = 0; p.recomputeXp();
+      game.world = w; game.player = p; game.inventory = inv; game.renderer = null;
+      game.xpOrbs = []; game.xpPickupTimer = 0; game.hopperTimer = 0;
+      game.ui = {
+        cursorStack: null, toastMsg() {}, refreshHotbar() {}, refreshXp() {}, refreshArmor() {},
+        buildFurnace() {}, updateCursorEl() {},
+      };
+      game.sfx = { click() {}, pickup() {}, breakBlock() {} };
+      Math.random = () => 0.99;
+      const key = World.posKey(5, 40, 5), st = createFurnaceState();
+      st.output = { id: I.IRON_INGOT, count: 2 }; st.xp = 1.4; st.outputXp = 1.4;
+      w.furnaces.set(key, st); game.furnaceOpen = key; game.state = 'furnace';
+      game.furnaceSlotClick('output');
+      assert(game.ui.cursorStack?.id === I.IRON_INGOT && game.ui.cursorStack.count === 2 && !st.output,
+        'UI skal flytte hele output-stakken til cursor');
+      assert(orbTotal() === 1 && p.xpTotal === 0, 'manuel furnace-udtagelse skal spawne XP som orbs');
+      approx(st.xp, 0.4, 1e-9, 'UI-udtagelse skal bevare fraktionsresten');
+
+      w.furnaces.delete(key); game.ui.cursorStack = null; game.furnaceOpen = null; game.state = 'playing'; game.xpOrbs = [];
+      const furnaceKey = World.posKey(5, 41, 5), hopperKey = World.posKey(5, 40, 5);
+      const automated = createFurnaceState();
+      automated.output = { id: I.IRON_INGOT, count: 1 }; automated.xp = 0.7; automated.outputXp = 0.7;
+      w.furnaces.set(furnaceKey, automated);
+      const hopper = createContainer(B.HOPPER); w.containers.set(hopperKey, hopper);
+      game.hopperTimer = 0.4; game.tickHoppers(0.4);
+      assert(hopper.slots.some(s => s && s.id === I.IRON_INGOT && s.count === 1) && !automated.output,
+        'hopper skal stadig kunne trække furnace-output');
+      assert(automated.xp === 0.7 && automated.outputXp === 0 && game.xpOrbs.length === 0,
+        'reel hopper-integration skal akkumulere XP uden at spawne orbs');
+
+      game.xpOrbs = [];
+      const breakKey = World.posKey(6, 40, 5), breaking = createFurnaceState(); breaking.xp = 1.4;
+      w.setBlockRaw(6, 40, 5, B.FURNACE); w.furnaces.set(breakKey, breaking);
+      inv.selected = 0; inv.hotbar[0] = { id: I.DIAMOND_PICKAXE, count: 1, dur: 100 };
+      game.breakBlock({ x: 6, y: 40, z: 5 });
+      assert(!w.furnaces.has(breakKey) && orbTotal() === 1, 'furnace-break skal droppe den akkumulerede XP som orbs');
+    } finally {
+      Math.random = random;
+      for (const k of keys) game[k] = saved[k];
+    }
+  });
+
+  test('Mending: treasure, fishing og reparationsregler', () => {
+    const pick = withEnchantment({ id: I.DIAMOND_PICKAXE, count: 1, dur: 10 }, 'mending', 1);
+    const chest = withEnchantment({ id: I.LEATHER_CHESTPLATE, count: 1, dur: 70 }, 'mending', 1);
+    const full = withEnchantment({ id: I.LEATHER_HELMET, count: 1, dur: 55 }, 'mending', 1);
+    let result = applyMending([pick, full, chest], 5, () => 0);
+    assert(result.xp === 0 && result.used === 5 && result.repaired === 10 && pick.dur === 20 && chest.dur === 70,
+      'én orb skal reparere ét valgt item med to durability pr. XP');
+    result = applyMending([pick, chest], 20, () => 0.99);
+    assert(result.xp === 15 && result.used === 5 && result.repaired === 10 && chest.dur === 80 && pick.dur === 20,
+      'rest-XP skal gå til spilleren i stedet for at reparere endnu et item');
+    const odd = withEnchantment({ id: I.WOOD_PICKAXE, count: 1, dur: 59 }, 'mending', 1);
+    result = applyMending([odd], 5, () => 0);
+    assert(result.xp === 4 && result.used === 1 && result.repaired === 1 && odd.dur === 60,
+      'én XP skal kunne reparere én enkelt manglende durability');
+    const damaged = withEnchantment({ id: I.LEATHER_CHESTPLATE, count: 1, dur: 70 }, 'mending', 1);
+    result = applyMending([full, damaged], 2, () => 0);
+    assert(result.stack === damaged && full.dur === 55 && damaged.dur === 74, 'fulde items skal ikke vælges tilfældigt');
+    const plain = { id: I.WOOD_PICKAXE, count: 1, dur: 1 };
+    result = applyMending([plain], 7, () => 0);
+    assert(result.xp === 7 && result.used === 0 && plain.dur === 1, 'items uden Mending skal ikke forbruge XP');
+    assert(ENCHANTMENTS.mending.maxLevel === 1 && ENCHANTMENTS.mending.treasure && canEnchant(I.DIAMOND_PICKAXE, 'mending'),
+      'Mending skal være en treasure-enchantment for holdbare items');
+    assert(compatibleEnchantments(I.DIAMOND_PICKAXE).every(id => id !== 'mending') &&
+      compatibleEnchantments(I.DIAMOND_PICKAXE, true).includes('mending'), 'Mending skal filtreres fra bordets tilbud');
+    assert(getEnchantOffers({ id: I.BOOK, count: 1 }, 15).every(offer => offer.ench !== 'mending'),
+      'heller ikke almindelige bøger må tilbyde Mending ved bordet');
+    const quote = anvilQuote(
+      { id: I.DIAMOND_PICKAXE, count: 1, dur: 100 },
+      { id: I.ENCHANTED_BOOK, count: 1, ench: { mending: 1 } });
+    assert(quote.valid && quote.result.ench.mending === 1, 'Mending-bog skal kunne bruges i ambolten');
+    const seq = values => { let i = 0; return () => values[Math.min(i++, values.length - 1)]; };
+    const loot = rollFishingLoot(seq([0.99, 0.99, 0.99]));
+    assert(loot.id === I.ENCHANTED_BOOK && loot.ench.mending === 1, 'fishing skal kunne give en Mending-bog');
+  });
+
+  test('Mending: orb-pickup reparerer udstyr og sender rest-XP til spilleren', () => {
+    const keys = ['world', 'player', 'inventory', 'ui', 'sfx', 'xpOrbs', 'xpPickupTimer'];
+    const saved = {}; for (const k of keys) saved[k] = game[k];
+    const random = Math.random;
+    try {
+      const w = flatMobWorld(8011), p = new Player(w), inv = new Inventory('survival');
+      p.mode = 'survival'; p.teleport(5.5, 40.02, 5.5); p.xpTotal = 0; p.recomputeXp();
+      const pick = withEnchantment({ id: I.WOOD_PICKAXE, count: 1, dur: 10 }, 'mending', 1);
+      const chest = withEnchantment({ id: I.LEATHER_CHESTPLATE, count: 1, dur: 70 }, 'mending', 1);
+      inv.selected = 0; inv.hotbar[0] = pick; p.armor.chestplate = chest;
+      game.world = w; game.player = p; game.inventory = inv; game.xpOrbs = []; game.xpPickupTimer = 0;
+      game.ui = { refreshXp() {}, refreshHotbar() {}, refreshArmor() {} }; game.sfx = { pickup() {} };
+      Math.random = () => 0;
+      const orb = createXpOrb(5, [p.pos[0], p.pos[1], p.pos[2]]); orb.pickupDelay = 0;
+      game.xpOrbs = [orb]; game.xpPickupTimer = 0.1; game.tickXpOrbs(0);
+      assert(pick.dur === 20 && chest.dur === 70 && p.xpTotal === 0 && game.xpOrbs.length === 0,
+        'reel orb-pickup skal kunne forbruge hele orb\'en på reparation');
+      Math.random = () => 0.99;
+      const rest = createXpOrb(20, [p.pos[0], p.pos[1], p.pos[2]]); rest.pickupDelay = 0;
+      game.xpOrbs = [rest]; game.xpPickupTimer = 0.1; game.tickXpOrbs(0);
+      assert(chest.dur === 80 && pick.dur === 20 && p.xpTotal === 15 && game.xpOrbs.length === 0,
+        'reel orb-pickup skal sende rest-XP til spilleren efter reparation');
+      const inv2 = new Inventory('survival'); inv2.deserialize(JSON.parse(JSON.stringify(inv.serialize())));
+      const p2 = new Player(w); p2.deserialize(JSON.parse(JSON.stringify(p.serialize())));
+      assert(inv2.hotbar[0].dur === 20 && inv2.hotbar[0].ench.mending === 1 &&
+        p2.armor.chestplate.dur === 80 && p2.armor.chestplate.ench.mending === 1,
+      'repareret durability og Mending skal overleve inventory/armor-save');
+    } finally {
+      Math.random = random;
+      for (const k of keys) game[k] = saved[k];
+    }
   });
 
   test('Redstone: dør følger power uden at overskrive manuel betjening', () => {

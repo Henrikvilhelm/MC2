@@ -16,7 +16,9 @@ import { runTests } from './tests.js';
 import { MobManager, Mob, MOB_TYPES, deserializeMob, mobDropCount } from './mobs.js';
 import { getItemDef, isPlaceableBlock, I, TIER_ORDER, CREATIVE_ITEMS, toolMaxDur } from './items.js';
 import { matchRecipe, consumeGrid, patternCells, RECIPES } from './recipes.js';
-import { tickFurnace, createFurnaceState, isSmeltable, isFuel } from './furnace.js';
+import {
+  tickFurnace, createFurnaceState, isSmeltable, isFuel, takeFurnaceOutput, drainFurnaceXp,
+} from './furnace.js';
 import { detectPortalFrame, detectEndPortalFrame } from './portal.js';
 import { randomFishingDelay, rollFishingLoot, canFishAt } from './fishing.js';
 import { directionFromLook, isDirectionalComponent, prepareComponent, toggleComparator } from './redstone.js';
@@ -37,7 +39,7 @@ import {
 import {
   xpProgress, getEnchantOffers, countBookshelves, sharpnessBonus, efficiencyMultiplier,
   rollDurability, mobExperience, oreExperience, anvilQuote, cloneStack, withEnchantment,
-  ENCHANTMENTS, enchLevel,
+  ENCHANTMENTS, enchLevel, applyMending,
 } from './enchanting.js';
 
 function parseSeed(str) {
@@ -774,6 +776,12 @@ class Game {
     this.spawnXpOrbs(this.player.pos[0], this.player.pos[1] + 0.5, this.player.pos[2], droppedXp);
   }
 
+  spawnFurnaceXp(key, xp) {
+    if (xp <= 0 || this.player.mode !== 'survival') return;
+    const [x, y, z] = key.split(',').map(Number);
+    this.spawnXpOrbs(x + 0.5, y + 0.5, z + 0.5, xp);
+  }
+
   spawnXpOrbs(x, y, z, total, rng = Math.random) {
     const values = splitXpValues(total);
     if (!values.length || !this.xpOrbs) return;
@@ -783,6 +791,18 @@ class Game {
         [(rng() - 0.5) * 2, 2 + rng() * 2, (rng() - 0.5) * 2]));
     }
     mergeXpOrbs(this.xpOrbs);
+  }
+
+  collectXpOrb(points) {
+    if (this.player.mode !== 'survival') return false;
+    const stacks = [this.inventory ? this.inventory.selectedItem() : null, ...Object.values(this.player.armor || {})];
+    const result = applyMending(stacks, points);
+    if (result.repaired > 0) {
+      if (this.ui.refreshHotbar) this.ui.refreshHotbar();
+      if (this.ui.refreshArmor) this.ui.refreshArmor();
+    }
+    if (result.xp > 0) this.player.addXp(result.xp);
+    return true;
   }
 
   tickXpOrbs(dt) {
@@ -838,7 +858,7 @@ class Game {
       }
       if (bestIndex < 0) continue;
       const orb = this.xpOrbs[bestIndex];
-      if (!this.player.addXp(orb.value)) continue;
+      if (!this.collectXpOrb(orb.value)) continue;
       orb.count--;
       if (orb.count <= 0) this.xpOrbs.splice(bestIndex, 1);
       this.sfx.pickup();
@@ -970,7 +990,9 @@ class Game {
     if (!st) return true;
     const blockId = this.world.getBlock(x, y, z) || B.FURNACE;
     if (!this.spillStacks(blockId, [st.input, st.fuel, st.output])) return false;
+    const xp = drainFurnaceXp(st);
     this.world.furnaces.delete(key);
+    this.spawnFurnaceXp(key, xp);
     return true;
   }
 
@@ -2068,11 +2090,14 @@ class Game {
     if (which === 'output') {
       // Output: kun tag imod
       if (!slot) return;
-      if (!cur) { this.ui.cursorStack = slot; st.output = null; }
-      else if (cur.id === slot.id && cur.count !== Infinity && cur.count + slot.count <= (getItemDef(slot.id).stack || 64)) {
-        cur.count += slot.count;
-        st.output = null;
-      } else return;
+      const canMerge = cur && cur.id === slot.id && cur.count !== Infinity &&
+        cur.count + slot.count <= (getItemDef(slot.id).stack || 64);
+      if (cur && !canMerge) return;
+      const taken = takeFurnaceOutput(st, slot.count, true);
+      if (!taken) return;
+      if (!cur) this.ui.cursorStack = taken.stack;
+      else cur.count += taken.stack.count;
+      this.spawnFurnaceXp(this.furnaceOpen, taken.xp);
     } else {
       if (!cur && !slot) return;
       if (cur && !slot) {
@@ -2401,8 +2426,7 @@ class Game {
       }
       if (pulled && this.insertIntoSlots(c.slots, pulled, 0, c.slots.length) === 0) {
         if (pullFurnace) {
-          aboveFurnace.output.count--;
-          if (aboveFurnace.output.count <= 0) aboveFurnace.output = null;
+          takeFurnaceOutput(aboveFurnace, 1, false);
         } else {
           const s = pullContainer.slots[pullIndex];
           s.count--;

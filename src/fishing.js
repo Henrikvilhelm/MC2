@@ -1,5 +1,6 @@
 import { B } from './blocks.js';
 import { I } from './items.js';
+import { ENCHANTMENTS } from './enchanting.js';
 
 export const FISHING_LOOT = {
   fish: [
@@ -45,7 +46,11 @@ export function rollFishingLoot(rng = Math.random) {
     if (roll <= 0) { selected = entry; break; }
   }
   const result = { category, id: selected.id, count: selected.count || 1 };
-  if (selected.id === I.ENCHANTED_BOOK) result.ench = { protection: 1 + Math.floor(rng() * 4) };
+  if (selected.id === I.ENCHANTED_BOOK) {
+    const ids = ['protection', 'sharpness', 'efficiency', 'unbreaking', 'mending'];
+    const id = ids[Math.min(ids.length - 1, Math.floor(rng() * ids.length))];
+    result.ench = { [id]: 1 + Math.floor(rng() * ENCHANTMENTS[id].maxLevel) };
+  }
   return result;
 }
 

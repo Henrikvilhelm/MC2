@@ -171,27 +171,33 @@ shapeless([B.WEATHERED_COPPER, I.HONEYCOMB], B.WAXED_WEATHERED_COPPER);
 shapeless([B.OXIDIZED_COPPER, I.HONEYCOMB], B.WAXED_OXIDIZED_COPPER);
 
 // ---- Smelting (ovn) ----
-// SMELTING[inputId] = { result, count } · FUELS[id] = brændetid i sekunder
+// SMELTING[inputId] = { result, count, xp } · FUELS[id] = brændetid i sekunder
 export const SMELTING = {
-  [B.IRON_ORE]: { result: I.IRON_INGOT, count: 1 },
-  [B.GOLD_ORE]: { result: I.GOLD_INGOT, count: 1 },
-  [B.COPPER_ORE]: { result: I.COPPER_INGOT, count: 1 },
-  [B.DEEPSLATE_COPPER_ORE]: { result: I.COPPER_INGOT, count: 1 },
-  [I.RAW_COPPER]: { result: I.COPPER_INGOT, count: 1 },
-  [B.SAND]: { result: B.GLASS, count: 1 },
-  [B.COBBLE]: { result: B.STONE, count: 1 },
-  [B.STONE]: { result: B.SMOOTH_STONE, count: 1 },
-  [I.CLAY_BALL]: { result: B.TERRACOTTA, count: 1 },
-  [B.NETHERRACK]: { result: I.NETHER_BRICK, count: 1 },
-  [B.LOG]: { result: I.COAL, count: 1 },    // trækul
-  [I.RAW_BEEF]: { result: I.COOKED_BEEF, count: 1 },
-  [I.RAW_PORKCHOP]: { result: I.COOKED_PORKCHOP, count: 1 },
-  [I.RAW_CHICKEN]: { result: I.COOKED_CHICKEN, count: 1 },
-  [I.RAW_MUTTON]: { result: I.COOKED_MUTTON, count: 1 },
-  [I.POTATO]: { result: I.BAKED_POTATO, count: 1 },
-  [I.RAW_COD]: { result: I.COOKED_COD, count: 1 },
-  [I.RAW_SALMON]: { result: I.COOKED_SALMON, count: 1 },
-  [I.ROTTEN_FLESH]: { result: I.LEATHER, count: 1 },
+  [B.IRON_ORE]: { result: I.IRON_INGOT, count: 1, xp: 0.7 },
+  [B.GOLD_ORE]: { result: I.GOLD_INGOT, count: 1, xp: 1 },
+  [B.COPPER_ORE]: { result: I.COPPER_INGOT, count: 1, xp: 0.7 },
+  [B.DEEPSLATE_COPPER_ORE]: { result: I.COPPER_INGOT, count: 1, xp: 0.7 },
+  [I.RAW_COPPER]: { result: I.COPPER_INGOT, count: 1, xp: 0.7 },
+  [B.COAL_ORE]: { result: I.COAL, count: 1, xp: 0.1 },
+  [B.DIAMOND_ORE]: { result: I.DIAMOND, count: 1, xp: 1 },
+  [B.EMERALD_ORE]: { result: I.EMERALD, count: 1, xp: 1 },
+  [B.REDSTONE_ORE]: { result: I.REDSTONE_DUST, count: 1, xp: 0.7 },
+  [B.LAPIS_ORE]: { result: I.LAPIS_LAZULI, count: 1, xp: 0.2 },
+  [B.QUARTZ_ORE]: { result: I.QUARTZ, count: 1, xp: 0.2 },
+  [B.SAND]: { result: B.GLASS, count: 1, xp: 0.1 },
+  [B.COBBLE]: { result: B.STONE, count: 1, xp: 0.1 },
+  [B.STONE]: { result: B.SMOOTH_STONE, count: 1, xp: 0.1 },
+  [I.CLAY_BALL]: { result: B.TERRACOTTA, count: 1, xp: 0.35 },
+  [B.NETHERRACK]: { result: I.NETHER_BRICK, count: 1, xp: 0.1 },
+  [B.LOG]: { result: I.COAL, count: 1, xp: 0.15 },    // trækul
+  [I.RAW_BEEF]: { result: I.COOKED_BEEF, count: 1, xp: 0.35 },
+  [I.RAW_PORKCHOP]: { result: I.COOKED_PORKCHOP, count: 1, xp: 0.35 },
+  [I.RAW_CHICKEN]: { result: I.COOKED_CHICKEN, count: 1, xp: 0.35 },
+  [I.RAW_MUTTON]: { result: I.COOKED_MUTTON, count: 1, xp: 0.35 },
+  [I.POTATO]: { result: I.BAKED_POTATO, count: 1, xp: 0.35 },
+  [I.RAW_COD]: { result: I.COOKED_COD, count: 1, xp: 0.35 },
+  [I.RAW_SALMON]: { result: I.COOKED_SALMON, count: 1, xp: 0.35 },
+  [I.ROTTEN_FLESH]: { result: I.LEATHER, count: 1, xp: 0.35 },
 };
 
 export const FUELS = {
